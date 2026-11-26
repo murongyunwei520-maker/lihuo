@@ -497,6 +497,27 @@ async function scanAnswers(page, { fresh = false, pending = "", probePlayer = fa
 }
 
 /** 发送后新出现的消息块文字（不要求有正文）：错误卡片就靠它识别。 */
+/**
+ * 并发归属校验：当前对话里，本次提示词之后不允许再出现别人的提问。
+ * 豆包同账号的多个标签页有时会共享同一个会话（服务端会话不是每个标签页独立），
+ * 两个任务互相把对方的消息顶到后面，最后都挑到「最新那条回答」——A 的节点拿到 B 的图。
+ * 这里按「用户消息顺序」判断：找到自己的提示词，它后面只允许出现确认语，出现别的提问就算串台。
+ */
+async function conversationStillMine(page, needle) {
+    if (!needle) return true;
+    return page
+        .evaluate((text) => {
+            const users = [...document.querySelectorAll('[data-testid="send_message"],[data-message-role="user"]')]
+                .filter((el) => !el.closest("aside, nav, header"))
+                .map((el) => (el.innerText || "").replace(/\s+/g, " ").trim())
+                .filter(Boolean);
+            const index = users.findIndex((item) => item.includes(text));
+            if (index < 0) return true; // 还没渲染出来，交给发送校验去判断
+            return users.slice(index + 1).every((item) => /^确认|^开始生成|^继续/.test(item));
+        }, needle)
+        .catch(() => true);
+}
+
 async function freshMessageTexts(page, limit = 3) {
     return page
         .evaluate(
@@ -688,73 +709,19 @@ async function revealAnswerMedia(page) {
  * 拿一个可用的标签页：优先复用窗口里闲置的豆包页（页内用 __lihuoBusy 标记占用），
  * 全都忙时才新开一个，任务结束再关掉——不再每跑一个任务就多一个标签页。
  */
-/**
- * 跨进程互斥（同一账号的多个任务各是一个 node 进程）。
- * 「挑一个没被占用的标签页」是典型的 TOCTOU：A、B 同时 evaluate 都看到 __lihuoBusy=false，
- * 然后各自打上标记 → 两个任务挤进同一个标签页，提示词互相覆盖，只发出最后一个，
- * 用户看到的就是「同时点多个任务，结果只生成了一个」。
- * 这里用 O_EXCL 创建锁文件把「挑页 + 占页」这一步串起来，只让一个进程进。
- */
-async function withPageLock(fn, timeoutMs = 90000) {
-    const lockFile = path.join(stateDir, ".page-lock");
-    const deadline = Date.now() + timeoutMs;
-    let fd = null;
-    while (Date.now() < deadline) {
-        try {
-            fd = fs.openSync(lockFile, "wx");
-            fs.writeSync(fd, String(process.pid));
-            break;
-        } catch (error) {
-            if (error.code !== "EEXIST") throw error;
-            // 僵尸锁：持有者进程已退出，或锁太旧（>90 秒），直接接管
-            try {
-                const pid = Number(fs.readFileSync(lockFile, "utf8").trim()) || 0;
-                let alive = pid > 0;
-                if (alive) {
-                    try {
-                        process.kill(pid, 0);
-                    } catch {
-                        alive = false;
-                    }
-                }
-                const stale = Date.now() - fs.statSync(lockFile).mtimeMs > 90000;
-                if (!alive || stale) fs.rmSync(lockFile, { force: true });
-            } catch {
-                /* 锁文件可能刚好被别人删掉，下一轮重试 */
-            }
-            await new Promise((resolve) => setTimeout(resolve, 150));
-        }
-    }
-    if (fd === null) throw new Error("等待标签页分配超时：同一账号并发任务过多，请稍后重试");
-    try {
-        return await fn();
-    } finally {
-        try {
-            fs.closeSync(fd);
-        } catch {
-            /* ignore */
-        }
-        try {
-            fs.rmSync(lockFile, { force: true });
-        } catch {
-            /* ignore */
-        }
-    }
-}
-
 async function acquirePage(ctx) {
-    // 不再「复用闲置标签页」：切到新标签页必然要 goto，一旦导航，页面里的 __lihuoBusy 标记
-    // 就被清掉了；别的任务这时再看就是「空闲」，于是两个任务挤进同一页，提示词互相覆盖、
-    // 只发出最后一个，两个任务拿到同一张图——用户看到的就是「多个任务合并成了一个」。
-    // 现在一律一任务一标签页（并发上限本来就只有 3），结束后各自关掉。
+    // 一任务一标签页：每个任务自己 newPage，不再从已有标签页里"挑一个空闲的"，
+    // 所以也不需要在外面套跨进程锁（那把锁原本是防"挑页"的竞态，现在只会拖慢并发，
+    // 并发多时还会因为等锁 90 秒直接报「等待标签页分配超时」）。
     //
-    // 顺手清掉历史遗留的空标签页（上一个任务崩了没关的那种），最多留 3 个豆包页。
+    // 顺手清掉崩溃残留的豆包/ Dola 标签页，最多留 3 个；判定加超时，避免某个正在加载的页面把清理卡住。
     const stale = ctx.pages().filter((item) => /doubao\.com|dola\.com/.test(item.url()));
     if (stale.length > 3) {
         for (const old of stale.slice(0, stale.length - 3)) {
-            const busy = await old
-                .evaluate(() => window.__lihuoBusy === true && Date.now() - (window.__lihuoBusyAt || 0) < 10 * 60 * 1000)
-                .catch(() => true);
+            const busy = await Promise.race([
+                old.evaluate(() => window.__lihuoBusy === true && Date.now() - (window.__lihuoBusyAt || 0) < 10 * 60 * 1000).catch(() => true),
+                new Promise((resolve) => setTimeout(() => resolve(true), 1500)),
+            ]);
             if (!busy) await old.close().catch(() => undefined);
         }
     }
@@ -896,7 +863,7 @@ job: try {
         // 严格禁止新开窗口：连不上已有 viewer 就直接报错
         throw new Error("连不上已开的豆包窗口。请先在左侧账号池点击「打开」启动该账号的浏览器窗口，再点生成。");
     }
-    const acquired = await withPageLock(() => acquirePage(ctx));
+    const acquired = await acquirePage(ctx);
     page = acquired.page;
     ownsPage = acquired.created;
     progress(acquired.created ? "[DOUBAO_BROWSER] 新开一个标签页执行" : "[DOUBAO_BROWSER] 复用已有标签页执行（不再每个任务开一个新标签页）");
@@ -959,10 +926,21 @@ job: try {
             await page.keyboard.press("Control+Shift+K").catch(() => undefined);
         }
         await page.waitForTimeout(2500);
-        const after = await page
-            .evaluate((sel) => [...document.querySelectorAll(sel)].filter((el) => !el.closest("aside, nav, header")).length, ANSWER_SELECTOR)
-            .catch(() => 0);
-        progress(after > 0 ? `⚠️ 新对话没清干净（还剩 ${after} 条），继续执行` : "已切到新对话");
+        const countAnswers = () =>
+            page
+                .evaluate((sel) => [...document.querySelectorAll(sel)].filter((el) => !el.closest("aside, nav, header")).length, ANSWER_SELECTOR)
+                .catch(() => 0);
+        let after = await countAnswers();
+        if (after > 0) {
+            // 换一种方式再切一次（侧栏可能刚渲染出来，第一次点到了别处）
+            await page.keyboard.press("Control+Shift+K").catch(() => undefined);
+            await page.waitForTimeout(2500);
+            after = await countAnswers();
+        }
+        // 清不干净就中止：并发时两个任务挤进同一个对话，必然互相拿到对方的产物，
+        // 这种情况宁可让用户重试，也不能回传一张别人的图。
+        if (after > 0) throw new Error(`会话没能清空（还剩 ${after} 条消息），为避免回传其它任务的产物已中止`);
+        progress("已切到新对话");
     }
 
     // 切能力栏：必须用真实鼠标点击。豆包首页那颗「视频生成」是 <button>，DOM 的 .click() 在它的 React 里
@@ -1213,6 +1191,8 @@ job: try {
 
     progress("发送提示词…");
     const sentAt = Date.now();
+    // 本次提示词的指纹：发送校验、并发归属校验、确认回复都要用它
+    const promptNeedle = spec.prompt.replace(/\s+/g, " ").trim().slice(0, 12);
     const injected = await site.injectPrompt(page, spec.prompt);
     if (!injected.ok) throw new Error(`注入提示词失败：${injected.valueLength}/${injected.expected}`);
     const sent = await site.sendPrompt(page);
@@ -1224,17 +1204,32 @@ job: try {
     // 注意：发送后消息块渲染有延迟，直接读会误判「没出现在会话里」（并发时更明显），
     // 这里轮询最多 12 秒等它渲染出来。
     {
-        const needle = spec.prompt.replace(/\s+/g, " ").trim().slice(0, 12);
+        const needle = promptNeedle;
         let echoed = false;
+        let lastUser = "";
         const deadline = Date.now() + 12000;
         while (Date.now() < deadline) {
-            echoed = await page
-                .evaluate((text) => (document.body.innerText || "").replace(/\s+/g, " ").includes(text), needle)
-                .catch(() => true);
+            const probe = await page
+                .evaluate((text) => {
+                    const body = (document.body.innerText || "").replace(/\s+/g, " ");
+                    const users = [...document.querySelectorAll('[data-testid="send_message"],[data-message-role="user"]')]
+                        .filter((el) => !el.closest("aside, nav, header"))
+                        .map((el) => (el.innerText || "").replace(/\s+/g, " ").trim())
+                        .filter(Boolean);
+                    return { echoed: body.includes(text), lastUser: users[users.length - 1] || "" };
+                }, needle)
+                .catch(() => ({ echoed: true, lastUser: "" }));
+            echoed = probe.echoed;
+            lastUser = probe.lastUser;
             if (echoed) break;
             await page.waitForTimeout(800);
         }
         if (!echoed) throw new Error("提示词没有出现在会话里（可能发到了别的对话），已中止，避免回传其它任务的产物");
+        // 光「页面里出现过」还不够：并发时两个任务挤进同一个对话，A 的页面里也能看到 B 的提示词。
+        // 必须是「最新这一条提问就是本次提示词」才算没串台。
+        if (lastUser && !lastUser.includes(needle)) {
+            throw new Error(`最新一条提问不是本次提示词（是「${lastUser.slice(0, 20)}」），可能和别的任务挤进同一个对话，已中止`);
+        }
     }
 
     // 确认参数：豆包 / Dola 有时先说「确认后我再开始生成视频。」，必须回一句「确认，开始生成」才会真的开始。
@@ -1333,6 +1328,11 @@ job: try {
         await page.waitForTimeout(expectVideo ? 4000 : 8000);
         pollRound += 1;
         await touchBusy(page);
+        // 并发归属校验：只要当前对话里自己的提示词后面又冒出了别人的提问，
+        // 就说明豆包把两个任务合进了同一个会话——立刻失败，绝不把别人的图/视频回传。
+        if (!(await conversationStillMine(page, promptNeedle))) {
+            throw new Error("并发会话串台：当前对话最新的提问不是本任务（豆包把多个标签页合到了同一个会话），已中止，避免回传别人的产物");
+        }
         // 图片是懒加载的：每轮先把最新回答滚进视口，否则永远只看到 svg 占位符
         if (!expectVideo) await revealAnswerMedia(page);
         // 视频任务默认**不去点播放按钮**：点开会让豆包页面自动播放视频（用户要求直接回传）。
