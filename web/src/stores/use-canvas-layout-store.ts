@@ -28,10 +28,10 @@ export function isCanvasLayoutInitialized() {
     return readSnapshot().initialized;
 }
 
-/** 首次进入画布：四个区域全部收起；只执行一次，后续尊重用户手动选择。 */
-export function initializeCanvasLayout() {
+/** 进入画布：四个区域全部收起。默认每次进入都收起（沉浸模式），页面内用户仍可随手展开。 */
+export function initializeCanvasLayout(options?: { force?: boolean }) {
     const current = readSnapshot();
-    if (current.initialized) return;
+    if (current.initialized && !options?.force) return;
     const next: CanvasLayoutSnapshot = { ...DEFAULT_CANVAS_LAYOUT, initialized: true };
     useCanvasLayoutStore.setState(next);
     writeSnapshot(next);

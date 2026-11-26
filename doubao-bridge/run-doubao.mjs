@@ -1026,19 +1026,25 @@ job: try {
         }
     }
 
-    // 比例 / 时长：视频是「自动 · 10s」那种浮层，图片是「比例 自动」按钮
+    // 比例 / 时长：视频是「自动 · 10s」那种浮层，图片是「自动比例 · 保留背景」（2026-11 版）
+    // 或更早的「比例 自动」按钮。文案里只要带「比例」就算入口，否则新版图像面板识别不到。
     if (!expectText && (spec.ratio || spec.duration)) {
         const isImage = !/视频|video/i.test(SITE_CAPABILITY);
         const opened = await page.evaluate((imageMode) => {
             const viewportH = window.innerHeight;
+            const viewportW = window.innerWidth;
             const candidates = [...document.querySelectorAll("button, [role='button'], [class*='cursor-pointer']")]
                 .map((node) => ({ text: (node.innerText || "").trim().replace(/\s+/g, " "), rect: node.getBoundingClientRect() }))
-                .filter((item) => item.rect.width >= 24 && item.rect.height >= 14 && item.rect.width < 420);
-            // 取「最靠下」的匹配项：输入区在页面底部，侧边栏文本会被排除
+                .filter((item) => item.rect.width >= 24 && item.rect.height >= 14 && item.rect.width < 420)
+                // 只看主内容区：左侧会话列表里也有大量可点文本，混进候选会干扰判断
+                .filter((item) => item.rect.x > viewportW * 0.25);
+            // 取「最靠下」的匹配项：输入区在页面底部
             const byBottom = candidates.sort((a, b) => b.rect.y - a.rect.y);
             const hit = byBottom.find((item) => {
-                if (imageMode) return item.text.startsWith("比例") || /^(自动|\d+:\d+)\s*·/.test(item.text) || /^\d+:\d+$/.test(item.text);
-                return /·/.test(item.text) && /\d+\s*s|自动/.test(item.text);
+                if (imageMode) {
+                    return /比例/.test(item.text) || /^(自动|\d+:\d+)\s*·/.test(item.text) || /^\d+:\d+$/.test(item.text);
+                }
+                return (/·/.test(item.text) && /\d+\s*s|自动/.test(item.text)) || /\d+\s*s\s*·/.test(item.text) || /^(自动|Auto)\s*·/.test(item.text);
             });
             if (!hit) {
                 window.__paramCandidates = candidates.slice(0, 12).map((item) => item.text).filter(Boolean);
@@ -1215,11 +1221,19 @@ job: try {
     // 最后一道防线：提示词必须真的出现在这个会话里。
     // 并发时最怕「A 的提示词发进了 B 的对话」，那样后面不管怎么挑产物都是错的；
     // 与其回传别人的视频，不如立刻失败让人重试。
+    // 注意：发送后消息块渲染有延迟，直接读会误判「没出现在会话里」（并发时更明显），
+    // 这里轮询最多 12 秒等它渲染出来。
     {
-        const needle = spec.prompt.trim().slice(0, 12);
-        const echoed = await page
-            .evaluate((text) => (document.body.innerText || "").replace(/\s+/g, " ").includes(text), needle)
-            .catch(() => true);
+        const needle = spec.prompt.replace(/\s+/g, " ").trim().slice(0, 12);
+        let echoed = false;
+        const deadline = Date.now() + 12000;
+        while (Date.now() < deadline) {
+            echoed = await page
+                .evaluate((text) => (document.body.innerText || "").replace(/\s+/g, " ").includes(text), needle)
+                .catch(() => true);
+            if (echoed) break;
+            await page.waitForTimeout(800);
+        }
         if (!echoed) throw new Error("提示词没有出现在会话里（可能发到了别的对话），已中止，避免回传其它任务的产物");
     }
 

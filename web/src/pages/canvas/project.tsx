@@ -16,7 +16,7 @@ import { getDataUrlByteSize, readImageMeta } from "@/lib/image-utils";
 import { filterFilesWithOriginalIndex } from "@/lib/media-file-selection";
 import { imageReferenceLabel } from "@/lib/image-reference-prompt";
 import { mapWithConcurrency } from "@/lib/concurrency";
-import { DOUBAO_MAX_PARALLEL, isDoubaoBuiltinModel } from "@/constants/doubao-builtin";
+import { isDoubaoBuiltinModel } from "@/constants/doubao-builtin";
 import { canvasThemes, type CanvasBackgroundMode } from "@/lib/canvas-theme";
 import { useAssetStore } from "@/stores/use-asset-store";
 import { initializeCanvasLayout, useCanvasLayoutStore } from "@/stores/use-canvas-layout-store";
@@ -191,10 +191,9 @@ function InfiniteCanvasPage() {
     const localAgentConnected = useAgentStore((state) => state.connected);
     const localAgentActivity = useAgentStore((state) => state.activity);
     const localAgentEnabled = useAgentStore((state) => state.enabled);
-    const fragmentBootstrap = useAgentStore((state) => state.fragmentBootstrap);
     const agentPanelOpen = useAgentStore((state) => state.panelOpen);
     const toggleAgentPanel = useAgentStore((state) => state.togglePanel);
-    const openAgentPanel = useAgentStore((state) => state.openPanel);
+    const closeAgentPanel = useAgentStore((state) => state.closePanel);
     const containerRef = useRef<HTMLDivElement>(null);
     const imageInputRef = useRef<HTMLInputElement>(null);
     const uploadTargetRef = useRef<{ nodeId?: string; position?: Position } | null>(null);
@@ -537,9 +536,12 @@ function InfiniteCanvasPage() {
     );
 
     useEffect(() => {
-        // 首次进入画布时统一收起左右栏、顶栏和任务栏；已有布局快照则完全尊重用户上次选择。
-        initializeCanvasLayout();
-    }, []);
+        // 每次进入画布都是沉浸模式：顶栏、底部任务栏、左侧账号栏、右侧检查器、右侧 Agent 面板全部收起。
+        // 页面内用户仍可随手展开；下次再进来还是收起状态。
+        initializeCanvasLayout({ force: true });
+        useCanvasSidePanelStore.getState().collapseForEnter();
+        closeAgentPanel();
+    }, [closeAgentPanel]);
 
     useEffect(() => {
         if (!hydrated) return;
@@ -588,10 +590,8 @@ function InfiniteCanvasPage() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [projectLoaded]);
 
-    useEffect(() => {
-        if (!projectLoaded || !["new", "recent", "choose"].includes(searchParams.get("mode") || "")) return;
-        if (!searchParams.has("agentUrl") && !localAgentEnabled && !fragmentBootstrap) openAgentPanel();
-    }, [fragmentBootstrap, localAgentEnabled, openAgentPanel, projectLoaded, searchParams]);
+    // 进入画布不再自动弹出右侧 Agent 面板（沉浸模式下五块区域都收起）。
+    // 用户需要时点顶栏的 Agent 按钮打开即可。
 
     useEffect(() => {
         if (!projectLoaded || applyingHistoryRef.current || historyPausedRef.current) return;
@@ -2601,8 +2601,9 @@ function InfiniteCanvasPage() {
                     let hasSuccess = false;
                     let hasFailure = false;
                     let firstError = "";
-                    // 豆包同账号有并行上限：批量生成按上限发，超出的请求会被桥接直接拒绝
-                    const imageBatchLimit = isDoubaoBuiltinModel(generationConfig.model) ? DOUBAO_MAX_PARALLEL : imageIds.length;
+                    // 豆包并发不设上限：一次点多少张就同时发多少个任务（每个任务在账号窗口里各开一个标签页），
+                    // 不再按固定数量分批，避免批量生成时后面的卡片一直排队。
+                    const imageBatchLimit = imageIds.length;
                     await mapWithConcurrency(imageIds, imageBatchLimit, async (imageId) => {
                             // 每张卡片是一次独立请求：键里带 imageId，避免同节点多图共用一个键
                             const imageKey = createGenerationKey("image", `${rootId}:${imageId}`);
@@ -2800,8 +2801,8 @@ function InfiniteCanvasPage() {
                 setDialogNodeId(nodeId);
 
                 const controller = rootId === nodeId ? runController : startGenerationRequest(rootId, nodeId, nodeId, runController);
-                // 豆包同账号有并行上限：批量生成按上限发，超出的请求会被桥接直接拒绝
-                const textBatchLimit = isDoubaoBuiltinModel(generationConfig.model) ? DOUBAO_MAX_PARALLEL : textIds.length;
+                // 同上：豆包并发不设上限，文本备选也一次性全部发出
+                const textBatchLimit = textIds.length;
                 const results = await mapWithConcurrency(textIds, textBatchLimit, async (textId): Promise<CanvasNodeText | null> => {
                         let streamed = "";
                         // 每条文本是一次独立请求：键里带 textId

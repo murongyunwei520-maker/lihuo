@@ -42,6 +42,8 @@ type CanvasSidePanelStore = {
     setNodeViewMode: (mode: CanvasNodeViewMode) => void;
     openPanel: () => void;
     closePanel: () => void;
+    /** 进入画布时直接置为收起（不走 500ms 收起动画，避免首帧先开后收的跳动）。 */
+    collapseForEnter: () => void;
     togglePanel: () => void;
 };
 
@@ -67,6 +69,10 @@ export const useCanvasSidePanelStore = create<CanvasSidePanelStore>((set, get) =
         setTimeout(() => {
             if (get().panelClosing) set({ panelMounted: false, panelClosing: false });
         }, CANVAS_SIDE_PANEL_MOTION_MS);
+    },
+    collapseForEnter: () => {
+        if (typeof window !== "undefined") localStorage.setItem(OPEN_KEY, "0");
+        set({ panelOpen: false, panelMounted: false, panelClosing: false });
     },
     togglePanel: () => (get().panelOpen ? get().closePanel() : get().openPanel()),
 }));

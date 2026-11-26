@@ -576,8 +576,12 @@ async function readJsonBody(req) {
 
 const runningByAccount = new Map(); // accountId -> 当前并发任务数（健康检查用）
 const activeJobs = new Map(); // accountId -> 正在跑的任务数（并发槽位）
-// 同账号真正并发：默认同时最多跑 3 个，超出直接拒绝而不是排队；可用 DOUBAO_MAX_PARALLEL 调整
-const MAX_JOBS_PER_ACCOUNT = Math.max(1, Number(process.env.DOUBAO_MAX_PARALLEL || 3));
+// 同账号并发：默认不设上限（一个任务一个标签页，账号窗口内多标签并行）。
+// 需要收紧时用 DOUBAO_MAX_PARALLEL=3 这种环境变量显式指定上限。
+const MAX_JOBS_PER_ACCOUNT = (() => {
+    const configured = Number(process.env.DOUBAO_MAX_PARALLEL || 0);
+    return Number.isFinite(configured) && configured > 0 ? Math.floor(configured) : Number.POSITIVE_INFINITY;
+})();
 // 豆包因套餐/额度拒绝创作的说法：命中就记在账号上，号池直接标红
 const QUOTA_REFUSAL_RE = /升级正式订阅|体验套餐|体验额度|免费体验|不可用于创作|次数已用完|额度不足|额度已用尽|无可用额度|配额|余额不足|订阅|套餐|insufficient|quota|credit|subscription|upgrade|out of (credits|quota)|(reached|hit) (your|the) (daily )?limit|limit (has been )?reached/i;
 let roundRobinCursor = 0; // 轮询分配的当前位置
