@@ -948,6 +948,7 @@ async function downloadOne(item, outDir, cookieHeader, referer, retriesLeft) {
   const fail = (error) => ({ ok: false, index, kind, url: url.slice(0, 100), error });
 
   for (let attempt = 0; attempt <= retriesLeft; attempt += 1) {
+    let targetFile = null;
     try {
       const res = await fetch(url, {
         headers: {
@@ -979,6 +980,7 @@ async function downloadOne(item, outDir, cookieHeader, referer, retriesLeft) {
 
       // 文件名用 UUID，不依赖时间戳：同账号多个任务即使同一毫秒、同一索引也不会撞名
       const file = path.join(outDir, `${kind}-${randomUUID()}.${actualExt}`);
+      targetFile = file;
       const hash = createHash("sha256");
       let bytes = 0;
       const meter = new Transform({
@@ -990,6 +992,8 @@ async function downloadOne(item, outDir, cookieHeader, referer, retriesLeft) {
       });
       // wx：目标已存在就报错，绝不覆盖别人的文件
       const sink = createWriteStream(file, { flags: "wx" });
+      // signal 必须同时给 pipeline：fetch 的 AbortSignal 只管响应头，
+      // 服务端把 body 挂住不吐数据时只有这里能中断（实测有图片会永久卡在「下载中」）
       await pipeline(
         Readable.from((async function* drain() {
           yield first;
@@ -1001,6 +1005,7 @@ async function downloadOne(item, outDir, cookieHeader, referer, retriesLeft) {
         })()),
         meter,
         sink,
+        { signal: AbortSignal.timeout(120000) },
       );
 
       if (bytes < 100) {
@@ -1014,6 +1019,8 @@ async function downloadOne(item, outDir, cookieHeader, referer, retriesLeft) {
       }
       return { ok: true, index, kind, file, bytes, contentType, sha256: hash.digest("hex") };
     } catch (error) {
+      // 中断/失败留下的半截文件要清掉，不能让它是「一个存在的坏产物」
+      if (targetFile) fs.rmSync(targetFile, { force: true });
       if (attempt === retriesLeft) return fail(String(error).slice(0, 150));
     }
   }

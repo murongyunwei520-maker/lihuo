@@ -1376,7 +1376,9 @@ job: try {
             .map((entry) => entry.url)
             .reverse()
             .filter((url) => /tos-cn|byteimg|flow-imagex|dola\.com/i.test(url))
-            .filter((url) => !/(avatar|icon|emoji|static|thumb|~\d+x\d+\.(jpe?g|png|webp)$)/i.test(url));
+            // 推荐流/头条图库的缩略图（~tplv-xxx-448x448、pgc-image、mosaic-legacy）不是产物，
+            // 不收进候选，否则每轮都要白下载几张再丢掉，任务看起来「一直在下载」。
+            .filter((url) => !/(avatar|icon|emoji|static|thumb|pgc-image|mosaic-legacy|~tplv-[^/]*-\d+x\d+\.)/i.test(url));
 
         // 视频只认「最新一条回答里真正成片的那个」：接口里抓到的地址混着侧栏会话、推荐和示例视频，
         // 之前就是这样把别的任务的视频回传到当前节点。图片再叠加接口抓到的图兜底。
@@ -1401,7 +1403,7 @@ job: try {
         // 只有「单任务会话」且等了 5 分钟还没结果时才作为最后的兜底。
         const pageImages = soloConversation && Date.now() - sentAt > 5 * 60 * 1000
             ? candidate.images
-                  .filter((item) => /tos-cn|byteimg|flow-imagex/.test(item.url) && !/(avatar|icon|emoji|static|thumb)/i.test(item.url))
+                  .filter((item) => /tos-cn|byteimg|flow-imagex/.test(item.url) && !/(avatar|icon|emoji|static|thumb|pgc-image|mosaic-legacy|~tplv-[^/]*-\d+x\d+\.)/i.test(item.url))
                   .map((item) => item.url)
             : [];
         const ranked = expectVideo
