@@ -1201,7 +1201,19 @@ async function runJob(job) {
 
         // 严格一个号一个窗口：窗口准备合并成一次，并发任务共用结果
         const viewerReady = await ensureViewerOnce(account);
-        job.progress = viewerReady ? `正在连接${siteName}窗口…` : `${siteName}窗口启动较慢，继续尝试连接…`;
+        if (!viewerReady) {
+            // 窗口没起来就别启动生成器：它会自己开一个没登录的空窗口，用户看到的就是
+            // 「浏览器新开了窗口，但任务一直没发出去」。这里直接失败，并说清怎么处理。
+            job.status = "failed";
+            job.stage = "failed";
+            job.error = {
+                reason: "VIEWER_NOT_READY",
+                message: `${siteName}窗口没能打开（可能被关闭、端口被占用或登录态失效），请在左侧账号池重新打开该账号后重试`,
+            };
+            job.finishedAt = new Date().toISOString();
+            return;
+        }
+        job.progress = `正在连接${siteName}窗口…`;
 
         const p = ensureAccountDirs(account.id);
         ensureDeps(account.id);

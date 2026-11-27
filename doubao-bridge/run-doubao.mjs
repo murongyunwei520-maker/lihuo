@@ -29,6 +29,9 @@ const SITE_URL = spec.siteUrl || "https://www.doubao.com/chat/";
 const SITE_REFERER = spec.referer || "https://www.doubao.com/";
 // 站点能力栏文案（豆包/Dola 可能不同），执行器只按这个标签去点
 const SITE_CAPABILITY = spec.siteCapability || spec.capability;
+// 站点文案会改版：2026-11 起豆包把「图像生成」改叫「图片生成」。
+// 所有能力文案比较先归一化，避免等一个永远不会出现的入口。
+const normalizeCap = (text) => String(text || "").replace(/图片/g, "图像").replace(/\s+/g, "").trim();
 // 文案里用站点名，别再对 Dola 说「豆包」
 const SITE_NAME = spec.siteName || (/dola\.com/i.test(SITE_URL) ? "Dola" : "豆包");
 const downloadsDir = path.join(stateDir, "downloads", "manual", jobId);
@@ -333,8 +336,10 @@ async function clickCapability(page, capability, options = {}) {
     if (options.focus !== false) await focusComposer(page);
     const box = await page
         .evaluate((label) => {
+            const norm = (text) => String(text || "").replace(/图片/g, "图像").replace(/\s+/g, "").trim();
+            const target = norm(label);
             const hits = [...document.querySelectorAll("button,[role=button],[class*='cursor-pointer']")]
-                .filter((el) => (el.innerText || "").trim() === label)
+                .filter((el) => norm(el.innerText) === target)
                 .map((el) => {
                     const rect = el.getBoundingClientRect();
                     return { x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2), area: rect.width * rect.height };
@@ -385,7 +390,9 @@ async function hasGenerationPanel(page, capability) {
             if (hasParams) return true;
             // 2) 新版模式胶囊：底部出现与能力同名的胶囊，且技能栏（PPT 生成 / 帮我写作…）已收起
             const bottomish = (rect) => rect.width > 20 && rect.height > 10 && rect.y > vh * 0.55 && rect.x > vw * 0.2;
-            const chip = nodes.some((el) => (el.innerText || "").trim() === label && bottomish(el.getBoundingClientRect()));
+            const norm = (text) => String(text || "").replace(/图片/g, "图像").replace(/\s+/g, "").trim();
+            const want = norm(label);
+            const chip = nodes.some((el) => norm(el.innerText) === want && bottomish(el.getBoundingClientRect()));
             if (!chip) return false;
             const skillBar = nodes.some(
                 (el) => /^(PPT 生成|帮我写作|录音转写|AI 表格|更多技能)$/.test((el.innerText || "").trim()) && bottomish(el.getBoundingClientRect()),
@@ -554,10 +561,11 @@ async function waitForCapability(page, label, timeoutMs = 90000) {
         const found = await page
             .evaluate((target) => {
                 const visible = (el) => !!el && el.getClientRects().length > 0;
+                const norm = (text) => String(text || "").replace(/图片/g, "图像").replace(/\s+/g, "").trim();
                 return [...document.querySelectorAll("button,[role=button],[class*='cursor-pointer'],div,span")].some(
-                    (el) => visible(el) && (el.innerText || "").trim() === target,
+                    (el) => visible(el) && norm(el.innerText) === target,
                 );
-            }, label)
+            }, normalizeCap(label))
             .catch(() => false);
         if (found) return true;
         if (Date.now() - lastLog > 15000) {
@@ -726,6 +734,16 @@ async function acquirePage(ctx) {
         }
     }
     const created = await ctx.newPage();
+    // 新标签页在后台时会被 Chrome 节流：豆包的能力入口是懒渲染的，页面一直"没画出来"，
+    // 日志就停在「等待『图像生成』入口渲染…」直到 90 秒超时——用户看到的就是「只开了个窗口，什么都没发」。
+    // 这里用 CDP 让页面自认为可见/有焦点，避免被当成后台页冻结（不抢用户视线，不 bringToFront）。
+    try {
+        const session = await ctx.newCDPSession(created);
+        await session.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+        await session.send("Page.setWebLifecycleState", { state: "active" }).catch(() => undefined);
+    } catch {
+        /* 老版本 Chrome / 已断连时忽略：退化成原来的行为 */
+    }
     await created.evaluate(() => { window.__lihuoBusy = true; window.__lihuoBusyAt = Date.now(); }).catch(() => undefined);
     return { page: created, created: true };
 }
@@ -889,7 +907,7 @@ job: try {
         const ready = await page
             .evaluate(() => {
                 const hasInput = !!document.querySelector('[contenteditable="true"], textarea');
-                const hasChips = [...document.querySelectorAll("button,[role=button]")].some((el) => /^(对话|视频生成|图像生成)$/.test((el.innerText || "").trim()));
+                const hasChips = [...document.querySelectorAll("button,[role=button]")].some((el) => /^(对话|视频生成|图像生成|图片生成)$/.test((el.innerText || "").trim()));
                 return hasInput && hasChips;
             })
             .catch(() => false);
