@@ -1324,8 +1324,10 @@ job: try {
     let failure = null;
     let pollRound = 0;
     while (Date.now() < deadline) {
-        // 视频每 4 秒看一次（早点回传），图片 8 秒够用
-        await page.waitForTimeout(expectVideo ? 4000 : 8000);
+        // 动态节奏：豆包一般 40~90 秒出图，前 1 分钟 2 秒看一眼（早点拿到产物），
+        // 之后逐步放慢到 3 秒 / 5 秒，避免长时间空转整页扫描。
+        const age = Date.now() - sentAt;
+        await page.waitForTimeout(age < 60_000 ? 2000 : age < 5 * 60_000 ? 3000 : 5000);
         pollRound += 1;
         await touchBusy(page);
         // 并发归属校验：只要当前对话里自己的提示词后面又冒出了别人的提问，
@@ -1362,19 +1364,30 @@ job: try {
         // 之前就是这样把别的任务的视频回传到当前节点。图片再叠加接口抓到的图兜底。
         // 视频：只认回答区里真正挂载出来的那个；实在挂不出来（点不开播放器 / 站点改版）时，
         // 8 分钟后退回用「发送之后新抓到的最新视频地址」，避免明明生成好了却一直等到超时。
+        // 整页兜底只在「这个会话里只有本任务」时才允许：并发时页面可能混着别的任务的回答，
+        // 整页扫到的图/视频无法证明归属，宁可让任务失败也不能回传别人的产物。
+        const soloConversation = await page
+            .evaluate(() => {
+                const users = [...document.querySelectorAll('[data-testid="send_message"],[data-message-role="user"]')]
+                    .filter((el) => !el.closest("aside, nav, header"))
+                    .map((el) => (el.innerText || "").trim())
+                    .filter(Boolean);
+                return users.length <= 2; // 本任务提示词 + 可能的一条「确认，开始生成」
+            })
+            .catch(() => false);
         const capturedVideos = captured.videos
             .filter((entry) => entry.at > sentAt)
             .map((entry) => entry.url)
             .filter((url) => !baselineVideos.has(url.split("?")[0]));
         // 图片：只认回答区的图 + 接口里新抓到的图；整页扫出来的多半是推荐流缩略图，
-        // 等 5 分钟还没有结果时才作为最后的兜底。
-        const pageImages = Date.now() - sentAt > 5 * 60 * 1000
+        // 只有「单任务会话」且等了 5 分钟还没结果时才作为最后的兜底。
+        const pageImages = soloConversation && Date.now() - sentAt > 5 * 60 * 1000
             ? candidate.images
                   .filter((item) => /tos-cn|byteimg|flow-imagex/.test(item.url) && !/(avatar|icon|emoji|static|thumb)/i.test(item.url))
                   .map((item) => item.url)
             : [];
         const ranked = expectVideo
-            ? [...answer.videos, ...(Date.now() - sentAt > 8 * 60 * 1000 ? [...capturedVideos].reverse() : [])]
+            ? [...answer.videos, ...(soloConversation && Date.now() - sentAt > 8 * 60 * 1000 ? [...capturedVideos].reverse() : [])]
             : [...answer.images, ...capturedImages, ...pageImages];
         const pool = [...new Set(ranked)]
             .filter((url) => !rejected.has(expectVideo ? url.split("?")[0] : url))
@@ -1405,8 +1418,9 @@ job: try {
                 continue;
             }
             const good = [];
-            downloaded.forEach((item, index) => {
-                const url = pool[index] || "";
+            downloaded.forEach((item, position) => {
+                // 用下载结果自带的原始下标；不要用过滤后数组的位置，否则文件会和 URL 错位
+                const url = pool[item.index ?? position] || "";
                 if (item.ok && item.bytes >= minBytes && !seenBytes.has(item.bytes)) {
                     // 图片再过一道像素闸：缩略图（384x216）字节数也可能过 100KB，但挂到画布上就是糊的
                     if (!expectVideo) {
@@ -1419,7 +1433,7 @@ job: try {
                         }
                     }
                     seenBytes.add(item.bytes);
-                    good.push({ file: item.file, bytes: item.bytes, kind: item.kind, contentType: item.contentType, dim: expectVideo ? null : imageSizeOf(item.file) });
+                    good.push({ file: item.file, bytes: item.bytes, kind: item.kind, contentType: item.contentType, sha256: item.sha256, dim: expectVideo ? null : imageSizeOf(item.file) });
                     return;
                 }
                 // 头像/图标/重复产物：记下来不再重复下载，继续等真正的产物

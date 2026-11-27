@@ -1,8 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
+import { createHash, randomUUID } from "node:crypto";
+import { createWriteStream } from "node:fs";
+import { pipeline } from "node:stream/promises";
+import { Readable, Transform } from "node:stream";
 import { dirs } from "./paths.mjs";
 
-const { writeFileSync, mkdirSync } = fs;
+const { mkdirSync } = fs;
 const ensureDir = (dir) => {
   mkdirSync(dir, { recursive: true });
   return dir;
@@ -910,12 +914,40 @@ export function filterArtifacts(artifacts) {
  *   - 右键菜单能触发 download 事件，但 Playwright 的 saveAs 有竞态
  *   - 而图片/视频本身是**签名 HTTP URL**，直接请求即可拿到服务器原文件
  */
-export async function downloadArtifactsByUrl(urls, outDir, cookieHeader, { referer = "https://www.doubao.com/" } = {}) {
+export async function downloadArtifactsByUrl(
+  urls,
+  outDir,
+  cookieHeader,
+  { referer = "https://www.doubao.com/", concurrency = 3, retries = 1 } = {},
+) {
   ensureDir(outDir);
-  const saved = [];
-  for (const [i, item] of urls.entries()) {
-    const url = typeof item === "string" ? item : item.url;
-    const kind = typeof item === "string" ? "artifact" : item.kind;
+  const items = urls.map((item, index) => ({
+    index,
+    url: typeof item === "string" ? item : item.url,
+    kind: typeof item === "string" ? "artifact" : item.kind || "artifact",
+  }));
+
+  const saved = new Array(items.length);
+  let cursor = 0;
+
+  // 同一个任务内部最多 3 个文件并行；不同任务各自调用，互不影响。
+  const workers = Array.from({ length: Math.max(1, Math.min(concurrency, items.length)) }, async () => {
+    for (;;) {
+      const current = cursor++;
+      if (current >= items.length) return;
+      saved[current] = await downloadOne(items[current], outDir, cookieHeader, referer, retries);
+    }
+  });
+  await Promise.all(workers);
+  // 保持和传入 urls 相同的顺序，index 就是原始下标（前端按它拼 URL，不能重排）
+  return saved.filter(Boolean);
+}
+
+async function downloadOne(item, outDir, cookieHeader, referer, retriesLeft) {
+  const { index, url, kind } = item;
+  const fail = (error) => ({ ok: false, index, kind, url: url.slice(0, 100), error });
+
+  for (let attempt = 0; attempt <= retriesLeft; attempt += 1) {
     try {
       const res = await fetch(url, {
         headers: {
@@ -927,73 +959,101 @@ export async function downloadArtifactsByUrl(urls, outDir, cookieHeader, { refer
         signal: AbortSignal.timeout(120000),
       });
       if (!res.ok) {
-        saved.push({ ok: false, kind, url: url.slice(0, 100), status: res.status });
+        // 4xx 是签名过期/权限问题，重试没用；5xx 才值得重试一次
+        if (res.status < 500 || attempt === retriesLeft) return fail(`HTTP ${res.status}`);
         continue;
       }
-      const buf = Buffer.from(await res.arrayBuffer());
-      const ct = res.headers.get("content-type") ?? "";
+      const contentType = res.headers.get("content-type") ?? "";
+      const stream = Readable.fromWeb(res.body);
+      const iterator = stream[Symbol.asyncIterator]();
+      const head = await iterator.next();
+      if (head.done) return fail("空响应");
 
-      // P0-5: 文件大小校验——空文件直接拒绝
-      if (buf.length < 100) {
-        saved.push({ ok: false, kind, url: url.slice(0, 100), error: `文件太小 (${buf.length} bytes)，可能是错误页` });
-        continue;
-      }
+      const first = Buffer.isBuffer(head.value) ? head.value : Buffer.from(head.value);
+      const magicError = checkMagic(first, kind);
+      if (magicError) return fail(magicError);
+      const mimeError = checkContentType(contentType, kind);
+      if (mimeError) return fail(mimeError);
+      const actualExt = detectExt(first, kind);
+      if (actualExt === "bin") return fail("无法识别文件真实格式");
 
-      // P0-5: 文件头（magic number）校验
-      const isValidImage =
-        (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) || // PNG: 89 50 4E 47
-        (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) || // JPEG: FF D8 FF
-        (buf.toString("ascii", 0, 4) === "RIFF" && buf.toString("ascii", 8, 12) === "WEBP"); // WebP
-      const isValidVideo =
-        buf.toString("ascii", 4, 8) === "ftyp" || // MP4: ftyp at offset 4
-        (buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3); // WebM: EBML
+      // 文件名用 UUID，不依赖时间戳：同账号多个任务即使同一毫秒、同一索引也不会撞名
+      const file = path.join(outDir, `${kind}-${randomUUID()}.${actualExt}`);
+      const hash = createHash("sha256");
+      let bytes = 0;
+      const meter = new Transform({
+        transform(chunk, _enc, done) {
+          bytes += chunk.length;
+          hash.update(chunk);
+          done(null, chunk);
+        },
+      });
+      // wx：目标已存在就报错，绝不覆盖别人的文件
+      const sink = createWriteStream(file, { flags: "wx" });
+      await pipeline(
+        Readable.from((async function* drain() {
+          yield first;
+          for (;;) {
+            const next = await iterator.next();
+            if (next.done) return;
+            yield Buffer.isBuffer(next.value) ? next.value : Buffer.from(next.value);
+          }
+        })()),
+        meter,
+        sink,
+      );
 
-      if (kind === "image" && !isValidImage) {
-        saved.push({ ok: false, kind, url: url.slice(0, 100), error: "文件头不是有效图片格式" });
-        continue;
+      if (bytes < 100) {
+        fs.rmSync(file, { force: true });
+        return fail(`文件太小 (${bytes} bytes)，可能是错误页`);
       }
-      if (kind === "video" && !isValidVideo) {
-        saved.push({ ok: false, kind, url: url.slice(0, 100), error: "文件头不是有效视频格式" });
-        continue;
+      const stat = fs.statSync(file);
+      if (!stat.isFile() || stat.size !== bytes) {
+        fs.rmSync(file, { force: true });
+        return fail(`落盘校验失败：写入 ${bytes} / 磁盘 ${stat.size}`);
       }
-
-      // P0-5: MIME 类型与实际文件类型一致性校验
-      if (kind === "image") {
-        const ctLower = ct.toLowerCase();
-        if (!ctLower.startsWith("image/") && !ctLower.includes("octet-stream")) {
-          saved.push({ ok: false, kind, url: url.slice(0, 100), error: `MIME 类型不匹配: ${ct}` });
-          continue;
-        }
-      }
-      if (kind === "video") {
-        const ctLower = ct.toLowerCase();
-        if (!ctLower.startsWith("video/") && !ctLower.includes("octet-stream")) {
-          saved.push({ ok: false, kind, url: url.slice(0, 100), error: `MIME 类型不匹配: ${ct}` });
-          continue;
-        }
-      }
-
-      // P1-1: 根据真实文件头确定扩展名，而不是只看 MIME
-      let actualExt = "bin";
-      if (kind === "image") {
-        if (buf[0] === 0x89 && buf[1] === 0x50) actualExt = "png";
-        else if (buf[0] === 0xff && buf[1] === 0xd8) actualExt = "jpg";
-        else if (buf.toString("ascii", 0, 4) === "RIFF") actualExt = "webp";
-      } else if (kind === "video") {
-        if (buf.toString("ascii", 4, 8) === "ftyp") actualExt = "mp4";
-        else if (buf[0] === 0x1a && buf[1] === 0x45) actualExt = "webm";
-      }
-      // MIME 与真实格式不一致时拒绝
-      if (actualExt === "bin") {
-        saved.push({ ok: false, kind, url: url.slice(0, 100), error: "无法识别文件真实格式" });
-        continue;
-      }
-      const file = path.join(outDir, `doubao-${kind}-${Date.now()}-${i}.${actualExt}`);
-      writeFileSync(file, buf);
-      saved.push({ ok: true, kind, file, bytes: buf.length, contentType: ct });
+      return { ok: true, index, kind, file, bytes, contentType, sha256: hash.digest("hex") };
     } catch (error) {
-      saved.push({ ok: false, kind, url: url.slice(0, 100), error: String(error).slice(0, 150) });
+      if (attempt === retriesLeft) return fail(String(error).slice(0, 150));
     }
   }
-  return saved;
+  return fail("下载失败");
 }
+
+function checkMagic(buf, kind) {
+  if (kind === "video") {
+    if (buf.toString("ascii", 4, 8) === "ftyp" || (buf[0] === 0x1a && buf[1] === 0x45)) return "";
+    return "文件头不是有效视频格式";
+  }
+  if (kind === "image") {
+    const png = buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+    const jpg = buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+    const webp = buf.toString("ascii", 0, 4) === "RIFF" && buf.toString("ascii", 8, 12) === "WEBP";
+    return png || jpg || webp ? "" : "文件头不是有效图片格式";
+  }
+  return "";
+}
+
+function checkContentType(contentType, kind) {
+  const value = (contentType || "").toLowerCase();
+  if (!value) return "";
+  if (kind === "image" && !value.startsWith("image/") && !value.includes("octet-stream")) return `MIME 类型不匹配: ${contentType}`;
+  if (kind === "video" && !value.startsWith("video/") && !value.includes("octet-stream")) return `MIME 类型不匹配: ${contentType}`;
+  return "";
+}
+
+function detectExt(buf, kind) {
+  if (kind === "image") {
+    if (buf[0] === 0x89 && buf[1] === 0x50) return "png";
+    if (buf[0] === 0xff && buf[1] === 0xd8) return "jpg";
+    if (buf.toString("ascii", 0, 4) === "RIFF") return "webp";
+    return "bin";
+  }
+  if (kind === "video") {
+    if (buf.toString("ascii", 4, 8) === "ftyp") return "mp4";
+    if (buf[0] === 0x1a && buf[1] === 0x45) return "webm";
+    return "bin";
+  }
+  return "bin";
+}
+

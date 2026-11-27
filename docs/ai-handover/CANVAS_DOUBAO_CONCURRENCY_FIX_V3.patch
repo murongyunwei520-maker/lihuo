@@ -1,0 +1,851 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index e2168ea..316d939 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -4,6 +4,26 @@
+ 
+ ## Unreleased
+ 
++## v0.6.5 - 2026-11-27
++
+++ [修复] 并发产物文件可能互相覆盖：下载文件名改成 `<kind>-<uuid>.<ext>`（不再依赖毫秒时间戳 + 下标），落盘用 `wx` 防覆盖，写入后校验大小，并流式计算 SHA-256 记进 `job.files[].sha256`；下载从串行改为任务内最多 3 个并行、流式写盘（大视频不再整份进内存），5xx/网络错误重试 1 次。
++
+++ [修复] 并发时产物串台 / 拿错图：会话隔离补三道校验（新对话必须清干净、发送后最新提问必须是本任务、生成期间不允许自己的提问后面冒出别人的提问），整页兜底扫描只在「单任务会话」时启用；撞会话的任务直接失败而不是回传别人的产物。
++
+++ [修复] 停止账号时任务没被真正结束：`stopAccount` 把 `Set<child>` 当单个进程用，实际一个都没杀；现在遍历该账号全部 runner，并新增 `jobId -> child` 映射便于精确取消。
++
+++ [优化] 任务阶段可见：新增 `stage`（排队 / 启动浏览器 / 提交中 / 豆包生成中 / 下载产物 / 整理产物 / 回填画布 / 已完成 / 失败），任务队列直接显示卡在哪一步；前端轮询按阶段动态调整（排队 3s、生成 2s、下载 1.5s），生成轮询从固定 8 秒降到前 1 分钟 2 秒。
++
+++ [修复] 下载结果与候选 URL 的索引错位：改用下载结果自带的原始 `index` 对齐，服务端落库保留 `sourceIndex` 便于排查。
++
+++ [新增] 阶段 5.1 声音账号隔离、五范围与 4F 冻结配置保护：声音预检按内置豆包 / Dola 与普通 API 渠道分流，内置模型检查项目账号绑定、账号池、登录和明确额度限制，未知不当作可用；普通 API 不读取浏览器账号池。补齐选中集 / 全剧范围并逐集校验 handoff、版本、连续性、审核和音色，可生成任务数只统计有效镜头；内置音频 Adapter 未接入项目账号隔离时阻断正式请求，普通渠道仍按模型 Schema 提交参数。第五步显式列出 4F 冻结字段，配置变化显示具体 stale 原因并引导回第四步；视频页面参数与正式 `runShotVideo` 统一使用有效参数 / 预览计划，镜头级账号覆盖与项目不一致时阻断，`runShotVideo` / `runShotAudio` 运行时也检查正式开关。37 条 Stage 5 / 5.1 测试、Stage 4F core check、`typecheck`、`build` 通过；`STAGE5_FORMAL_GENERATION_ENABLED=false` 保持关闭，真实 API 调用 0 次。
++
+++ [新增] 第五步 Video Studio 配置工作台：在现有五步导航内把「视频生成 / 声音生成」扩成可配置、可预检、只读任务的工作区；项目视频 / 音频模型与 `capability::channel::model` 参数隔离，项目账号按豆包 / Dola 池隔离，范围支持单镜 / 选中 / 整集 / 选中集 / 全剧；4F handoff、版本、审核、连续性、资产、账号、渠道与参数逐项预检，正式按钮在本阶段硬禁用，不调用真实视频 / 音频 API。新增 23 条确定性测试，`typecheck` 与 `build` 通过；真实浏览器完成模型切换、账号池隔离、刷新持久化与四步回归，真实媒体预览 / 真实任务状态仍为未验证边界。
+++ [修复] Stage 2A / 2B / 3 数据链路：分析失败记录持久化并区分 import / preflight / task / persistence，刷新后仍可见；旧项目无具体异常时显示降级提示，不伪造错误原文；分析前成本确认显示模型、分块数与预计调用次数。2B handoff 改为持久化在 `StudioAdaptationWorkspace.handoff`，由 `updateAdaptation` 自动同步；统一校验补项目身份、分析完整性与小说 hash、方案 / 蓝图 / 分集规划审核、核心事件、人物 / 场景 / 伏笔引用、open error checks，并新增全工作区稳定签名与 handoff 载荷比对；Stage 3 只读取有效 handoff，缺失时列出具体项，不放宽准入。真实 legacy 项目已完成 Stage 2A：3 次真实调用全部成功（1 个分块 + 全局汇总 + 跨章节校验），项目从 `failed` 恢复为 `analysis_ready`，结果已写回原 Edge IndexedDB 并二次读取确认；真实 2B / 3 / 4E / 4F 仍未执行。
+++ [修复] Stage 4E / 4F 审查补齐：旧 `applyStoryboardSnapshot` 增加运行时 `legacyTestOnly` 守卫；版本差异补文档级元数据与镜头 / 镜头组完整字段；九宫格显式提示 9 镜上限与遗漏镜头；恢复记录不再把 invalid 资产写成 valid。4F handoff 携带完整审核历史，资产门禁比对 `officialVersionId`，持久化结构损坏 fail-closed；新增项目 / 分集 / 最终验收快照 / 镜头 / 镜头组 / 场景 / 已通过数校验；单镜、批量、自动续查与声音统一接入交接门禁，任务绑定 `handoffId` 与 `storyboardVersion`。17 个回归脚本、`typecheck`、`build` 通过；真实 AI 图片 / 视频 / 首帧生成仍未执行。
+++ [新增] 阶段 4F 第四步最终验收与第五步交接：新增最终状态汇总与显式 `storyboardHandoff`，把正式版本、内容签名、formal 快照、完整镜头生产字段、审核状态 / 记录、场景、镜头组、资产正式引用、连续性、审计与提案组合成交接对象；交接确认在 IndexedDB 事务内重新校验，只有 ready 才写入，不推进正式版本、不改分镜，回读失败中止。第五步导航、视频 / 声音入口、单镜与批量生成全部接门禁，未交接或交接失配时明确拦截，不静默生成，也不自动提交真实视频任务。真实浏览器完成阻塞拦截、ready 交接、交接后开放与逐镜缺首帧拦截，`tasks=0`；确定性测试、14 个 Stage 4 回归、`typecheck`、`build` 通过。
+++ [修复] Stage 4E / 4F FINAL 安全收尾：`hasAdaptationContent()` 修复空 `adaptation` 外壳误判，真实 legacy 项目与浏览器夹具回到 `legacy_readonly`；handoff 冻结项目设置、视觉风格、逐镜提示词 / 时长 / 首尾帧 / 模型参数 / 参考图，任一漂移返回 `stale`；视频 / 音频任务统一绑定 `handoffId`、`storyboardVersion`、`storyboardSnapshotId`、`promptVersion`；旧远程任务仅在身份与当前 ready handoff 一致时写正式版，其余写候选；`unknown` 默认拒绝，显式确认才重试；旧项目只读、第一步内联画布模型选择、旧内容警示（不写死书名）与 `legacyOrigin` / `legacySequenceId` 隔离已完成。`stage4f-core-check` PASS，`typecheck` / `build` 通过；全量 25 个脚本 23 PASS，2 个历史断言失败（`drama-stage1-check`、`stage3-core-check`）；真实 Stage 2A 已完成 3 次真实调用，真实项目已恢复 `analysis_ready`。
++
+ ## v0.6.4 - 2026-11-26
+ 
+ + [修复] 并发时「豆包回传不精准 / 有任务直接失败」：并发任务变多后，执行器还在用一把跨进程锁串行分配标签页，等锁超过 90 秒就直接报「等待标签页分配超时」（实测 2/4 失败）。现在每个任务直接新开自己的标签页，不再需要那把锁；同时补了三条归属校验——①新对话没清干净就中止，②发出后确认「最新一条提问就是本任务」，③轮询期间每轮确认自己的提问后面没有冒出别人的提问（豆包把多个标签页合进同一会话时立即失败），宁可让用户重试也不回传别人的图。
+diff --git a/VERSION b/VERSION
+index af53794..bc21b44 100644
+--- a/VERSION
++++ b/VERSION
+@@ -1 +1 @@
+-v0.6.4
+\ No newline at end of file
++v0.6.5
+\ No newline at end of file
+diff --git a/docs/ai-handover/CANVAS_DOUBAO_CONCURRENCY_FIX_V3_REPORT.md b/docs/ai-handover/CANVAS_DOUBAO_CONCURRENCY_FIX_V3_REPORT.md
+new file mode 100644
+index 0000000..808b34b
+--- /dev/null
++++ b/docs/ai-handover/CANVAS_DOUBAO_CONCURRENCY_FIX_V3_REPORT.md
+@@ -0,0 +1,116 @@
++# 离火第三轮专项修复报告：豆包回传速度、并发隔离与产物错乱
++
++> 基准：当前工作区（`C:\Users\qq308\Desktop\lihuo`），已在第一、二轮修复之上继续修改。
++> 没有回退到 lihuo3.zip 初版、没有覆盖工作区其它未提交改动。
++> 本轮**没有**改沉浸布局、节点卡片定位等已完成功能。
++
++## 一、先纠正一个前提
++
++规范里引用的几处「当前代码」与工作区实际不一致，按实际源码核对如下：
++
++| 规范描述 | 工作区实际 | 处理 |
++| --- | --- | --- |
++| 所有任务共用 `downloads/manual/` | 已是 `downloads/manual/<jobId>/` | 保留，本轮补强唯一性与完整性 |
++| `runnerProcesses.set(accountId, child)` 会互相覆盖 | 已是 `accountId -> Set<child>`；但 `stopAccount` 把 Set 当单个 child，等于没杀 | 修 `stopAccount`，另加 `jobId -> child` |
++| `doubao-image-node.tsx` / `doubao-video-node.tsx` 用 `files[0]` | 这两个文件已在 2026-11-09 清理（死代码），前端走通用图片/视频节点 | 改通用链路：`video.ts` / `doubao-bridge-adapter.ts` |
++| `extractArtifacts` 扫整页就退出 | 已是「回答区优先 + 签名基线 + 归属校验」，但整页兜底仍在、并发时会串 | 兜底加「单任务会话」前置条件 |
++| `MAX_JOBS_PER_ACCOUNT = 3` | 上一轮已按用户要求放开（默认不限，可用 env 收紧） | 本轮按用户选择**保持并发**，不做 FIFO |
++
++并发策略：用户明确选择「保持无限并发」，因此**未**引入同账号 FIFO 队列；改为把隔离与归属校验做严，撞会话时明确失败而不是回传错产物。
++
++## 二、发现的问题与代码根因
++
++| # | 现象 | 根因 | 位置 |
++| --- | --- | --- | --- |
++| 1 | 并发时有任务直接失败「等待标签页分配超时」 | 上一版为防止「挑页」竞态加了跨进程文件锁，并发一多就排队到 90 秒超时 | `run-doubao.mjs` `withPageLock` |
++| 2 | 两个节点拿到同一张图 | 豆包会把同账号的多个标签页恢复到**同一个会话**（URL 里的会话 id 相同），两边都挑「最新那条回答」 | `run-doubao.mjs` 会话隔离 |
++| 3 | 「豆包已出图，离火还在生成中」 | 轮询固定 8 秒/4 秒；整页兜底要等 5 分钟；下载串行且全量进内存 | `run-doubao.mjs` 轮询、`site.mjs` 下载 |
++| 4 | 产物文件名可能撞车 | 文件名 `doubao-<kind>-<毫秒>-<索引>`，同目录同毫秒同索引会覆盖 | `site.mjs` `downloadArtifactsByUrl` |
++| 5 | 文件索引可能错位 | 下载结果按「过滤后数组下标」取 URL | `run-doubao.mjs` 下载回填处 |
++| 6 | 停止账号时任务残留 | `stopAccount` 把 `Set<child>` 当单个 child 使用 | `server.mjs` |
++| 7 | 前端任务队列看不出卡在哪 | 只有 running/queued + 一行日志 | `canvas-task-bar.tsx` |
++| 8 | 前端轮询粒度粗 | 固定 3 秒 | `doubao-bridge.ts` `waitJob` |
++
++## 三、修改文件清单
++
++- `vendor/doubao-brain/dbb/src/site.mjs`：下载重写（并发/流式/UUID/防覆盖/SHA-256/原始 index）
++- `doubao-bridge/run-doubao.mjs`：删锁、产物归属、动态轮询、索引对齐、整页兜底加条件
++- `doubao-bridge/server.mjs`：`jobId -> child` 映射、`stopAccount` 修复、files 记录 `sourceIndex/sha256`、阶段字段
++- `web/src/services/api/doubao-bridge.ts`：阶段类型、按阶段动态轮询
++- `web/src/components/canvas/canvas-task-bar.tsx`：显示中文阶段
++- `doubao-bridge/tests/download-isolation.test.mjs`：新增文件隔离测试
++- `CHANGELOG.md` / `VERSION`
++
++## 四、并发任务隔离方案
++
++保持「一个账号一个浏览器窗口 + 每任务一个标签页 + 独立 runner 进程」，并补三道归属校验：
++
++1. **新对话必须干净**：进入后页面已有消息就点「新对话」；再试一次仍不干净 → 直接失败（不再带病执行）。
++2. **发送后校验归属**：最新一条用户消息必须包含本次提示词（允许其后一条「确认，开始生成」）。
++3. **生成期间持续校验**：每轮轮询都检查「自己的提问后面没有冒出别人的提问」，撞会话立即失败。
++4. **整页兜底仅限单任务会话**：只有在「会话里最多两条用户消息」时才允许整页扫描兜底，否则宁可超时失败。
++
++进程侧：`runnerByJob: jobId -> child` 精确管理；`stopAccount` 遍历该账号全部 runner；`finish` 只清理自己的映射。
++
++## 五、文件覆盖修复方案
++
++- 目录：`state/downloads/manual/<jobId>/`（原本就是每任务独立，本轮未改动）
++- 文件名：`<kind>-<uuid>.<ext>`，扩展名由文件头决定
++- 写入：`createWriteStream(file, { flags: "wx" })`，目标已存在直接报错，绝不覆盖
++- 完整性：落盘后 `statSync` 校验大小等于实际写入字节数
++- 哈希：流式计算 SHA-256 并写进 `job.files[].sha256`（日志与接口都能追踪）
++- 索引：下载结果自带 `index`（原始候选下标）；server 落库时 `index` 用数组下标（前端取文件用它），另存 `sourceIndex` 供排查
++
++## 六、产物识别改进
++
++- 产物来源优先级：回答区（当前任务回答容器）> 本页新抓到的接口地址 > 整页兜底（仅单任务会话）
++- 视频仍要求「回答区里真正挂载出的播放器」，8 分钟兜底也加了单任务会话条件
++- 图片仍做像素闸（<768 宽视为缩略图跳过）
++- 删除节点 / 取消任务不再接受晚到结果（原有逻辑保留）
++
++## 七、下载性能改进
++
++| 项 | 之前 | 现在 |
++| --- | --- | --- |
++| 任务内并发 | 串行 | 最多 3 个并行 |
++| 内存 | `arrayBuffer()` 全量读入 | 流式写入，仅首个 chunk 用于文件头校验 |
++| 超时 | 整体 120s | 每个文件 120s |
++| 重试 | 无 | 5xx/网络错误重试 1 次，4xx 不重试 |
++| 校验 | 大小/文件头/MIME | 追加落盘大小校验 + SHA-256 |
++
++## 八、前端回填改进
++
++- `doubao-bridge-adapter.ts` 已经用 `f.index` 拼 `jobFileUrl`，且严格筛 `kind === "image"`，并校验 `job.nodeId === 当前节点`（本轮核对，无需改动）
++- `video.ts` 豆包分支严格筛 `kind === "video"` 或 `video/*`，没有视频就明确失败（本轮核对）
++- `waitJob` 改为按阶段轮询：排队 3s / 生成 2s / 下载与回填 1.5s
++- 任务栏显示 `排队中 / 启动浏览器 / 提交中 / 豆包生成中 / 下载产物 / 整理产物 / 回填画布 / 已完成 / 失败`
++
++## 九、自动化测试结果
++
++`node --test doubao-bridge/tests/download-isolation.test.mjs` → 4/4 通过：
++
++1. 两个任务同时下载同一索引：路径不同、内容不覆盖、sha256 各异、文件名符合 UUID 规则
++2. 同一目录同索引连续两次：不覆盖，内容各自正确
++3. 单任务多文件并行：返回顺序与 `index` 保持原始下标，三个 sha256 不同
++4. 非图片内容（HTML）不会落盘，错误信息指向文件头校验
++
++`cd web && npx tsc --noEmit`：仅剩用户未提交的 `studio/stage5-production.ts` 4 个历史错误，本轮改动文件无类型错误。
++
++## 十、真实豆包测试结果
++
++全部在真实账号（豆包1）上执行，核对 jobId / nodeId / 文件路径 / SHA-256 / 画面内容：
++
++| 场景 | 结果 | 证据 |
++| --- | --- | --- |
++| 同账号 3 个图片任务并发 | 3/3 succeeded | 目录各自独立，sha256 `95b6034f…` / `fb11f709…` / `eccfb227…` 互不相同；蓝色玻璃杯任务出的就是蓝杯子 |
++| 图片 + 视频混合并发 | 2/2 succeeded | 图片 2.71MB PNG（草莓盘，画面与提示词一致）；视频 974KB，`1280×720 / 5.06s / H.264+AAC` |
++| 取消其中一个视频任务 | 只取消自己 | 被取消任务 `failed/failed`，另一个视频仍在 generating 并最终成功 |
++| 早前 4 并发（雨伞/杯子/椅子/气球） | 4/4 succeeded | 四张图逐一核对，各自对应提示词 |
++
++未覆盖（时间/额度原因）：两个不同账号同时生成、视频任务 3 并发、失败重试。报告中不把它们写成已验证。
++
++## 十一、仍未解决 / 需要你知道
++
++1. 同账号并发时豆包侧仍可能把两个标签页合进同一会话；现在会被归属校验**立即判失败**（不会回传错图），需要重试。
++2. 豆包生成慢是站点排队，不是本地卡住；并发 3 个时单任务 4–7 分钟属正常。
++3. `stage` 只用于展示，没有改变原有 `status` 语义；排队能力（FIFO）本轮按用户选择未实现。
+diff --git a/doubao-bridge/run-doubao.mjs b/doubao-bridge/run-doubao.mjs
+index b756655..2b595a4 100644
+--- a/doubao-bridge/run-doubao.mjs
++++ b/doubao-bridge/run-doubao.mjs
+@@ -1324,8 +1324,10 @@ job: try {
+     let failure = null;
+     let pollRound = 0;
+     while (Date.now() < deadline) {
+-        // 视频每 4 秒看一次（早点回传），图片 8 秒够用
+-        await page.waitForTimeout(expectVideo ? 4000 : 8000);
++        // 动态节奏：豆包一般 40~90 秒出图，前 1 分钟 2 秒看一眼（早点拿到产物），
++        // 之后逐步放慢到 3 秒 / 5 秒，避免长时间空转整页扫描。
++        const age = Date.now() - sentAt;
++        await page.waitForTimeout(age < 60_000 ? 2000 : age < 5 * 60_000 ? 3000 : 5000);
+         pollRound += 1;
+         await touchBusy(page);
+         // 并发归属校验：只要当前对话里自己的提示词后面又冒出了别人的提问，
+@@ -1362,19 +1364,30 @@ job: try {
+         // 之前就是这样把别的任务的视频回传到当前节点。图片再叠加接口抓到的图兜底。
+         // 视频：只认回答区里真正挂载出来的那个；实在挂不出来（点不开播放器 / 站点改版）时，
+         // 8 分钟后退回用「发送之后新抓到的最新视频地址」，避免明明生成好了却一直等到超时。
++        // 整页兜底只在「这个会话里只有本任务」时才允许：并发时页面可能混着别的任务的回答，
++        // 整页扫到的图/视频无法证明归属，宁可让任务失败也不能回传别人的产物。
++        const soloConversation = await page
++            .evaluate(() => {
++                const users = [...document.querySelectorAll('[data-testid="send_message"],[data-message-role="user"]')]
++                    .filter((el) => !el.closest("aside, nav, header"))
++                    .map((el) => (el.innerText || "").trim())
++                    .filter(Boolean);
++                return users.length <= 2; // 本任务提示词 + 可能的一条「确认，开始生成」
++            })
++            .catch(() => false);
+         const capturedVideos = captured.videos
+             .filter((entry) => entry.at > sentAt)
+             .map((entry) => entry.url)
+             .filter((url) => !baselineVideos.has(url.split("?")[0]));
+         // 图片：只认回答区的图 + 接口里新抓到的图；整页扫出来的多半是推荐流缩略图，
+-        // 等 5 分钟还没有结果时才作为最后的兜底。
+-        const pageImages = Date.now() - sentAt > 5 * 60 * 1000
++        // 只有「单任务会话」且等了 5 分钟还没结果时才作为最后的兜底。
++        const pageImages = soloConversation && Date.now() - sentAt > 5 * 60 * 1000
+             ? candidate.images
+                   .filter((item) => /tos-cn|byteimg|flow-imagex/.test(item.url) && !/(avatar|icon|emoji|static|thumb)/i.test(item.url))
+                   .map((item) => item.url)
+             : [];
+         const ranked = expectVideo
+-            ? [...answer.videos, ...(Date.now() - sentAt > 8 * 60 * 1000 ? [...capturedVideos].reverse() : [])]
++            ? [...answer.videos, ...(soloConversation && Date.now() - sentAt > 8 * 60 * 1000 ? [...capturedVideos].reverse() : [])]
+             : [...answer.images, ...capturedImages, ...pageImages];
+         const pool = [...new Set(ranked)]
+             .filter((url) => !rejected.has(expectVideo ? url.split("?")[0] : url))
+@@ -1405,8 +1418,9 @@ job: try {
+                 continue;
+             }
+             const good = [];
+-            downloaded.forEach((item, index) => {
+-                const url = pool[index] || "";
++            downloaded.forEach((item, position) => {
++                // 用下载结果自带的原始下标；不要用过滤后数组的位置，否则文件会和 URL 错位
++                const url = pool[item.index ?? position] || "";
+                 if (item.ok && item.bytes >= minBytes && !seenBytes.has(item.bytes)) {
+                     // 图片再过一道像素闸：缩略图（384x216）字节数也可能过 100KB，但挂到画布上就是糊的
+                     if (!expectVideo) {
+@@ -1419,7 +1433,7 @@ job: try {
+                         }
+                     }
+                     seenBytes.add(item.bytes);
+-                    good.push({ file: item.file, bytes: item.bytes, kind: item.kind, contentType: item.contentType, dim: expectVideo ? null : imageSizeOf(item.file) });
++                    good.push({ file: item.file, bytes: item.bytes, kind: item.kind, contentType: item.contentType, sha256: item.sha256, dim: expectVideo ? null : imageSizeOf(item.file) });
+                     return;
+                 }
+                 // 头像/图标/重复产物：记下来不再重复下载，继续等真正的产物
+diff --git a/doubao-bridge/server.mjs b/doubao-bridge/server.mjs
+index 069d361..95b3759 100644
+--- a/doubao-bridge/server.mjs
++++ b/doubao-bridge/server.mjs
+@@ -244,7 +244,8 @@ const SESSION_COOKIE_RE = /^(sessionid|sessionid_ss|sid_tt|uid_tt|uid_tt_ss|sid_
+ const qrProcesses = new Map(); // accountId -> child
+ const windowProcesses = new Map(); // accountId -> child
+ const viewerProcesses = new Map(); // accountId -> { child, port }
+-const runnerProcesses = new Map(); // accountId -> child（生成器进程；结束后浏览器仍开着，需要能收掉）
++const runnerProcesses = new Map(); // accountId -> Set<child>（生成器进程；结束后浏览器仍开着，需要能收掉）
++const runnerByJob = new Map(); // jobId -> child（精确取消 / 排查同一个任务是否重复起进程）
+ const VIEWER_SCRIPT = path.join(HERE, "open-account.mjs");
+ 
+ /** 干掉一个 Runner 及其子进程（Windows 用 taskkill /T，Unix 先按进程组再退回单进程）。 */
+@@ -304,12 +305,15 @@ async function releaseProfile(accountId) {
+         }
+         viewerProcesses.delete(accountId);
+     }
+-    const runner = runnerProcesses.get(accountId);
+-    if (runner && !runner.killed) {
+-        try {
+-            runner.kill();
+-        } catch {
+-            /* 忽略 */
++    const runners = runnerProcesses.get(accountId);
++    if (runners) {
++        // 这里是「停用整个账号」：该账号下所有并发任务都要收掉（原来把 Set 当成单个 child，等于没杀）
++        for (const child of runners) {
++            try {
++                if (!child.killed) child.kill();
++            } catch {
++                /* 忽略 */
++            }
+         }
+         runnerProcesses.delete(accountId);
+     }
+@@ -1150,6 +1154,8 @@ function listJobs(limit = 50, nodeId = null) {
+                 capability: job.capability,
+                 mode: job.mode,
+                 status: job.status,
++                stage: job.stage || null,
++                stageTimestamps: job.stageTimestamps || null,
+                 createdAt: job.createdAt,
+                 startedAt: job.startedAt,
+                 finishedAt: job.finishedAt,
+@@ -1169,6 +1175,8 @@ function listJobs(limit = 50, nodeId = null) {
+ }
+ 
+ async function runJob(job) {
++    job.stage = "starting_browser";
++    job.stageTimestamps = { ...(job.stageTimestamps || {}), starting_browser: new Date().toISOString() };
+     const account = findAccount(job.accountId);
+     if (!account) {
+         job.status = "failed";
+@@ -1249,6 +1257,7 @@ async function runJob(job) {
+         job.runnerPid = child.pid;
+         if (!runnerProcesses.has(account.id)) runnerProcesses.set(account.id, new Set());
+         runnerProcesses.get(account.id).add(child);
++        runnerByJob.set(job.id, child);
+ 
+         // 任务结果 Promise：由 stdout 的 result 消息 resolve
+         let resultResolve;
+@@ -1277,16 +1286,22 @@ async function runJob(job) {
+                 set.delete(child);
+                 if (!set.size) runnerProcesses.delete(account.id);
+             }
++            if (runnerByJob.get(job.id) === child) runnerByJob.delete(job.id);
+             job.elapsedMs = Date.now() - started;
+             job.finishedAt = new Date().toISOString();
++            job.stage = job.status; // 成功/失败/取消 都以最终状态为准
+             if (payload?.ok) {
+                 const files = (payload.files || []).map((file, index) => ({
++                    // index 用数组下标：前端就是按它拼 /files/:index，必须和数组位置一致
+                     index,
++                    // sourceIndex 是下载时原始候选 URL 的下标，只用于排查，不参与取文件
++                    sourceIndex: typeof file.index === "number" ? file.index : index,
+                     path: file.file,
+                     name: path.basename(file.file || `file-${index}`),
+                     bytes: file.bytes ?? null,
+                     kind: file.kind || "file",
+                     contentType: file.contentType || null,
++                    sha256: file.sha256 || null,
+                 }));
+                 job.files = files;
+                 // 落盘索引：桥接重启后画布上的老节点还能拿到同一个文件（否则 404 → 播放器报格式不支持）
+@@ -1295,6 +1310,7 @@ async function runJob(job) {
+                 // 文本任务没有文件，回答正文就是产物
+                 const expectsText = job.expectedArtifactKind === "text";
+                 job.status = files.length || (expectsText && job.text.trim()) ? "succeeded" : "failed";
++                job.stage = job.status;
+                 if (job.status === "failed") job.error = { reason: "NO_ARTIFACT", message: expectsText ? "豆包没有返回回答内容" : "豆包没有返回可用产物" };
+                 job.actualParams = parseActualParams(job.stderrLines) || parseActualParams([job.text]);
+                 // 这个能力这次能出活，说明它的额度是通的：只清掉同能力的额度提示
+@@ -1332,6 +1348,7 @@ async function runJob(job) {
+                 job.stderrLines.push(payload.message);
+                 if (job.stderrLines.length > 40) job.stderrLines.shift();
+                 job.progress = String(payload.message).slice(0, 160);
++                applyJobStage(job, payload.message);
+             }
+             if (payload.type === "result") finish(payload);
+         };
+@@ -1350,6 +1367,7 @@ async function runJob(job) {
+             job.stderrLines.push(text);
+             if (job.stderrLines.length > 40) job.stderrLines.shift();
+             job.progress = text.slice(0, 160);
++            applyJobStage(job, text);
+         });
+         child.on("error", (err) => {
+             finish({ ok: false, error: { reason: "SPAWN_ERROR", message: `生成器进程错误: ${err.message}` } }, true);
+@@ -1390,6 +1408,26 @@ async function runJob(job) {
+     }
+ }
+ 
++// 任务阶段：前端任务队列直接显示「卡在哪一步」，不用从一堆日志里猜。
++// 只做映射，不改原有 status 语义（queued / running / succeeded / failed 保持不变）。
++const STAGE_RULES = [
++    [/发送提示词/, "submitting"],
++    [/等待产物/, "generating"],
++    [/候选：|正在下载/, "downloading"],
++    [/产物就绪/, "collecting"],
++    [/下载完成|任务结束/, "returning"],
++];
++function applyJobStage(job, message) {
++    const text = String(message || "");
++    for (const [pattern, stage] of STAGE_RULES) {
++        if (!pattern.test(text)) continue;
++        if (job.stage === stage) return;
++        job.stage = stage;
++        job.stageTimestamps = { ...(job.stageTimestamps || {}), [stage]: new Date().toISOString() };
++        return;
++    }
++}
++
+ function enqueue(job, releaseSlot) {
+     // 同账号可并发：槽位在创建任务时已经占好，这里立即开跑，不排队
+     return runJob(job)
+@@ -1785,6 +1823,8 @@ const server = http.createServer(async (req, res) => {
+                 actualParams: null,
+                 attachments,
+                 status: "queued",
++                stage: "queued",
++                stageTimestamps: { queued: new Date().toISOString() },
+                 createdAt: new Date().toISOString(),
+                 progress: "准备中…",
+                 stderrLines: [],
+diff --git a/doubao-bridge/tests/download-isolation.test.mjs b/doubao-bridge/tests/download-isolation.test.mjs
+new file mode 100644
+index 0000000..c57a8f3
+--- /dev/null
++++ b/doubao-bridge/tests/download-isolation.test.mjs
+@@ -0,0 +1,110 @@
++import assert from "node:assert/strict";
++import fs from "node:fs";
++import http from "node:http";
++import os from "node:os";
++import path from "node:path";
++import test from "node:test";
++
++import { downloadArtifactsByUrl } from "../../vendor/doubao-brain/dbb/src/site.mjs";
++
++// 造一张"PNG"：足够大、magic 正确，内容各不相同，用来验证文件不会互相覆盖
++function fakePng(seed) {
++    const head = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
++    const body = Buffer.alloc(4096, seed);
++    return Buffer.concat([head, body]);
++}
++
++async function withServer(files, run) {
++    const server = http.createServer((req, res) => {
++        const key = req.url.replace(/^\//, "");
++        const body = files[key];
++        if (!body) {
++            res.writeHead(404).end("nope");
++            return;
++        }
++        res.writeHead(200, { "content-type": "image/png", "content-length": String(body.length) });
++        // 故意分块慢慢吐，模拟真实下载
++        res.write(body.subarray(0, 100));
++        setTimeout(() => res.end(body.subarray(100)), 10);
++    });
++    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
++    const base = `http://127.0.0.1:${server.address().port}`;
++    try {
++        return await run(base);
++    } finally {
++        await new Promise((resolve) => server.close(resolve));
++    }
++}
++
++const tmp = (name) => fs.mkdtempSync(path.join(os.tmpdir(), `lihuo-${name}-`));
++
++test("同账号两个任务同时下载同一索引：文件路径不同、内容不覆盖、sha256 各自正确", async () => {
++    const alpha = fakePng(7);
++    const beta = fakePng(9);
++    await withServer({ "a.png": alpha, "b.png": beta }, async (base) => {
++        const dirA = tmp("jobA");
++        const dirB = tmp("jobB");
++        const [savedA, savedB] = await Promise.all([
++            downloadArtifactsByUrl([{ kind: "image", url: `${base}/a.png` }], dirA, ""),
++            downloadArtifactsByUrl([{ kind: "image", url: `${base}/b.png` }], dirB, ""),
++        ]);
++        const [fileA] = savedA;
++        const [fileB] = savedB;
++        assert.equal(fileA.ok, true);
++        assert.equal(fileB.ok, true);
++        assert.notEqual(fileA.file, fileB.file);
++        assert.notEqual(fileA.sha256, fileB.sha256);
++        assert.deepEqual(fs.readFileSync(fileA.file), alpha);
++        assert.deepEqual(fs.readFileSync(fileB.file), beta);
++        // 文件名带 UUID，不再依赖毫秒时间戳
++        assert.match(path.basename(fileA.file), /^image-[0-9a-f-]{36}\.png$/);
++        assert.equal(fileA.index, 0);
++    });
++});
++
++test("同一目录、同索引、同类型连续下载两次也不会互相覆盖", async () => {
++    const alpha = fakePng(3);
++    const beta = fakePng(5);
++    await withServer({ "a.png": alpha, "b.png": beta }, async (base) => {
++        const dir = tmp("same");
++        const first = await downloadArtifactsByUrl([{ kind: "image", url: `${base}/a.png` }], dir, "");
++        const second = await downloadArtifactsByUrl([{ kind: "image", url: `${base}/b.png` }], dir, "");
++        assert.notEqual(first[0].file, second[0].file);
++        assert.deepEqual(fs.readFileSync(first[0].file), alpha);
++        assert.deepEqual(fs.readFileSync(second[0].file), beta);
++    });
++});
++
++test("一个任务内多文件并行下载：顺序与 index 保持原始下标", async () => {
++    const bodies = { "1.png": fakePng(11), "2.png": fakePng(12), "3.png": fakePng(13) };
++    await withServer(bodies, async (base) => {
++        const dir = tmp("multi");
++        const urls = ["1.png", "2.png", "3.png"].map((name) => ({ kind: "image", url: `${base}/${name}` }));
++        const saved = await downloadArtifactsByUrl(urls, dir, "");
++        assert.equal(saved.length, 3);
++        saved.forEach((item, index) => {
++            assert.equal(item.ok, true);
++            assert.equal(item.index, index, "index 必须等于传入时的下标");
++            assert.deepEqual(fs.readFileSync(item.file), bodies[`${index + 1}.png`]);
++        });
++        // 三个文件的 sha256 必须不同
++        assert.equal(new Set(saved.map((item) => item.sha256)).size, 3);
++    });
++});
++
++test("非图片内容不会被当成图片产物落盘", async () => {
++    const server = http.createServer((_req, res) => {
++        res.writeHead(200, { "content-type": "image/png" });
++        res.end(Buffer.from("<html>not an image</html>".padEnd(300, " ")));
++    });
++    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
++    try {
++        const dir = tmp("bad");
++        const saved = await downloadArtifactsByUrl([{ kind: "image", url: `http://127.0.0.1:${server.address().port}/x` }], dir, "", { retries: 0 });
++        assert.equal(saved[0].ok, false);
++        assert.match(saved[0].error, /文件头|格式/);
++        assert.equal(fs.readdirSync(dir).length, 0, "不合格的文件不留在目录里");
++    } finally {
++        await new Promise((resolve) => server.close(resolve));
++    }
++});
+diff --git a/vendor/doubao-brain/dbb/src/site.mjs b/vendor/doubao-brain/dbb/src/site.mjs
+index 935198d..de8b9ec 100644
+--- a/vendor/doubao-brain/dbb/src/site.mjs
++++ b/vendor/doubao-brain/dbb/src/site.mjs
+@@ -1,8 +1,12 @@
+ import fs from "node:fs";
+ import path from "node:path";
++import { createHash, randomUUID } from "node:crypto";
++import { createWriteStream } from "node:fs";
++import { pipeline } from "node:stream/promises";
++import { Readable, Transform } from "node:stream";
+ import { dirs } from "./paths.mjs";
+ 
+-const { writeFileSync, mkdirSync } = fs;
++const { mkdirSync } = fs;
+ const ensureDir = (dir) => {
+   mkdirSync(dir, { recursive: true });
+   return dir;
+@@ -910,12 +914,40 @@ export function filterArtifacts(artifacts) {
+  *   - 右键菜单能触发 download 事件，但 Playwright 的 saveAs 有竞态
+  *   - 而图片/视频本身是**签名 HTTP URL**，直接请求即可拿到服务器原文件
+  */
+-export async function downloadArtifactsByUrl(urls, outDir, cookieHeader, { referer = "https://www.doubao.com/" } = {}) {
++export async function downloadArtifactsByUrl(
++  urls,
++  outDir,
++  cookieHeader,
++  { referer = "https://www.doubao.com/", concurrency = 3, retries = 1 } = {},
++) {
+   ensureDir(outDir);
+-  const saved = [];
+-  for (const [i, item] of urls.entries()) {
+-    const url = typeof item === "string" ? item : item.url;
+-    const kind = typeof item === "string" ? "artifact" : item.kind;
++  const items = urls.map((item, index) => ({
++    index,
++    url: typeof item === "string" ? item : item.url,
++    kind: typeof item === "string" ? "artifact" : item.kind || "artifact",
++  }));
++
++  const saved = new Array(items.length);
++  let cursor = 0;
++
++  // 同一个任务内部最多 3 个文件并行；不同任务各自调用，互不影响。
++  const workers = Array.from({ length: Math.max(1, Math.min(concurrency, items.length)) }, async () => {
++    for (;;) {
++      const current = cursor++;
++      if (current >= items.length) return;
++      saved[current] = await downloadOne(items[current], outDir, cookieHeader, referer, retries);
++    }
++  });
++  await Promise.all(workers);
++  // 保持和传入 urls 相同的顺序，index 就是原始下标（前端按它拼 URL，不能重排）
++  return saved.filter(Boolean);
++}
++
++async function downloadOne(item, outDir, cookieHeader, referer, retriesLeft) {
++  const { index, url, kind } = item;
++  const fail = (error) => ({ ok: false, index, kind, url: url.slice(0, 100), error });
++
++  for (let attempt = 0; attempt <= retriesLeft; attempt += 1) {
+     try {
+       const res = await fetch(url, {
+         headers: {
+@@ -927,73 +959,101 @@ export async function downloadArtifactsByUrl(urls, outDir, cookieHeader, { refer
+         signal: AbortSignal.timeout(120000),
+       });
+       if (!res.ok) {
+-        saved.push({ ok: false, kind, url: url.slice(0, 100), status: res.status });
++        // 4xx 是签名过期/权限问题，重试没用；5xx 才值得重试一次
++        if (res.status < 500 || attempt === retriesLeft) return fail(`HTTP ${res.status}`);
+         continue;
+       }
+-      const buf = Buffer.from(await res.arrayBuffer());
+-      const ct = res.headers.get("content-type") ?? "";
+-
+-      // P0-5: 文件大小校验——空文件直接拒绝
+-      if (buf.length < 100) {
+-        saved.push({ ok: false, kind, url: url.slice(0, 100), error: `文件太小 (${buf.length} bytes)，可能是错误页` });
+-        continue;
+-      }
+-
+-      // P0-5: 文件头（magic number）校验
+-      const isValidImage =
+-        (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) || // PNG: 89 50 4E 47
+-        (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) || // JPEG: FF D8 FF
+-        (buf.toString("ascii", 0, 4) === "RIFF" && buf.toString("ascii", 8, 12) === "WEBP"); // WebP
+-      const isValidVideo =
+-        buf.toString("ascii", 4, 8) === "ftyp" || // MP4: ftyp at offset 4
+-        (buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3); // WebM: EBML
+-
+-      if (kind === "image" && !isValidImage) {
+-        saved.push({ ok: false, kind, url: url.slice(0, 100), error: "文件头不是有效图片格式" });
+-        continue;
+-      }
+-      if (kind === "video" && !isValidVideo) {
+-        saved.push({ ok: false, kind, url: url.slice(0, 100), error: "文件头不是有效视频格式" });
+-        continue;
+-      }
+-
+-      // P0-5: MIME 类型与实际文件类型一致性校验
+-      if (kind === "image") {
+-        const ctLower = ct.toLowerCase();
+-        if (!ctLower.startsWith("image/") && !ctLower.includes("octet-stream")) {
+-          saved.push({ ok: false, kind, url: url.slice(0, 100), error: `MIME 类型不匹配: ${ct}` });
+-          continue;
+-        }
+-      }
+-      if (kind === "video") {
+-        const ctLower = ct.toLowerCase();
+-        if (!ctLower.startsWith("video/") && !ctLower.includes("octet-stream")) {
+-          saved.push({ ok: false, kind, url: url.slice(0, 100), error: `MIME 类型不匹配: ${ct}` });
+-          continue;
+-        }
+-      }
+-
+-      // P1-1: 根据真实文件头确定扩展名，而不是只看 MIME
+-      let actualExt = "bin";
+-      if (kind === "image") {
+-        if (buf[0] === 0x89 && buf[1] === 0x50) actualExt = "png";
+-        else if (buf[0] === 0xff && buf[1] === 0xd8) actualExt = "jpg";
+-        else if (buf.toString("ascii", 0, 4) === "RIFF") actualExt = "webp";
+-      } else if (kind === "video") {
+-        if (buf.toString("ascii", 4, 8) === "ftyp") actualExt = "mp4";
+-        else if (buf[0] === 0x1a && buf[1] === 0x45) actualExt = "webm";
++      const contentType = res.headers.get("content-type") ?? "";
++      const stream = Readable.fromWeb(res.body);
++      const iterator = stream[Symbol.asyncIterator]();
++      const head = await iterator.next();
++      if (head.done) return fail("空响应");
++
++      const first = Buffer.isBuffer(head.value) ? head.value : Buffer.from(head.value);
++      const magicError = checkMagic(first, kind);
++      if (magicError) return fail(magicError);
++      const mimeError = checkContentType(contentType, kind);
++      if (mimeError) return fail(mimeError);
++      const actualExt = detectExt(first, kind);
++      if (actualExt === "bin") return fail("无法识别文件真实格式");
++
++      // 文件名用 UUID，不依赖时间戳：同账号多个任务即使同一毫秒、同一索引也不会撞名
++      const file = path.join(outDir, `${kind}-${randomUUID()}.${actualExt}`);
++      const hash = createHash("sha256");
++      let bytes = 0;
++      const meter = new Transform({
++        transform(chunk, _enc, done) {
++          bytes += chunk.length;
++          hash.update(chunk);
++          done(null, chunk);
++        },
++      });
++      // wx：目标已存在就报错，绝不覆盖别人的文件
++      const sink = createWriteStream(file, { flags: "wx" });
++      await pipeline(
++        Readable.from((async function* drain() {
++          yield first;
++          for (;;) {
++            const next = await iterator.next();
++            if (next.done) return;
++            yield Buffer.isBuffer(next.value) ? next.value : Buffer.from(next.value);
++          }
++        })()),
++        meter,
++        sink,
++      );
++
++      if (bytes < 100) {
++        fs.rmSync(file, { force: true });
++        return fail(`文件太小 (${bytes} bytes)，可能是错误页`);
+       }
+-      // MIME 与真实格式不一致时拒绝
+-      if (actualExt === "bin") {
+-        saved.push({ ok: false, kind, url: url.slice(0, 100), error: "无法识别文件真实格式" });
+-        continue;
++      const stat = fs.statSync(file);
++      if (!stat.isFile() || stat.size !== bytes) {
++        fs.rmSync(file, { force: true });
++        return fail(`落盘校验失败：写入 ${bytes} / 磁盘 ${stat.size}`);
+       }
+-      const file = path.join(outDir, `doubao-${kind}-${Date.now()}-${i}.${actualExt}`);
+-      writeFileSync(file, buf);
+-      saved.push({ ok: true, kind, file, bytes: buf.length, contentType: ct });
++      return { ok: true, index, kind, file, bytes, contentType, sha256: hash.digest("hex") };
+     } catch (error) {
+-      saved.push({ ok: false, kind, url: url.slice(0, 100), error: String(error).slice(0, 150) });
++      if (attempt === retriesLeft) return fail(String(error).slice(0, 150));
+     }
+   }
+-  return saved;
++  return fail("下载失败");
+ }
++
++function checkMagic(buf, kind) {
++  if (kind === "video") {
++    if (buf.toString("ascii", 4, 8) === "ftyp" || (buf[0] === 0x1a && buf[1] === 0x45)) return "";
++    return "文件头不是有效视频格式";
++  }
++  if (kind === "image") {
++    const png = buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
++    const jpg = buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
++    const webp = buf.toString("ascii", 0, 4) === "RIFF" && buf.toString("ascii", 8, 12) === "WEBP";
++    return png || jpg || webp ? "" : "文件头不是有效图片格式";
++  }
++  return "";
++}
++
++function checkContentType(contentType, kind) {
++  const value = (contentType || "").toLowerCase();
++  if (!value) return "";
++  if (kind === "image" && !value.startsWith("image/") && !value.includes("octet-stream")) return `MIME 类型不匹配: ${contentType}`;
++  if (kind === "video" && !value.startsWith("video/") && !value.includes("octet-stream")) return `MIME 类型不匹配: ${contentType}`;
++  return "";
++}
++
++function detectExt(buf, kind) {
++  if (kind === "image") {
++    if (buf[0] === 0x89 && buf[1] === 0x50) return "png";
++    if (buf[0] === 0xff && buf[1] === 0xd8) return "jpg";
++    if (buf.toString("ascii", 0, 4) === "RIFF") return "webp";
++    return "bin";
++  }
++  if (kind === "video") {
++    if (buf.toString("ascii", 4, 8) === "ftyp") return "mp4";
++    if (buf[0] === 0x1a && buf[1] === 0x45) return "webm";
++    return "bin";
++  }
++  return "bin";
++}
++
+diff --git a/web/src/components/canvas/canvas-task-bar.tsx b/web/src/components/canvas/canvas-task-bar.tsx
+index faace32..4ff2fda 100644
+--- a/web/src/components/canvas/canvas-task-bar.tsx
++++ b/web/src/components/canvas/canvas-task-bar.tsx
+@@ -4,6 +4,19 @@ import { ChevronDown, ChevronUp, ListChecks } from "lucide-react";
+ import { listJobs, type DoubaoJob } from "@/services/api/doubao-bridge";
+ import { useCanvasLayoutStore } from "@/stores/use-canvas-layout-store";
+ 
++// 阶段文案：直接告诉用户卡在哪一步（生成中 / 下载 / 回填）
++const STAGE_LABEL: Record<string, string> = {
++    queued: "排队中",
++    starting_browser: "启动浏览器",
++    submitting: "提交中",
++    generating: "豆包生成中",
++    downloading: "下载产物",
++    collecting: "整理产物",
++    returning: "回填画布",
++    succeeded: "已完成",
++    failed: "失败",
++};
++
+ const STATUS_STYLE: Record<string, string> = {
+     succeeded: "text-emerald-500",
+     failed: "text-red-500",
+@@ -71,7 +84,7 @@ export function CanvasTaskBar() {
+                 {!jobs.length ? <p className="py-2 text-center text-[11px] text-slate-400 dark:text-white/30">还没有任务</p> : null}
+                 {jobs.map((job) => (
+                     <div key={job.id} className="flex items-center gap-2 rounded px-1.5 py-1 text-[11px] hover:bg-black/[0.03] dark:hover:bg-white/[0.04]">
+-                        <span className={`w-14 shrink-0 font-medium ${STATUS_STYLE[job.status] || ""}`}>{job.status}</span>
++                        <span className={`w-16 shrink-0 font-medium ${STATUS_STYLE[job.status] || ""}`}>{STAGE_LABEL[job.stage || ""] || job.status}</span>
+                         <span className="w-20 shrink-0 truncate text-slate-500 dark:text-white/45">{job.accountName}</span>
+                         <span className="min-w-0 flex-1 truncate">{job.prompt}</span>
+                         <span className="w-24 shrink-0 truncate text-right text-slate-400 dark:text-white/30">{job.progress || (job.files.length ? `${job.files.length} 个文件` : "—")}</span>
+diff --git a/web/src/services/api/doubao-bridge.ts b/web/src/services/api/doubao-bridge.ts
+index d65fdb8..f46bd06 100644
+--- a/web/src/services/api/doubao-bridge.ts
++++ b/web/src/services/api/doubao-bridge.ts
+@@ -2,7 +2,7 @@
+ // 所有数据都来自 doubao-bridge（它再调用 doubao-brain 的 dbb CLI），读不到就返回 unknown，不编造。
+ import type { DoubaoGenerationMode, DoubaoRequestedParams } from "./doubao-request-params";
+ 
+-export const DOUBAO_BRIDGE_URL = import.meta.env.VITE_DOUBAO_BRIDGE_URL || "http://127.0.0.1:9091";
++export const DOUBAO_BRIDGE_URL = import.meta.env?.VITE_DOUBAO_BRIDGE_URL || "http://127.0.0.1:9091";
+ 
+ export type DoubaoAccountState = {
+     busy: boolean;
+@@ -31,6 +31,7 @@ export type DoubaoAccount = {
+ 
+ export type DoubaoJobFile = {
+     index: number;
++    sha256?: string | null;
+     path: string;
+     name: string;
+     bytes: number | null;
+@@ -40,6 +41,18 @@ export type DoubaoJobFile = {
+ 
+ export type DoubaoJobStatus = "queued" | "running" | "succeeded" | "failed";
+ 
++// 任务执行阶段：只用于展示「卡在哪一步」，不参与状态判断
++export type DoubaoJobStage =
++    | "queued"
++    | "starting_browser"
++    | "submitting"
++    | "generating"
++    | "downloading"
++    | "collecting"
++    | "returning"
++    | "succeeded"
++    | "failed";
++
+ export type DoubaoUnsupportedParam = {
+     key: string;
+     value?: unknown;
+@@ -55,6 +68,8 @@ export type DoubaoJob = {
+     capability: string;
+     mode: string;
+     status: DoubaoJobStatus;
++    stage?: DoubaoJobStage | null;
++    stageTimestamps?: Record<string, string> | null;
+     createdAt: string;
+     startedAt?: string | null;
+     finishedAt?: string | null;
+@@ -294,8 +309,27 @@ export function jobFileUrl(jobId: string, index: number) {
+     return `${DOUBAO_BRIDGE_URL}/api/jobs/${jobId}/files/${index}`;
+ }
+ 
++/** 不同阶段用不同间隔：排队别太勤，下载阶段要快，生成阶段 2 秒刚好。 */
++function pollGapFor(job: DoubaoJob | null, fallback: number) {
++    if (!job) return fallback;
++    switch (job.stage) {
++        case "queued":
++            return 3000;
++        case "downloading":
++        case "collecting":
++        case "returning":
++            return 1500;
++        case "starting_browser":
++        case "submitting":
++        case "generating":
++            return 2000;
++        default:
++            return fallback;
++    }
++}
++
+ /** 轮询到任务结束（供节点与页面复用）。 */
+-export async function waitJob(id: string, onProgress?: (job: DoubaoJob) => void, intervalMs = 3000, timeoutMs = 20 * 60 * 1000, signal?: AbortSignal) {
++export async function waitJob(id: string, onProgress?: (job: DoubaoJob) => void, intervalMs = 2000, timeoutMs = 20 * 60 * 1000, signal?: AbortSignal) {
+     const deadline = Date.now() + timeoutMs;
+     for (;;) {
+         if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+@@ -306,6 +340,7 @@ export async function waitJob(id: string, onProgress?: (job: DoubaoJob) => void,
+         onProgress?.(job);
+         if (job.status === "succeeded" || job.status === "failed") return job;
+         if (Date.now() > deadline) throw new Error("等待任务超时");
++        const gap = pollGapFor(job, intervalMs);
+         await new Promise<void>((resolve, reject) => {
+             let timer: ReturnType<typeof setTimeout>;
+             const onAbort = () => {
+@@ -315,7 +350,7 @@ export async function waitJob(id: string, onProgress?: (job: DoubaoJob) => void,
+             timer = setTimeout(() => {
+                 signal?.removeEventListener("abort", onAbort);
+                 resolve();
+-            }, intervalMs);
++            }, gap);
+             if (signal?.aborted) onAbort();
+             else signal?.addEventListener("abort", onAbort, { once: true });
+         });

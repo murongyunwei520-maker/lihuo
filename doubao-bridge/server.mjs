@@ -244,7 +244,8 @@ const SESSION_COOKIE_RE = /^(sessionid|sessionid_ss|sid_tt|uid_tt|uid_tt_ss|sid_
 const qrProcesses = new Map(); // accountId -> child
 const windowProcesses = new Map(); // accountId -> child
 const viewerProcesses = new Map(); // accountId -> { child, port }
-const runnerProcesses = new Map(); // accountId -> child（生成器进程；结束后浏览器仍开着，需要能收掉）
+const runnerProcesses = new Map(); // accountId -> Set<child>（生成器进程；结束后浏览器仍开着，需要能收掉）
+const runnerByJob = new Map(); // jobId -> child（精确取消 / 排查同一个任务是否重复起进程）
 const VIEWER_SCRIPT = path.join(HERE, "open-account.mjs");
 
 /** 干掉一个 Runner 及其子进程（Windows 用 taskkill /T，Unix 先按进程组再退回单进程）。 */
@@ -304,12 +305,15 @@ async function releaseProfile(accountId) {
         }
         viewerProcesses.delete(accountId);
     }
-    const runner = runnerProcesses.get(accountId);
-    if (runner && !runner.killed) {
-        try {
-            runner.kill();
-        } catch {
-            /* 忽略 */
+    const runners = runnerProcesses.get(accountId);
+    if (runners) {
+        // 这里是「停用整个账号」：该账号下所有并发任务都要收掉（原来把 Set 当成单个 child，等于没杀）
+        for (const child of runners) {
+            try {
+                if (!child.killed) child.kill();
+            } catch {
+                /* 忽略 */
+            }
         }
         runnerProcesses.delete(accountId);
     }
@@ -1150,6 +1154,8 @@ function listJobs(limit = 50, nodeId = null) {
                 capability: job.capability,
                 mode: job.mode,
                 status: job.status,
+                stage: job.stage || null,
+                stageTimestamps: job.stageTimestamps || null,
                 createdAt: job.createdAt,
                 startedAt: job.startedAt,
                 finishedAt: job.finishedAt,
@@ -1169,6 +1175,8 @@ function listJobs(limit = 50, nodeId = null) {
 }
 
 async function runJob(job) {
+    job.stage = "starting_browser";
+    job.stageTimestamps = { ...(job.stageTimestamps || {}), starting_browser: new Date().toISOString() };
     const account = findAccount(job.accountId);
     if (!account) {
         job.status = "failed";
@@ -1249,6 +1257,7 @@ async function runJob(job) {
         job.runnerPid = child.pid;
         if (!runnerProcesses.has(account.id)) runnerProcesses.set(account.id, new Set());
         runnerProcesses.get(account.id).add(child);
+        runnerByJob.set(job.id, child);
 
         // 任务结果 Promise：由 stdout 的 result 消息 resolve
         let resultResolve;
@@ -1277,16 +1286,22 @@ async function runJob(job) {
                 set.delete(child);
                 if (!set.size) runnerProcesses.delete(account.id);
             }
+            if (runnerByJob.get(job.id) === child) runnerByJob.delete(job.id);
             job.elapsedMs = Date.now() - started;
             job.finishedAt = new Date().toISOString();
+            job.stage = job.status; // 成功/失败/取消 都以最终状态为准
             if (payload?.ok) {
                 const files = (payload.files || []).map((file, index) => ({
+                    // index 用数组下标：前端就是按它拼 /files/:index，必须和数组位置一致
                     index,
+                    // sourceIndex 是下载时原始候选 URL 的下标，只用于排查，不参与取文件
+                    sourceIndex: typeof file.index === "number" ? file.index : index,
                     path: file.file,
                     name: path.basename(file.file || `file-${index}`),
                     bytes: file.bytes ?? null,
                     kind: file.kind || "file",
                     contentType: file.contentType || null,
+                    sha256: file.sha256 || null,
                 }));
                 job.files = files;
                 // 落盘索引：桥接重启后画布上的老节点还能拿到同一个文件（否则 404 → 播放器报格式不支持）
@@ -1295,6 +1310,7 @@ async function runJob(job) {
                 // 文本任务没有文件，回答正文就是产物
                 const expectsText = job.expectedArtifactKind === "text";
                 job.status = files.length || (expectsText && job.text.trim()) ? "succeeded" : "failed";
+                job.stage = job.status;
                 if (job.status === "failed") job.error = { reason: "NO_ARTIFACT", message: expectsText ? "豆包没有返回回答内容" : "豆包没有返回可用产物" };
                 job.actualParams = parseActualParams(job.stderrLines) || parseActualParams([job.text]);
                 // 这个能力这次能出活，说明它的额度是通的：只清掉同能力的额度提示
@@ -1332,6 +1348,7 @@ async function runJob(job) {
                 job.stderrLines.push(payload.message);
                 if (job.stderrLines.length > 40) job.stderrLines.shift();
                 job.progress = String(payload.message).slice(0, 160);
+                applyJobStage(job, payload.message);
             }
             if (payload.type === "result") finish(payload);
         };
@@ -1350,6 +1367,7 @@ async function runJob(job) {
             job.stderrLines.push(text);
             if (job.stderrLines.length > 40) job.stderrLines.shift();
             job.progress = text.slice(0, 160);
+            applyJobStage(job, text);
         });
         child.on("error", (err) => {
             finish({ ok: false, error: { reason: "SPAWN_ERROR", message: `生成器进程错误: ${err.message}` } }, true);
@@ -1387,6 +1405,26 @@ async function runJob(job) {
         // finish() 里已经写好了具体原因（NO_ARTIFACT / TIMEOUT / EXIT_x），不要覆盖成笼统的 RUNNER_ERROR
         if (!job.error) job.error = { reason: "RUNNER_ERROR", message: error instanceof Error ? error.message : String(error) };
         job.finishedAt = new Date().toISOString();
+    }
+}
+
+// 任务阶段：前端任务队列直接显示「卡在哪一步」，不用从一堆日志里猜。
+// 只做映射，不改原有 status 语义（queued / running / succeeded / failed 保持不变）。
+const STAGE_RULES = [
+    [/发送提示词/, "submitting"],
+    [/等待产物/, "generating"],
+    [/候选：|正在下载/, "downloading"],
+    [/产物就绪/, "collecting"],
+    [/下载完成|任务结束/, "returning"],
+];
+function applyJobStage(job, message) {
+    const text = String(message || "");
+    for (const [pattern, stage] of STAGE_RULES) {
+        if (!pattern.test(text)) continue;
+        if (job.stage === stage) return;
+        job.stage = stage;
+        job.stageTimestamps = { ...(job.stageTimestamps || {}), [stage]: new Date().toISOString() };
+        return;
     }
 }
 
@@ -1785,6 +1823,8 @@ const server = http.createServer(async (req, res) => {
                 actualParams: null,
                 attachments,
                 status: "queued",
+                stage: "queued",
+                stageTimestamps: { queued: new Date().toISOString() },
                 createdAt: new Date().toISOString(),
                 progress: "准备中…",
                 stderrLines: [],

@@ -4,6 +4,19 @@ import { ChevronDown, ChevronUp, ListChecks } from "lucide-react";
 import { listJobs, type DoubaoJob } from "@/services/api/doubao-bridge";
 import { useCanvasLayoutStore } from "@/stores/use-canvas-layout-store";
 
+// 阶段文案：直接告诉用户卡在哪一步（生成中 / 下载 / 回填）
+const STAGE_LABEL: Record<string, string> = {
+    queued: "排队中",
+    starting_browser: "启动浏览器",
+    submitting: "提交中",
+    generating: "豆包生成中",
+    downloading: "下载产物",
+    collecting: "整理产物",
+    returning: "回填画布",
+    succeeded: "已完成",
+    failed: "失败",
+};
+
 const STATUS_STYLE: Record<string, string> = {
     succeeded: "text-emerald-500",
     failed: "text-red-500",
@@ -71,7 +84,7 @@ export function CanvasTaskBar() {
                 {!jobs.length ? <p className="py-2 text-center text-[11px] text-slate-400 dark:text-white/30">还没有任务</p> : null}
                 {jobs.map((job) => (
                     <div key={job.id} className="flex items-center gap-2 rounded px-1.5 py-1 text-[11px] hover:bg-black/[0.03] dark:hover:bg-white/[0.04]">
-                        <span className={`w-14 shrink-0 font-medium ${STATUS_STYLE[job.status] || ""}`}>{job.status}</span>
+                        <span className={`w-16 shrink-0 font-medium ${STATUS_STYLE[job.status] || ""}`}>{STAGE_LABEL[job.stage || ""] || job.status}</span>
                         <span className="w-20 shrink-0 truncate text-slate-500 dark:text-white/45">{job.accountName}</span>
                         <span className="min-w-0 flex-1 truncate">{job.prompt}</span>
                         <span className="w-24 shrink-0 truncate text-right text-slate-400 dark:text-white/30">{job.progress || (job.files.length ? `${job.files.length} 个文件` : "—")}</span>

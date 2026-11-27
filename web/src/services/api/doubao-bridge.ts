@@ -2,7 +2,7 @@
 // 所有数据都来自 doubao-bridge（它再调用 doubao-brain 的 dbb CLI），读不到就返回 unknown，不编造。
 import type { DoubaoGenerationMode, DoubaoRequestedParams } from "./doubao-request-params";
 
-export const DOUBAO_BRIDGE_URL = import.meta.env.VITE_DOUBAO_BRIDGE_URL || "http://127.0.0.1:9091";
+export const DOUBAO_BRIDGE_URL = import.meta.env?.VITE_DOUBAO_BRIDGE_URL || "http://127.0.0.1:9091";
 
 export type DoubaoAccountState = {
     busy: boolean;
@@ -31,6 +31,7 @@ export type DoubaoAccount = {
 
 export type DoubaoJobFile = {
     index: number;
+    sha256?: string | null;
     path: string;
     name: string;
     bytes: number | null;
@@ -39,6 +40,18 @@ export type DoubaoJobFile = {
 };
 
 export type DoubaoJobStatus = "queued" | "running" | "succeeded" | "failed";
+
+// 任务执行阶段：只用于展示「卡在哪一步」，不参与状态判断
+export type DoubaoJobStage =
+    | "queued"
+    | "starting_browser"
+    | "submitting"
+    | "generating"
+    | "downloading"
+    | "collecting"
+    | "returning"
+    | "succeeded"
+    | "failed";
 
 export type DoubaoUnsupportedParam = {
     key: string;
@@ -55,6 +68,8 @@ export type DoubaoJob = {
     capability: string;
     mode: string;
     status: DoubaoJobStatus;
+    stage?: DoubaoJobStage | null;
+    stageTimestamps?: Record<string, string> | null;
     createdAt: string;
     startedAt?: string | null;
     finishedAt?: string | null;
@@ -294,8 +309,27 @@ export function jobFileUrl(jobId: string, index: number) {
     return `${DOUBAO_BRIDGE_URL}/api/jobs/${jobId}/files/${index}`;
 }
 
+/** 不同阶段用不同间隔：排队别太勤，下载阶段要快，生成阶段 2 秒刚好。 */
+function pollGapFor(job: DoubaoJob | null, fallback: number) {
+    if (!job) return fallback;
+    switch (job.stage) {
+        case "queued":
+            return 3000;
+        case "downloading":
+        case "collecting":
+        case "returning":
+            return 1500;
+        case "starting_browser":
+        case "submitting":
+        case "generating":
+            return 2000;
+        default:
+            return fallback;
+    }
+}
+
 /** 轮询到任务结束（供节点与页面复用）。 */
-export async function waitJob(id: string, onProgress?: (job: DoubaoJob) => void, intervalMs = 3000, timeoutMs = 20 * 60 * 1000, signal?: AbortSignal) {
+export async function waitJob(id: string, onProgress?: (job: DoubaoJob) => void, intervalMs = 2000, timeoutMs = 20 * 60 * 1000, signal?: AbortSignal) {
     const deadline = Date.now() + timeoutMs;
     for (;;) {
         if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
@@ -306,6 +340,7 @@ export async function waitJob(id: string, onProgress?: (job: DoubaoJob) => void,
         onProgress?.(job);
         if (job.status === "succeeded" || job.status === "failed") return job;
         if (Date.now() > deadline) throw new Error("等待任务超时");
+        const gap = pollGapFor(job, intervalMs);
         await new Promise<void>((resolve, reject) => {
             let timer: ReturnType<typeof setTimeout>;
             const onAbort = () => {
@@ -315,7 +350,7 @@ export async function waitJob(id: string, onProgress?: (job: DoubaoJob) => void,
             timer = setTimeout(() => {
                 signal?.removeEventListener("abort", onAbort);
                 resolve();
-            }, intervalMs);
+            }, gap);
             if (signal?.aborted) onAbort();
             else signal?.addEventListener("abort", onAbort, { once: true });
         });
