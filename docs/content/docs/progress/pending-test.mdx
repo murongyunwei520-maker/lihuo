@@ -5,6 +5,88 @@ description: Implemented changes that still need manual verification
 
 # Pending Tests
 
+## 第五步 Video Studio 配置阶段（待用户验收；不调用真实视频 / 音频 API）
+
+- 第五步顶部保持「视频生成 / 声音生成」两个子标签，不新增第六步；视频模型、渠道、项目账号、额度、参数、范围、预览、4F 预检和任务列表已接入现有五步导航。
+- 模型与参数：项目视频 / 音频模型从真实注册表读取；参数只展示当前模型 Schema 声明的字段，按 `capability::channel::model` 隔离。浏览器已验证 Seedance 2.5 比例 / 时长与通用 `grok-imagine-video` 参数互不串用，切回 Seedance 后原时长恢复；刷新后项目模型、账号与参数保留。
+- 账号：内置豆包 / Dola 模型只读项目 `videoAccountId`，不继承全局账号、不自动换号；浏览器验证豆包账号池显示「豆包1」、Dola 池只显示「Dola1」，跨池账号会被预检阻断。额度未知只显示「额度未知」，不显示充足；真实额度查询仍无正向 API。
+- 4F：legacy 项目以配置视图打开，顶部显示旧项目只读警示；无正式 handoff、版本不一致、审核 / 连续性 / 参考图不可访问等均逐项阻断。正式生成按钮在本阶段硬禁用，`STAGE5_FORMAL_GENERATION_ENABLED=false`。
+- 声音：音频模型与视频模型独立，`audioFormat / audioSpeed / audioInstructions` 按 `audio::channel::model` 隔离；对白 / 旁白 / 音效 / BGM 分别展示与预检，音效和音乐生成模型未接入时明确阻断 / 只记录需求，不伪造通过。
+- 验证：23 条确定性测试通过；`typecheck`、`build` 通过。浏览器已验证视频 / 声音切换、模型列表、参数隔离、项目账号、豆包 / Dola 池隔离、额度未知、legacy 门禁、刷新持久化与前三步回归；本轮已用独立 Chrome profile 补生成 `stage5-video-workspace-20261127.png` / `stage5-sound-workspace-20261127.png`。真实 Edge 媒体未加载到 BUA profile 时预览显示「读取素材…」且参考图预检 fail-closed，真实媒体可访问性仍待原 Edge 页面确认。
+- 未验证：真实正式 handoff ready 路径（当前真实项目只有 legacy）；真实视频 / 音频 API（本阶段不调用）；真实任务状态刷新（当前项目无任务记录）；音频 Adapter 的格式 / 语速 / 发音指令在目标渠道的实际效果。
+
+## Stage 5.1 声音账号隔离、五范围与 4F 冻结配置 stale（待用户验收；不调用真实 API）
+
+- 声音预检新增独立的账号检查：内置豆包 / Dola 音频模型只读项目绑定账号，检查账号池归属、登录状态和明确额度限制；账号缺失、账号不存在、站点归属未知、登录未知都阻断，不继承全局账号、不自动换号。普通 API 音频渠道只使用渠道凭证，不读取浏览器豆包 / Dola 账号池。
+- 内置音频 Adapter 目前没有项目账号隔离能力，预检和正式 `runShotAudio` 都明确阻断；普通 API 音频渠道仍只提交模型 Schema 声明的格式 / 语速 / 发音指令。普通渠道的真实音频行为仍未验证。
+- 声音范围补齐「选中集 / 全剧」，复用现有 `Stage5Scope` 与 `stage5ScopeTargets`；跨集按实际分集逐一校验正式 handoff、版本、连续性、审核、音色和文本，任一集缺失不会默认其他集通过。任务数量只统计文本、角色、音色均有效的镜头。
+- 4F 冻结字段在第五步显式展示；视频 / 音频模型、项目桥接账号、比例 / 时长 / 画质、旁白音色、项目视觉风格等变化会由 `stage5FrozenConfigChanges` 与 `generationStaleReasons` 输出具体原因，页面提示回第四步重新生成并确认交接；不会静默重写旧 handoff，也不会自动把旧审核标记为通过。
+- 第五步视频页面使用 `stage5VideoEffectiveParamValues` / `stage5VideoPreviewPlan`，正式 `runShotVideo` 复用同一有效参数和预览计划；通用开关只按模型 Schema 声明映射，账号只允许项目绑定账号，镜头级账号覆盖与项目不一致时阻断。`runShotVideo` / `runShotAudio` 在创建任务前也会检查正式开关，开关关闭时即使绕过按钮也不会创建任务。
+- 验证：37 条 Stage 5 / 5.1 确定性测试通过，Stage 4F core check 通过，`typecheck`、`build` 通过。浏览器用独立 BUA 页面验证：声音工作台五个范围可见、选中集显示「生成集」多选集、全剧显示「全剧 · 1 集 · 0 镜」、预检逐项显示账号 / 登录 / 额度未知 / handoff / 版本 / 连续性 / 审核 / 音色阻断，正式音频按钮禁用。BUA viewport 当前不可用，未生成新截图；以 DOM 文本为证据，不把旧截图当作 5.1 证据。
+- 未验证：真实 ready handoff、真实多集项目、真实浏览器截图、真实音频 / 视频 API 与真实任务创建；当前正式开关仍为 `STAGE5_FORMAL_GENERATION_ENABLED=false`。真实项目没有 ready handoff，第五步仅以配置 / 预检视图打开。
+
+## 真实 legacy 项目 Stage 2A 恢复（已完成真实调用与写回，待用户刷新确认）
+
+- 真实项目 `legacy-6xo8Ci9FHhy5n-wyXwGP1` 已完成 Stage 2A：Bridge `127.0.0.1:9091` + 账号「豆包1」+ 项目模型「对话（豆包）」；3 次真实调用全部 `succeeded`，统计 `chunks=1 / calls=3 / evidence=36`，档案为 6 人物 / 9 关系 / 9 世界观 / 1 地点 / 4 事件 / 1 伏笔。
+- 项目状态已从 `failed` 变为 `analysis_ready`，`currentStep=script`，`stepStates.analysis=completed`；run `run-mwyt8x62-gchtc`、`resultVersion=1`。
+- 原 Edge `http_127.0.0.1_3000` IndexedDB 已写回，写回前备份 `%TEMP%\lihuo-edge-idb-writeback-backup-20261127-1821`；用独立临时 profile 重新读取原库确认 `studio_store=66,284 bytes`、项目 `analysis_ready`、`novelAnalysis.status=complete`。用户刷新已有页面即可看到「分析完成」。
+- 仍未完成：旧内容 `legacyContentReview` 未确认；真实 2B / Stage 3 / 4E / 4F / 第五步未执行。2B 检查时误触发 1 次已取消，记录只在临时副本，未写回原项目。详见 `docs/ai-handover/DRAMA_STUDIO_STAGE2A_REAL_RUN.md`。
+
+## Stage 4E / 4F FINAL 安全收尾（待用户验收）
+
+- 4F 门禁：`ready / blocked / legacy_readonly / stale` 四态；空 `adaptation` 外壳 + `legacySequenceId` + 无正式分镜进入 `legacy_readonly`，不再误判为 `blocked`。
+- 生成冻结：handoff 保存项目设置、视觉风格、逐镜提示词 / 时长 / 首尾帧 / 模型参数 / 参考图；设置、首尾帧、时长、提示词版本、参考图、模型参数任一漂移 → `stale`；缺 `generation` 或结构损坏 → `blocked`。
+- 任务入口：视频 / 音频统一绑定 `handoffId / storyboardVersion / storyboardSnapshotId / promptVersion`；视频只读交接冻结的 prompt / duration / 首尾帧；旧远程任务身份完整可续查，只有与当前 ready handoff 一致才写正式版，其余只写候选；`unknown` 默认拒绝，显式确认才重试。
+- 旧内容：第一步显示遗留集数 / 镜头数，可查看旧分集、导出旧项目备份、确认保留；确认只写 `legacyContentReview`，不删除 / 覆盖 / 合并。新 2B / 3 跳过 legacy 分集，不读旧剧本。第五步旧项目只读，批量 / 逐镜 / 声音生成禁用。
+- 第一步模型：内联画布全渠道模型池，`allowAuto=false`，切换只写项目 `settings.textModel`，不改画布全局默认；浏览器已验证可选 `gpt-5.5`。
+- 验证：`stage4f-core-check` PASS；`typecheck` / `build` 通过；全量 25 个脚本 23 PASS，2 个历史断言失败（`drama-stage1-check` 的 evidence id、`stage3-core-check` 的旧 handoff snapshotId）。BUA 验证 legacy 只读、逐镜禁用、第一步模型与旧内容卡。真实项目仍 `failed`，Bridge `9091` 最终检查拒绝连接，真实模型调用 0 次；真实 2A / 2B、真实 stale / unknown / 候选标记点击、真实多标签并发、真实磁盘配额仍未完成。详见 `DRAMA_STUDIO_STAGE4E_4F_FINAL_AUDIT.md`、`_TESTS.md`、`_RISKS.md`、`DRAMA_STUDIO_LEGACY_HANDOFF_COMPATIBILITY.md`。
+
+## Stage 2A / 2B / 3 数据链路与 4E / 4F 审查补齐（待用户验收）
+
+- Stage 2A：分析失败记录 `analysisFailure` 持久化，刷新后仍可见；旧项目无具体异常时显示降级提示，不伪造原文；分析前成本确认显示模型、分块数与预计调用次数。真实预检失败时不会创建 run，也不会调用模型。
+- Stage 2B：handoff 持久化在 `StudioAdaptationWorkspace.handoff`，`updateAdaptation` 与 2B 页面打开时自动同步；新增全工作区稳定签名、handoff 载荷比对、项目身份、分析 `complete` / 小说 hash、方案 / 蓝图 / 分集规划审核、核心事件、人物 / 场景 / 伏笔引用、open error checks 等统一校验。
+- Stage 3：只读取通过校验的持久化 handoff；失败时列出具体缺失项，不放宽准入，不临时补规划。
+- 4E：旧 `applyStoryboardSnapshot` 增加运行时 `legacyTestOnly` 守卫；版本差异补文档级元数据与镜头 / 镜头组完整字段；九宫格显式提示 9 镜上限与遗漏镜头；恢复记录不再把 invalid 资产写成 valid。
+- 4F：正式 handoff 携带完整审核历史；资产门禁比对 `officialVersionId`；持久化 handoff 结构损坏 fail-closed；新增项目 / 分集 / 最终验收快照 / 镜头 / 镜头组 / 场景 / 已通过数校验；单镜、批量、自动续查与声音统一走交接门禁，任务绑定 `handoffId` 与 `storyboardVersion`。
+- 验证：`typecheck`、`build` 通过；17 个 Stage 2B / 3.2.2 / Stage 4 回归脚本 `EXIT=0`；BUA 截图验证真实失败项目第一步、第三步缺失清单、第五步门禁，以及 4E 十镜 / 九宫格遗漏 / 文档级字段差异、4F 入口拦截。
+- 未完成：真实项目仍 `failed`，`novelAnalysis=null`、`episodePlans=[]`、`handoff=null`；真实模型调用 0 次，成本确认层未在真实预检成功路径验证；真实 2A / 2B 生成与审核、真实 4E 图片预览、真实 4F 视频 / 首帧 / 图片、真实多标签并发交接、真实磁盘配额、Warning 处置 UI 均未完成。旧小说正文（《完美世界》片段）与旧分集「云海灵讯」的数据承载策略仍需用户确认。详见 `DRAMA_STUDIO_STAGE4E_4F_REPAIR_REPORT.md`、`_TESTS.md`、`_RISKS.md`、`DRAMA_STUDIO_STAGE2B_HANDOFF_DIAGNOSIS.md`、`_FIX.md`。
+
+## Lihuo AI 短剧工作室 阶段 4F（最终验收与第五步交接，待用户验收）
+
+4F 把正式分镜、严格审核状态、预览绑定、资产引用与连续性结果组合成显式 handoff，并在第五步入口和逐镜生成前做二次校验；代码、确定性测试、真实浏览器 / 真实 IndexedDB 验证已完成，`STAGE_4F_GATE = PASSED`。
+
+- 第四步：新增「04F · FINAL ACCEPTANCE」最终验收面板与交接清单；阻塞时列出原因并禁用确认，ready 时显示「可交接」。
+- handoff：携带项目 / 分集、正式版本、内容签名、formal 快照、完整镜头生产字段、审核状态与记录、场景、镜头组、资产正式引用、连续性、审计、提案、锁定和 actor；审核记录与提案补 `projectId / episodeId`。
+- 事务：`confirmStoryboardHandoff()` 在 IndexedDB 事务内重新读取最新状态并重建最终状态，只有 ready 才写入；不推进正式版本、不新增快照、不改分镜；回读校验 handoffId / 版本 / 内容签名，失败中止且不部分提交。
+- 门禁：第五步导航、直接 `step=video`、`step=video&view=sound`、单镜生成、批量生成缺失全部拦截；未交接、交接失配、审核变化、资产换版 / 归档、预览移除都明确提示。无正式分镜的旧 V2 项目保留 legacy 路径；有 adaptation 但未生成分镜时阻塞。
+- 真实浏览器阻塞路径：原 B 项目 v17、0/8、11 快照、2 Warning、1 conflict、缺连续性；面板“未就绪”、确认 disabled、导航弹窗、视频 / 声音门禁页均验证，测试后 B 未被修改。
+- 真实浏览器 ready 路径：隔离副本 `proj-4f-browser-1795697950384` / `ep-4f1795697950384-1`；真实 UI 批量通过 8 镜、8 条审计与整集连续性后，最终状态 ready。为验证门槛，夹具在隔离 IDB 把 2 条 Warning 标 `ignored` 并移除 1 条旧 conflict 提案；**产品 UI 尚无 Warning 处置按钮**，该操作不代表真实用户流程。
+- 真实交接：handoff `sbh-tevkag`，v17、`contentHash=1whdpsw`、`storyboardSnapshotId=sbs-1w4lvhv`、8 shots / 4 groups / 4 scenes / 8 assets / 2 continuity runs / 8 audits / 1 proposal，`createdAt=2026-11-26T13:06:30.593Z`；点击后进入视频工作区，刷新保持，声音页签可打开。
+- 生成拦截：8 镜“缺首帧”；单镜提示“镜 01 被 4F 门禁拦下：缺少正式首帧”；批量提示“4F 门禁跳过 8 镜”。IDB `tasks=0`，未调用真实视频模型。
+- 测试：`stage4f-core-check.ts` PASS；14 个 Stage 4 回归脚本 EXIT=0；`typecheck` / 最终 `build` 通过，最终包 `assets/index-BtJEULz4.js`、`assets/index-Deb71Hd5.css`；证据 JSON 已校验。交付：`DRAMA_STUDIO_STAGE4F_REPORT.md`、`DRAMA_STUDIO_STAGE4F.diff`、`DRAMA_STUDIO_STAGE4F_TESTS.md`、`DRAMA_STUDIO_STAGE4F_RISKS.md`、`stage4f-browser-evidence.json`、`stage4f-regression.log`。
+- 未验证 / 风险：真实视频 / 首帧 / 图片模型未执行；无 Warning 接受 / 忽略 / 解决按钮；handoff 只保留最近一次、失效对象不自动撤销；声音页签独立点击路径未单测；真实多标签并发交接、真实磁盘配额、外部后端任务查询 / 幂等键仍未完成。原记录的「resume 不受门禁」「handoff 审计上限 100 条」「资产同 URL 内容替换不感知」已在本轮修复，见顶部修复项。详见 `DRAMA_STUDIO_STAGE4F_RISKS.md` 与 `DRAMA_STUDIO_STAGE4E_4F_REPAIR_RISKS.md`。
+
+## Lihuo AI 短剧工作室 阶段 4E（分镜预览 / 版本管理 / 安全恢复，待用户验收）
+
+4E 在正式分镜写入协议之上增加预览、字段级版本差异和安全恢复；代码、确定性测试、真实浏览器 / 真实 IndexedDB 验证已完成，`STAGE_4E_GATE = PASSED`。
+
+- 预览：单镜 / 选中批量 / 整集 / 九宫格最多 9 镜；预览记录绑定正式版本、内容签名和 formal 快照；旧版本预览显示失效，不能被当作当前预览；生成期间正式版本变化会把成功记录降级为 failed。
+- 版本差异：逐镜头 / 逐组显示顺序、时长、景别 / 机位 / 运镜、构图、前景 / 中景 / 背景、人物调度、视线、动作、微表情、情绪、对白、声音、光照、环境、角色 / 服装 / 场景 / 道具绑定、连续性规则、提示词与预览引用。
+- 安全恢复：恢复前检查当前版本、目标快照、锁定、人工编辑冲突、资产 invalid / unverified、审核影响、预览影响；未确认人工覆盖不写入；确认后在事务内再次校验，先备份当前 vN，再生成 formal vN+1；旧审核全部 stale、历史保留、连续性重跑并绑定新版本。
+- 真实浏览器：隔离副本 v17 → v18 恢复成功；`restoreId=sbr-Phjr7ZWoGB`、`operationId=sba-1clccf5`、备份 `sbs-ft2n9j`、formal `sbs-1tmpud0`、连续性 `continuity-check-76thr6`；第四步审核显示 1 镜 `STALE`；刷新后恢复历史和 v18 保持。外部 IndexedDB 写入推进 v19 后，旧 v18 确认层提交得到 `sba-6jws2k / conflict`，未覆盖 v19。备份 put 抛错注入后 toast 失败、正式版本不推进。
+- 未验证：真实 AI 图片预览生成（模型调用 0，确认层已取消）；真实两个标签页各自点击的并发恢复（BUA 多标签上下文未可靠切换，以外部写入模拟）；失败预览标签只有确定性覆盖，无真实失败记录截图。
+- 风险：旧 `applyStoryboardSnapshot()` 仍存在并标记 deprecated，4E UI 不调用；人工编辑冲突依赖 `manualEditedAt / manualEditedFields`；预览 / 恢复历史分别上限 120 / 20；九宫格超过 9 镜静默截断；预览串行且无批量取消；备份注入不是磁盘配额。详见 `DRAMA_STUDIO_STAGE4E_RISKS.md`。
+- 测试：`stage4e-core-check.ts` PASS；全量 13 个 Stage 4 回归通过；`typecheck` / `build` 通过，最终包 `assets/index-BMsiRCkB.js`、`assets/index-Yr3AaHi5.css`。交付：`DRAMA_STUDIO_STAGE4E_REPORT.md`、`DRAMA_STUDIO_STAGE4E.diff`、`DRAMA_STUDIO_STAGE4E_TESTS.md`、`DRAMA_STUDIO_STAGE4E_RISKS.md`、`stage4e-browser-evidence.json`、`stage4e-regression.log`。
+
+## v0.6.5 并发产物隔离 / 下载加固 / 任务阶段（已真实验收）
+
+本轮只动豆包桥接执行与回传链路，没有碰沉浸布局和节点卡片。
+
+- 文件隔离：下载名改成 `<kind>-<uuid>.<ext>`，落盘用 `wx` 防覆盖，写入后校验大小，流式计算 SHA-256 落到 `job.files[].sha256`；任务目录仍是 `downloads/manual/<jobId>/`。自动化测试 4/4 通过（两任务同索引并发、同目录同索引连下两次、单任务多文件并行、非图片内容不落盘）。
+- 归属校验：新对话必须清干净、发送后最新提问必须是本任务、生成期间不允许自己的提问后面出现别人的提问；整页兜底只在「单任务会话」时启用。
+- 真实并发验收：同账号 3 图并发 3/3 成功（sha256 各异，画面与提示词一一对应）；图 + 视频混合 2/2 成功（视频 1280×720 / 5.06s）；取消其中一个视频只影响自己。
+- 待确认：任务栏新增的阶段文案（排队中 / 豆包生成中 / 下载产物 / 回填画布）在真实画布上的观感；同账号并发撞会话时现在会明确失败，需要用户重试。
+
 ## v0.6.3 豆包参数入口 / 无限并发 / 进入画布沉浸（已真实验收）
 
 本轮针对用户反馈的三件事做了修复，并在真实豆包账号 + 真实浏览器上跑过任务：
