@@ -434,10 +434,10 @@ const DENIAL_RE = /不可用|无法|不能|不足|用完|用尽|达上限|已用
  * 返回新增回答条数、最新一条成片回答的正文 / 视频 / 图片，以及「有播放器但还没挂 video」时的点击坐标。
  * 只取最外层容器，避免同一个回答被内外层算两次。
  */
-async function scanAnswers(page, { fresh = false, pending = "", probePlayer = false } = {}) {
+async function scanAnswers(page, { fresh = false, pending = "", probePlayer = false, anchorNeedle = "" } = {}) {
     return page
         .evaluate(
-            ({ selector, hint, onlyFresh, pendingSrc, needPlayer, seenSigs, seenCount }) => {
+            ({ selector, hint, onlyFresh, pendingSrc, needPlayer, seenSigs, seenCount, anchor }) => {
                 const visible = (el) => !!el && el.getClientRects().length > 0;
                 // 侧栏会话列表也带 inner-item，不能当成回答
                 // 用户自己发的那条也用同一套容器：它不是回答，绝不能拿它的文字判断「额度不足 / 已生成」
@@ -456,7 +456,19 @@ async function scanAnswers(page, { fresh = false, pending = "", probePlayer = fa
                 if (onlyFresh && !freshOnes.length && answers.length > (seenCount || 0)) freshOnes = answers.slice(seenCount || 0);
                 const pendingRe = new RegExp(pendingSrc || "$^", "i");
                 const ready = freshOnes.filter((el) => !pendingRe.test((el.innerText || "").replace(/\s+/g, " ")));
-                const scope = ready[ready.length - 1] || null;
+                // 优先按「本次提问之后的第一条回答」定位：并发时两个任务可能被豆包塞进同一个对话，
+                // 只取「最后一条新回答」会把别人的产物当成自己的（实测白发/紫发拿到同一个 sha256）。
+                let scope = null;
+                if (anchor) {
+                    const anchors = [...document.querySelectorAll('[data-testid="send_message"],[data-message-role="user"]')]
+                        .filter((el) => !el.closest("aside, nav, header") && (el.innerText || "").replace(/\s+/g, " ").includes(anchor));
+                    const mine = anchors[anchors.length - 1];
+                    if (mine) {
+                        // answers 是文档顺序：第一个在本条提问之后的回答，就是这条提问的回答
+                        scope = answers.find((el) => (mine.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0) || null;
+                    }
+                }
+                if (!scope) scope = ready[ready.length - 1] || null;
                 const result = { total: answers.length, fresh: freshOnes.length, pending: freshOnes.length - ready.length, text: "", videos: [], images: [], playerBox: null, needScroll: false };
                 if (!scope) return result;
                 const body = scope.querySelector("[data-testid='message_content'] div.relative.grid, div.relative.grid") || scope;
@@ -548,8 +560,8 @@ async function readAnswerText(page, onlyFresh = false) {
 }
 
 /** 只取「发送之后新增的回答」里的产物地址。 */
-async function answerArtifacts(page, onlyFresh = true) {
-    const scan = await scanAnswers(page, { fresh: onlyFresh, pending: PENDING_ANSWER_RE.source });
+async function answerArtifacts(page, onlyFresh = true, anchorNeedle = "") {
+    const scan = await scanAnswers(page, { fresh: onlyFresh, pending: PENDING_ANSWER_RE.source, anchorNeedle });
     return { videos: scan.videos, images: scan.images, pendingAnswers: scan.pending };
 }
 
@@ -748,6 +760,155 @@ async function acquirePage(ctx) {
     return { page: created, created: true };
 }
 
+/* ---------------------- 会话独占（并发时各自一个对话） ----------------------
+ * 豆包同账号并发最麻烦的一点：新标签页会恢复到「上次打开的对话」，两个任务先后点「新对话」
+ * 还可能拿到同一个空会话。结果两个任务把提示词发进同一个对话，回答区里混着对方的图，
+ * 最后两个节点回传同一张图（实测：白发任务和紫发任务拿到同一个 sha256）。
+ * 这里用一把跨进程锁把「建会话」串起来，并给每个任务登记自己占用的会话 id，
+ * 撞了 id 就再建一个；实在分不开就明确失败，绝不回传别人的产物。
+ */
+async function countAnswers(page) {
+    return page
+        .evaluate((sel) => [...document.querySelectorAll(sel)].filter((el) => !el.closest("aside, nav, header")).length, ANSWER_SELECTOR)
+        .catch(() => 0);
+}
+
+function conversationIdOf(page) {
+    try {
+        const matched = new URL(page.url()).pathname.match(/\/chat\/(\d+)/);
+        return matched ? matched[1] : "";
+    } catch {
+        return "";
+    }
+}
+
+const CONVERSATION_LOCK = path.join(stateDir, ".conversation-lock");
+const CONVERSATION_CLAIMS = path.join(stateDir, "conversation-claims.json");
+
+async function acquireConversationLock(timeoutMs = 90000) {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+        try {
+            const fd = fs.openSync(CONVERSATION_LOCK, "wx");
+            fs.writeSync(fd, JSON.stringify({ pid: process.pid, at: Date.now() }));
+            fs.closeSync(fd);
+            return () => fs.rmSync(CONVERSATION_LOCK, { force: true });
+        } catch {
+            // 锁已存在：进程死了或太久没释放就清掉（避免一次崩溃把后续任务全卡住）
+            try {
+                const stat = fs.statSync(CONVERSATION_LOCK);
+                let alive = false;
+                try {
+                    const info = JSON.parse(fs.readFileSync(CONVERSATION_LOCK, "utf8") || "{}");
+                    if (info.pid) {
+                        process.kill(Number(info.pid), 0);
+                        alive = true;
+                    }
+                } catch {
+                    alive = false;
+                }
+                if (!alive || Date.now() - stat.mtimeMs > 120000) fs.rmSync(CONVERSATION_LOCK, { force: true });
+            } catch {
+                /* 竞争时忽略 */
+            }
+            await new Promise((resolve) => setTimeout(resolve, 400));
+        }
+    }
+    return null;
+}
+
+function claimConversation(id, jobId) {
+    if (!id) return true;
+    let claims = {};
+    try {
+        claims = JSON.parse(fs.readFileSync(CONVERSATION_CLAIMS, "utf8") || "{}");
+    } catch {
+        claims = {};
+    }
+    const now = Date.now();
+    for (const [key, value] of Object.entries(claims)) {
+        if (!value || now - Number(value.at || 0) > 30 * 60 * 1000) delete claims[key];
+    }
+    const holder = claims[id];
+    if (holder && holder.jobId !== jobId && now - Number(holder.at || 0) < 30 * 60 * 1000) return false;
+    claims[id] = { jobId, at: now };
+    try {
+        fs.writeFileSync(CONVERSATION_CLAIMS, JSON.stringify(claims));
+    } catch {
+        /* 写不进去就只靠锁串行 */
+    }
+    return true;
+}
+
+async function clickNewChat(page) {
+    const clicked = await page
+        .evaluate(() => {
+            const el = [...document.querySelectorAll("button,[role=button],[class*='cursor-pointer'],div,span")].find((node) => {
+                const text = (node.innerText || "").trim().replace(/\s+/g, " ");
+                const rect = node.getBoundingClientRect();
+                return /^新对话(\s|$)/.test(text) && rect.width > 20 && rect.height > 16 && rect.x < window.innerWidth * 0.4;
+            });
+            if (!el) return null;
+            const rect = el.getBoundingClientRect();
+            return { x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2) };
+        })
+        .catch(() => null);
+    if (clicked) await page.mouse.click(clicked.x, clicked.y);
+    else await page.keyboard.press("Control+Shift+K").catch(() => undefined);
+}
+
+/** 让本任务独占一个对话：串行建会话 + 登记 id + 撞了重建。返回会话 id（可能为空）。 */
+async function ensureOwnConversation(page, jobId) {
+    const release = await acquireConversationLock();
+    if (!release) progress("⚠ 会话锁等待超时，仍按独占流程尝试");
+    try {
+        for (let attempt = 1; attempt <= 3; attempt += 1) {
+            const existing = await countAnswers(page);
+            let id = conversationIdOf(page);
+            // 首页 /chat/ 是没有会话 id 的：这种「空会话」在豆包侧其实是同一个，
+            // 两个任务都停在这里就会发进同一个对话。所以哪怕没有历史消息，也主动建一次，
+            // 等 URL 出现 /chat/<id> 再登记。
+            if (existing > 0 || !id) {
+                progress(existing > 0 ? `当前会话已有 ${existing} 条消息，先切到新对话…` : "新建一个会话（当前没有会话 id）…");
+                await clickNewChat(page);
+                await page.waitForTimeout(1500);
+                for (let i = 0; i < 10 && !id; i += 1) {
+                    id = conversationIdOf(page);
+                    if (id) break;
+                    await page.waitForTimeout(500);
+                }
+            }
+            let after = await countAnswers(page);
+            if (after > 0) {
+                await page.keyboard.press("Control+Shift+K").catch(() => undefined);
+                await page.waitForTimeout(2500);
+                after = await countAnswers(page);
+            }
+            if (after > 0) throw new Error(`会话没能清空（还剩 ${after} 条消息），为避免回传其它任务的产物已中止`);
+            id = conversationIdOf(page) || id;
+            if (claimConversation(id, jobId)) {
+                progress(id ? `已独占会话 ${id}` : "已切到新对话（无会话 id）");
+                return id;
+            }
+            progress(`会话 ${id} 已被其它任务占用，重新建一个…`);
+            await clickNewChat(page);
+            await page.waitForTimeout(2500);
+        }
+        throw new Error("没能建立独立会话（豆包把并发任务合并到同一个对话），已中止，避免回传别人的产物");
+    } finally {
+        release?.();
+    }
+}
+
+/** 会话 id 是否还是自己的（发送后 / 下载前各校验一次，防止中途被别的任务切走）。 */
+async function assertOwnConversation(page, expectedId) {
+    if (!expectedId) return;
+    const current = conversationIdOf(page);
+    if (current && current !== expectedId) {
+        throw new Error(`会话被切走了（${expectedId} → ${current}），可能和别的任务串台，已中止`);
+    }
+}
+
 /** 心跳：告诉别的任务「我还在用这一页」，避免被当成僵尸占位。 */
 async function touchBusy(page) {
     await page.evaluate(() => { window.__lihuoBusyAt = Date.now(); }).catch(() => undefined);
@@ -920,46 +1081,9 @@ job: try {
     // 两个任务于是把提示词发进同一个对话，最后都挑到「最新那条带视频的回答」——
     // 素材完全不同的两个节点最后拿到同一个文件（实测 A 的参考图是青色汉服，回传的是 B 的红衣视频）。
     // 所以在发送前先确保处在一个新会话里：页面上已经有消息就点一次「新对话」。
-    const existingAnswers = await page
-        .evaluate((sel) => [...document.querySelectorAll(sel)].filter((el) => !el.closest("aside, nav, header")).length, ANSWER_SELECTOR)
-        .catch(() => 0);
-    if (existingAnswers > 0) {
-        progress(`当前会话里已有 ${existingAnswers} 条消息（可能是别的任务的），先切到新对话…`);
-        const clicked = await page
-            .evaluate(() => {
-                const el = [...document.querySelectorAll("button,[role=button],[class*='cursor-pointer'],div,span")].find((node) => {
-                    const text = (node.innerText || "").trim().replace(/\s+/g, " ");
-                    const rect = node.getBoundingClientRect();
-                    return /^新对话(\s|$)/.test(text) && rect.width > 20 && rect.height > 16 && rect.x < window.innerWidth * 0.4;
-                });
-                if (!el) return null;
-                const rect = el.getBoundingClientRect();
-                return { x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2) };
-            })
-            .catch(() => null);
-        if (clicked) {
-            await page.mouse.click(clicked.x, clicked.y);
-        } else {
-            // 侧栏被收起时用快捷键（豆包：Ctrl+Shift+K）
-            await page.keyboard.press("Control+Shift+K").catch(() => undefined);
-        }
-        await page.waitForTimeout(2500);
-        const countAnswers = () =>
-            page
-                .evaluate((sel) => [...document.querySelectorAll(sel)].filter((el) => !el.closest("aside, nav, header")).length, ANSWER_SELECTOR)
-                .catch(() => 0);
-        let after = await countAnswers();
-        if (after > 0) {
-            // 换一种方式再切一次（侧栏可能刚渲染出来，第一次点到了别处）
-            await page.keyboard.press("Control+Shift+K").catch(() => undefined);
-            await page.waitForTimeout(2500);
-            after = await countAnswers();
-        }
-        // 清不干净就中止：并发时两个任务挤进同一个对话，必然互相拿到对方的产物，
-        // 这种情况宁可让用户重试，也不能回传一张别人的图。
-        if (after > 0) throw new Error(`会话没能清空（还剩 ${after} 条消息），为避免回传其它任务的产物已中止`);
-        progress("已切到新对话");
-    }
+    // 并发时必须独占会话：串行建会话 + 登记会话 id，撞了重建（细节见 ensureOwnConversation）
+    const conversationId = await ensureOwnConversation(page, spec.jobId || String(process.pid));
+
 
     // 切能力栏：必须用真实鼠标点击。豆包首页那颗「视频生成」是 <button>，DOM 的 .click() 在它的 React 里
     // 是空操作——之前就是这样“切成功了”其实还停在首页，最后把普通对话里的视频当成产物返回。
@@ -1223,6 +1347,8 @@ job: try {
     // 与其回传别人的视频，不如立刻失败让人重试。
     // 注意：发送后消息块渲染有延迟，直接读会误判「没出现在会话里」（并发时更明显），
     // 这里轮询最多 12 秒等它渲染出来。
+    // 发送后先确认会话没被切走，再校验提示词落点
+    await assertOwnConversation(page, conversationId);
     {
         const needle = promptNeedle;
         let echoed = false;
@@ -1353,6 +1479,8 @@ job: try {
         await touchBusy(page);
         // 并发归属校验：只要当前对话里自己的提示词后面又冒出了别人的提问，
         // 就说明豆包把两个任务合进了同一个会话——立刻失败，绝不把别人的图/视频回传。
+        // 会话 id 必须还是自己的：中途被别的任务切走，产物就不再属于本任务
+        await assertOwnConversation(page, conversationId);
         if (!(await conversationStillMine(page, promptNeedle))) {
             throw new Error("并发会话串台：当前对话最新的提问不是本任务（豆包把多个标签页合到了同一个会话），已中止，避免回传别人的产物");
         }
@@ -1367,7 +1495,7 @@ job: try {
         }
         const raw = await site.extractArtifacts(page, { autoScroll: !expectVideo });
         const candidate = site.filterArtifacts(raw);
-        const answer = await answerArtifacts(page, true);
+        const answer = await answerArtifacts(page, true, promptNeedle);
         if (pollRound % 12 === 0) progress(`等待中…${answer.pendingAnswers ? `${SITE_NAME}还在生成（回的是「预计等待」那类排队消息）` : ""}（已捕获 ${captured.videos.filter((item) => item.at > sentAt).length} 个视频 / ${captured.images.filter((item) => item.at > sentAt).length} 个图片地址）`);
         // 接口里抓到的图混着推荐流缩略图（~tplv-...-448x448.jpeg 这类）和头像：
         // 只留两个站点自己的图片 CDN，并且排除封面缩略图，别把「别人的封面」当产物下载。

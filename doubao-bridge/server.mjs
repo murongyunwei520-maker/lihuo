@@ -9,6 +9,7 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 import { normalizeAppliedParams, resolveRequestedParams } from "./lib/request-params.mjs";
+import { resolveVideoCapsProbe } from "./video-caps-probe-path.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, "..");
@@ -237,6 +238,9 @@ const LOGIN_QR_SCRIPT = path.join(HERE, "qr-helper.py");
 const LOGIN_QR_BROWSER_SCRIPT = path.join(HERE, "qr-helper-browser.mjs");
 const WINDOW_LOGIN_SCRIPT = path.join(HERE, "window-login.mjs");
 const RUNNER_SCRIPT = path.join(HERE, "run-doubao.mjs");
+// 测试专用故障注入：显式设置 DOUBAO_BRIDGE_TEST_MODE=1 + DOUBAO_BRIDGE_TEST_ROOT 才允许覆盖，
+// 且路径必须落在测试根目录内；正常启动永远走真实 probe。
+const VIDEO_CAPS_PROBE = resolveVideoCapsProbe({ here: HERE }).path;
 const INJECT_SCRIPT = path.join(HERE, "inject-cookies.mjs");
 const PYTHON_BIN = process.env.DOUBAO_PYTHON || path.join(REPO, ".doubao-venv", "Scripts", "python.exe");
 // 真正的豆包登录 cookie。注意 ttwid / passport_csrf_token 匿名访问就有，不能当登录标志。
@@ -1238,6 +1242,7 @@ async function runJob(job) {
         fs.writeFileSync(
             specFile,
             JSON.stringify({
+                jobId: job.id,
                 capability: job.capability,
                 // 站点决定执行器去哪个网页操作：豆包 / Dola 共用同一套执行器
                 provider: site.id,
@@ -1666,22 +1671,33 @@ const server = http.createServer(async (req, res) => {
 
             // GET /api/accounts/:id/video-caps —— 读取豆包视频生成面板的真实模型与参数
             if (action === "video-caps" && req.method === "GET") {
-                if (runtimeOf(account.id).busy) return send(res, 409, { ok: false, error: "该账号正在执行任务，稍后再读取" });
                 const p = ensureAccountDirs(account.id);
                 const capsFile = path.join(p.state, "video-caps.json");
                 const refresh = url.searchParams.get("refresh") === "1";
-                // 读一次就缓存：默认直接返回缓存，避免每次进面板都去开浏览器核验
-                if (!refresh && fs.existsSync(capsFile)) {
+                const readCached = () => {
                     try {
-                        const cached = JSON.parse(fs.readFileSync(capsFile, "utf8"));
-                        const ageMs = Date.now() - new Date(cached.readAt || 0).getTime();
-                        if (cached.ok && ageMs < 12 * 60 * 60 * 1000) return send(res, 200, { ok: true, caps: cached, cached: true });
+                        return JSON.parse(fs.readFileSync(capsFile, "utf8"));
                     } catch {
-                        /* 缓存坏了就重读 */
+                        return null;
+                    }
+                };
+                // 账号忙时仍保留旧快照，但必须明确 stale；不能把 409 当成“能力未知”就让前端误以为没缓存。
+                if (runtimeOf(account.id).busy) {
+                    const cached = fs.existsSync(capsFile) ? readCached() : null;
+                    if (cached?.ok) return send(res, 200, { ok: true, caps: cached, cached: true, stale: true, source: "stale-cache", error: "账号正在执行任务，未能真实刷新；返回旧快照并标记 stale", fetchedAt: new Date().toISOString() });
+                    return send(res, 409, { ok: false, error: "该账号正在执行任务，稍后再读取" });
+                }
+                // 读一次就缓存：默认直接返回缓存，避免每次进面板都去开浏览器核验。
+                // 缓存是本机 12 小时内的快照，明确 source=cache，绝不冒充实时刷新。
+                if (!refresh && fs.existsSync(capsFile)) {
+                    const cached = readCached();
+                    const ageMs = Date.now() - new Date(cached?.readAt || 0).getTime();
+                    if (cached?.ok && ageMs >= 0 && ageMs < 12 * 60 * 60 * 1000) {
+                        return send(res, 200, { ok: true, caps: cached, cached: true, stale: false, source: "cache", fetchedAt: new Date().toISOString() });
                     }
                 }
                 ensureDeps(account.id);
-                const child = spawn(process.execPath, [path.join(HERE, "probe-video-caps.mjs"), p.state], {
+                const child = spawn(process.execPath, [VIDEO_CAPS_PROBE, p.state], {
                     cwd: p.work,
                     env: { ...process.env, DBB_STATE_DIR: p.state },
                     windowsHide: true,
@@ -1690,15 +1706,44 @@ const server = http.createServer(async (req, res) => {
                 child.stdout.on("data", (chunk) => {
                     out += chunk.toString("utf8");
                 });
-                const code = await new Promise((resolve) => child.on("exit", (exitCode) => resolve(exitCode)));
+                const code = await new Promise((resolve) => {
+                    let settled = false;
+                    const done = (value) => {
+                        if (settled) return;
+                        settled = true;
+                        clearTimeout(timer);
+                        resolve(value);
+                    };
+                    const timer = setTimeout(() => {
+                        child.kill();
+                        done(null);
+                    }, 90000);
+                    child.on("exit", done);
+                    child.on("error", () => done(null));
+                });
                 let parsed = null;
                 try {
                     parsed = JSON.parse(out.trim().split("\n").pop() || "null");
                 } catch {
                     parsed = null;
                 }
-                if (parsed?.ok) return send(res, 200, { ok: true, caps: parsed });
-                if (fs.existsSync(capsFile)) return send(res, 200, { ok: true, caps: JSON.parse(fs.readFileSync(capsFile, "utf8")), stale: true });
+                // 只有真实 probe 成功才返回 live，并把新的 readAt 暴露给前端。
+                if (parsed?.ok) {
+                    return send(res, 200, { ok: true, caps: parsed, cached: false, stale: false, source: "live", fetchedAt: new Date().toISOString() });
+                }
+                // 刷新失败保留旧快照，但必须继续 stale=true；不能把旧数据伪装成实时数据。
+                const cached = fs.existsSync(capsFile) ? readCached() : null;
+                if (cached?.ok) {
+                    return send(res, 200, {
+                        ok: true,
+                        caps: cached,
+                        cached: true,
+                        stale: true,
+                        source: "stale-cache",
+                        error: parsed?.error || `读取失败（exit ${code}）`,
+                        fetchedAt: new Date().toISOString(),
+                    });
+                }
                 return send(res, 200, { ok: false, error: parsed?.error || `读取失败（exit ${code}）` });
             }
 
