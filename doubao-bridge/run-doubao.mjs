@@ -456,17 +456,26 @@ async function scanAnswers(page, { fresh = false, pending = "", probePlayer = fa
                 if (onlyFresh && !freshOnes.length && answers.length > (seenCount || 0)) freshOnes = answers.slice(seenCount || 0);
                 const pendingRe = new RegExp(pendingSrc || "$^", "i");
                 const ready = freshOnes.filter((el) => !pendingRe.test((el.innerText || "").replace(/\s+/g, " ")));
-                // 优先按「本次提问之后的第一条回答」定位：并发时两个任务可能被豆包塞进同一个对话，
-                // 只取「最后一条新回答」会把别人的产物当成自己的（实测白发/紫发拿到同一个 sha256）。
+                // 按「上一条用户消息」归属回答：并发时两个任务可能被豆包塞进同一个对话，
+                // 顺序常常是「提问A、提问B、回答A、回答B」——只取「提问之后的第一条回答」会拿到回答A。
+                // 这里按文档顺序把提问和回答排成一列，回答归属于它前面最近的提问。
                 let scope = null;
                 if (anchor) {
-                    const anchors = [...document.querySelectorAll('[data-testid="send_message"],[data-message-role="user"]')]
-                        .filter((el) => !el.closest("aside, nav, header") && (el.innerText || "").replace(/\s+/g, " ").includes(anchor));
-                    const mine = anchors[anchors.length - 1];
-                    if (mine) {
-                        // answers 是文档顺序：第一个在本条提问之后的回答，就是这条提问的回答
-                        scope = answers.find((el) => (mine.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0) || null;
+                    const userNodes = [...document.querySelectorAll('[data-testid="send_message"],[data-message-role="user"]')].filter(
+                        (el) => !el.closest("aside, nav, header"),
+                    );
+                    const seq = [...userNodes.map((el) => ({ el, user: true })), ...answers.map((el) => ({ el, user: false }))];
+                    seq.sort((a, b) => (a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+                    let owner = null;
+                    const mine = [];
+                    for (const item of seq) {
+                        if (item.user) {
+                            owner = item.el;
+                            continue;
+                        }
+                        if (owner && (owner.innerText || "").replace(/\s+/g, " ").includes(anchor)) mine.push(item.el);
                     }
+                    scope = mine[mine.length - 1] || null;
                 }
                 if (!scope) scope = ready[ready.length - 1] || null;
                 const result = { total: answers.length, fresh: freshOnes.length, pending: freshOnes.length - ready.length, text: "", videos: [], images: [], playerBox: null, needScroll: false };
