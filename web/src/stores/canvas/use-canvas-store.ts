@@ -372,6 +372,17 @@ export const useCanvasStore = create<CanvasStore>()(
                         await hydratedPromise;
                         const localWithContent = get().projects.filter((project) => project.nodes.length > 0);
                         const { items } = await listProjects(1, 100);
+                        // 云端一个项目都没有、本地却还有画布：不要用空列表覆盖本地。
+                        // 之前就是这样把用户本地画布清空了（列表变空后 persist 又写回空数组，刷新即永久丢失）。
+                        // 这种情况保留本地，并把它们标成「可导入云端」，由用户自己决定上传。
+                        if (!items.length && localWithContent.length) {
+                            set({
+                                importableIds: localWithContent.map((project) => project.id),
+                                cloudReady: true,
+                                cloudError: null,
+                            });
+                            return;
+                        }
                         const cloudIds = new Set(items.map((item) => item.id));
                         set({
                             projects: items.map(summaryToShell),
