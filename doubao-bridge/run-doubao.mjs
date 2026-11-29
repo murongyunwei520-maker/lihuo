@@ -1207,6 +1207,8 @@ job: try {
     );
     if (baselineAnswers || baselineVideos.size) progress(`发送前页面已有 ${baselineAnswers} 条回答 / ${baselineVideos.size} 个视频（上一轮留下的），只认这次新出现的`);
 
+    // 发送前记下最后一条回答的正文：发送后只要它变了，就说明豆包已经开口（用来判断「要不要回确认」）
+    const beforeAnswerText = (await readAnswerText(page, false).catch(() => "")).trim();
     progress("发送提示词…");
     const sentAt = Date.now();
     // 本次提示词的指纹：发送校验、并发归属校验、确认回复都要用它
@@ -1267,23 +1269,21 @@ job: try {
         let rounds = 0;
         while (Date.now() < deadlineAt && rounds < 3) {
             await page.waitForTimeout(2000);
-            const texts = await freshMessageTexts(page, 3);
-            let said = texts.join(" ").trim();
-            // fresh 只认「没被标记过的新消息」；确认请求有时挂在已经渲染过的回答节点里，
-            // 会被漏掉 → 豆包一直等确认，任务白白跑到超时。读不到新消息就退回读最后一条回答。
-            if (!said) said = (await readAnswerText(page, false).catch(() => "")).trim();
-            if (!said) continue;
-            // 先看「要确认」：这句常和「预计等待…」同一段出现，先判排队就会漏掉确认
-            if (confirmRe.test(said)) {
+            // 直接读最后一条回答的完整正文来判断：这轮回复经常被拆成「我将为你生成…」+ 参数列表 +
+            // 末尾一句「确认后我再开始生成视频。」，用「只看新消息」的方式会读到别的节点（猜你想问之类），
+            // 确认句被漏掉，豆包就一直等确认，任务空跑到超时。
+            const full = (await readAnswerText(page, false).catch(() => "")).trim();
+            // 正文没变化 = 豆包还没回，继续等
+            if (!full || full === beforeAnswerText) continue;
+            if (confirmRe.test(full)) {
                 rounds += 1;
-                progress(`站点要求确认：「${said.slice(0, 40)}」→ 回复「确认，开始生成」`);
+                progress(`站点要求确认：「${full.slice(-40)}」→ 回复「确认，开始生成」`);
                 await site.injectPrompt(page, "确认，开始生成");
                 await site.sendPrompt(page);
                 await page.waitForTimeout(2000);
                 continue;
             }
-            // 豆包已经开口（不管是「正在生成」还是普通描述），说明请求被受理了，不需要再等确认
-            if (startedRe.test(said)) progress(`已开始生成：${said.slice(0, 30)}`);
+            if (startedRe.test(full)) progress(`已开始生成：${full.slice(0, 30)}`);
             break;
         }
     }

@@ -85,7 +85,19 @@ const canvasStorage: PersistStorage<CanvasStore> = {
         if (saveTimer) clearTimeout(saveTimer);
         saveTimer = setTimeout(() => {
             saveTimer = null;
-            void localForageStorage.setItem(name, JSON.stringify(value));
+            // 写失败必须让人看见：之前是 void 掉，配额不足/IndexedDB 异常时静默丢项目，
+            // 用户只看到「刷新后画布不见了」。这里抛事件，画布页会提示。
+            void localForageStorage.setItem(name, JSON.stringify(value)).catch((error) => {
+                try {
+                    window.dispatchEvent(
+                        new CustomEvent("lihuo:canvas-save-error", {
+                            detail: { reason: error instanceof Error ? error.message : String(error) },
+                        }),
+                    );
+                } catch {
+                    /* 事件只用于提示 */
+                }
+            });
         }, 400);
     },
     removeItem: (name) => localForageStorage.removeItem(name),

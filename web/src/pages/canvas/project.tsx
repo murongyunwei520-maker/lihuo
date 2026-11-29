@@ -536,6 +536,16 @@ function InfiniteCanvasPage() {
     );
 
     useEffect(() => {
+        // 本地保存失败（配额不足 / IndexedDB 异常）时说清楚，不要静默丢画布
+        const onSaveError = (event: Event) => {
+            const reason = (event as CustomEvent<{ reason?: string }>).detail?.reason || "未知原因";
+            message.error(`画布保存失败：${reason}。刷新后可能丢数据，请先导出画布。`);
+        };
+        window.addEventListener("lihuo:canvas-save-error", onSaveError);
+        return () => window.removeEventListener("lihuo:canvas-save-error", onSaveError);
+    }, [message]);
+
+    useEffect(() => {
         // 每次进入画布都是沉浸模式：顶栏、底部任务栏、左侧账号栏、右侧检查器、右侧 Agent 面板全部收起。
         // 页面内用户仍可随手展开；下次再进来还是收起状态。
         initializeCanvasLayout({ force: true });
