@@ -1257,31 +1257,34 @@ job: try {
     // 跑这段会在剧本正文出现「请确认 / 是否继续」时误判，然后往对话里插「确认，开始生成」，把剧本打断。
     if (!expectText) {
         const confirmRe = /确认后.{0,6}(我再|开始|继续)|请.{0,4}确认|是否(开始|继续|确认)|回复.{0,6}确认|点击.{0,8}(开始生成|确认)|如确认|确认无误/i;
-        // 已经在排队/生成中的信号：见到就说明不需要再确认，立刻退出等待，别把每个任务都拖慢两分钟
+        // 已经在排队/生成中的信号
         const startedRe = /预计.{0,6}等待|正在生成|生成中|即将生成|生成好后|会主动发送|已开始生成|排队/i;
-        const deadlineAt = Date.now() + 120000;
+        // 这里只是「要不要回一句确认」的试探，不是等产物。
+        // 之前给了 2 分钟死等：豆包会先回一句「好的，我来生成…」这种既不含确认词、
+        // 也不含「排队/生成中」的话，循环就一直空转到 120 秒——图片其实早就画好了，
+        // 用户看到的就是「豆包出图了，画布还在转圈」。现在只要有回复且没要求确认就立刻走。
+        const deadlineAt = Date.now() + 25000;
         let rounds = 0;
-        let quietSince = Date.now();
         while (Date.now() < deadlineAt && rounds < 3) {
-            await page.waitForTimeout(3000);
+            await page.waitForTimeout(2000);
             const texts = await freshMessageTexts(page, 3);
-            const said = texts.join(" ").trim();
-            if (!said) {
-                // 40 秒都没等到任何新消息：站点这次不需要确认，走正常等待流程
-                if (Date.now() - quietSince > 40000) break;
-                continue;
-            }
+            let said = texts.join(" ").trim();
+            // fresh 只认「没被标记过的新消息」；确认请求有时挂在已经渲染过的回答节点里，
+            // 会被漏掉 → 豆包一直等确认，任务白白跑到超时。读不到新消息就退回读最后一条回答。
+            if (!said) said = (await readAnswerText(page, false).catch(() => "")).trim();
+            if (!said) continue;
             // 先看「要确认」：这句常和「预计等待…」同一段出现，先判排队就会漏掉确认
             if (confirmRe.test(said)) {
                 rounds += 1;
                 progress(`站点要求确认：「${said.slice(0, 40)}」→ 回复「确认，开始生成」`);
                 await site.injectPrompt(page, "确认，开始生成");
                 await site.sendPrompt(page);
-                await page.waitForTimeout(2500);
+                await page.waitForTimeout(2000);
                 continue;
             }
-            if (startedRe.test(said)) break;
-            quietSince = Date.now();
+            // 豆包已经开口（不管是「正在生成」还是普通描述），说明请求被受理了，不需要再等确认
+            if (startedRe.test(said)) progress(`已开始生成：${said.slice(0, 30)}`);
+            break;
         }
     }
 
