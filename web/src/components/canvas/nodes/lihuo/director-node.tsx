@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 
+import { imageMetadata } from "@/lib/canvas/canvas-node-factory";
+import { normalizeAssets, parseDirectorMessage, sessionPayload, shotPrompt } from "@/lib/canvas/director-protocol";
+import { uploadImage } from "@/services/image-storage";
 import type { CanvasNodeContext } from "@/types/canvas-plugin";
 
 // 3D 导演台（xiaozangao/3d-director-desk，MIT）按官方嵌入协议以 iframe 装进节点。
@@ -13,40 +16,55 @@ export function directorDeskSrc(nodeId: string) {
     return `${DIRECTOR_DESK_URL}?${params.toString()}`;
 }
 
-type DirectorCapture = { dataUrl?: string; fileName?: string };
-
 export function LihuoDirectorContent({ ctx }: { ctx: CanvasNodeContext }) {
     const frameRef = useRef<HTMLIFrameElement>(null);
     const [ready, setReady] = useState(false);
     const [saved, setSaved] = useState(0);
 
     // 接收导演台回传的机位截图，直接变成画布上的图片节点。
+    // v1 只有 dataUrl/fileName；v2 额外带 shot（机位/焦距/景别/构图/运镜），写进节点 metadata 与提示词。
     useEffect(() => {
+        const assets = normalizeAssets(ctx.node.metadata?.directorAssets);
         const handleMessage = (event: MessageEvent) => {
             if (event.source !== frameRef.current?.contentWindow) return;
-            const message = event.data as { type?: string; payload?: { captures?: DirectorCapture[] } };
+            const message = parseDirectorMessage(event.data);
+            if (!message) return;
 
-            if (message?.type === "storyai:director-desk-ready") {
+            if (message.kind === "ready") {
                 setReady(true);
-                frameRef.current?.contentWindow?.postMessage({ type: "storyai:director-desk-session", payload: { instanceId: ctx.node.id, theme: "dark" } }, "*");
+                frameRef.current?.contentWindow?.postMessage(sessionPayload(ctx.node.id, assets), "*");
                 return;
             }
-            if (message?.type !== "storyai:director-desk-captures-sent") return;
+            if (message.kind !== "captures") return;
 
-            const captures = (message.payload?.captures || []).filter((capture) => capture.dataUrl?.startsWith("data:image/"));
+            const captures = message.captures.filter((capture) => capture.dataUrl?.startsWith("data:image/"));
             if (!captures.length) return;
-            ctx.applyOps(
-                captures.map((capture, index) => ({
-                    type: "add_node" as const,
-                    nodeType: "image",
-                    title: capture.fileName || "导演台机位",
-                    position: { x: ctx.node.position.x + ctx.node.width + 48, y: ctx.node.position.y + index * 250 },
-                    width: 320,
-                    height: 240,
-                    metadata: { content: capture.dataUrl as string, status: "success" as const },
-                })),
-            );
-            setSaved((count) => count + captures.length);
+            void (async () => {
+                const ops = await Promise.all(
+                    captures.map(async (capture, index) => {
+                        const dataUrl = capture.dataUrl as string;
+                        const base = await uploadImage(dataUrl)
+                            .then((uploaded) => imageMetadata(uploaded))
+                            .catch(() => ({ content: dataUrl, status: "success" as const }));
+                        const prompt = shotPrompt(capture.shot, assets, index);
+                        return {
+                            type: "add_node" as const,
+                            nodeType: "image" as const,
+                            title: capture.fileName || (capture.shot?.shotSize ? `导演台·${capture.shot.shotSize}` : "导演台机位"),
+                            position: { x: ctx.node.position.x + ctx.node.width + 48, y: ctx.node.position.y + index * 250 },
+                            width: 320,
+                            height: 240,
+                            metadata: {
+                                ...base,
+                                ...(prompt ? { prompt } : {}),
+                                ...(capture.shot ? { directorShot: capture.shot, directorProtocolVersion: message.version } : {}),
+                            },
+                        };
+                    }),
+                );
+                ctx.applyOps(ops);
+                setSaved((count) => count + captures.length);
+            })();
         };
 
         window.addEventListener("message", handleMessage);
