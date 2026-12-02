@@ -190,6 +190,7 @@ function migrate(conn: DatabaseSync): void {
       price_cents  INTEGER NOT NULL,
       days         INTEGER NOT NULL,
       tier         TEXT NOT NULL DEFAULT 'member',
+      credit_cents INTEGER NOT NULL DEFAULT 0,
       entitlements TEXT NOT NULL DEFAULT '{}',
       badge        TEXT,
       enabled      INTEGER NOT NULL DEFAULT 1,
@@ -206,6 +207,7 @@ function migrate(conn: DatabaseSync): void {
       plan_name     TEXT NOT NULL,
       price_cents   INTEGER NOT NULL,
       days          INTEGER NOT NULL,
+      credit_cents  INTEGER NOT NULL DEFAULT 0,
       tier          TEXT NOT NULL,
       entitlements  TEXT NOT NULL DEFAULT '{}',
       status        TEXT NOT NULL,
@@ -231,6 +233,7 @@ function migrate(conn: DatabaseSync): void {
       started_at  INTEGER NOT NULL,
       expires_at  INTEGER NOT NULL,
       status      TEXT NOT NULL,
+      auto_renew  INTEGER NOT NULL DEFAULT 1,
       created_at  INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_memberships_user ON memberships(user_id, status, expires_at DESC);

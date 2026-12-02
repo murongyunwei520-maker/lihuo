@@ -10,6 +10,7 @@ import { startChannelHealthWorker, stopChannelHealthWorker } from "./modules/cha
 import { startQuotaMirrorWorker, stopQuotaMirrorWorker, warmupQuotaStore } from "./core/byok/quota/service.ts";
 import { startBillingReconcileWorker, stopBillingReconcileWorker } from "./modules/billing-reconcile.ts";
 import { startTaskCompensationWorker, stopTaskCompensationWorker } from "./modules/task-compensation.ts";
+import { reclaimExpired } from "./modules/membership.ts";
 
 /**
  * 数据库初始化。
@@ -93,6 +94,11 @@ async function main(): Promise<void> {
   startBillingReconcileWorker(app.log);
   // 全局唯一的上游补偿核对：只产出结论，不动账
   startTaskCompensationWorker(app.log);
+  // 会员到期回收：每小时跑一次，unref 保证 CLI/测试不会被定时器挂住。
+  const membershipTimer = setInterval(() => {
+    void reclaimExpired().catch((err) => app.log.error({ err }, "会员到期回收失败"));
+  }, 60 * 60 * 1000);
+  membershipTimer.unref();
   await app.listen({ port: env.port, host: env.host });
   app.log.info(
     {

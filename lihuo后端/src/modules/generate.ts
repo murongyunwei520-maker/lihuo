@@ -3,7 +3,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import { env } from "../env.ts";
 import { gatewayRequest } from "../core/gateway.ts";
 import { applyModelParams } from "../core/model-params.ts";
-import { allowsTier } from "./membership.ts";
+import { allowsTier, consumeEntitlement, ENTITLEMENT_BY_CAPABILITY, getActiveMembership, releaseEntitlement } from "./membership.ts";
 import { generationPriceOf, pickParams, requireUsableModel, type Capability } from "../core/registry.ts";
 import { listGenerationPrices, refund, reserve, settle } from "./billing.ts";
 import { sanitizeUpstreamMessage } from "../core/upstream.ts";
@@ -252,7 +252,29 @@ export default async function generateRoutes(app: FastifyInstance): Promise<void
           });
         };
 
-        const { recordId } = await reserve({ userId, cents: price.centsPerCall, model: modelId, endpoint, idempotencyKey: idemKey });
+        // 会员生成额度：只有套餐声明了该能力对应权益才扣；扣减失败即额度用完，预扣之前拦下。
+        const entitlementKey = ENTITLEMENT_BY_CAPABILITY[spec.capability];
+        let entitlementTaken = false;
+        if (entitlementKey) {
+          const active = await getActiveMembership(userId);
+          if (active?.entitlements.some((item) => item.key === entitlementKey)) {
+            if (!(await consumeEntitlement(userId, entitlementKey, 1))) {
+              throw new ApiError(403, "entitlement_exhausted", `会员额度已用完：${entitlementKey}`);
+            }
+            entitlementTaken = true;
+          }
+        }
+        const releaseTaken = async () => {
+          if (entitlementTaken) await releaseEntitlement(userId, entitlementKey, 1);
+        };
+
+        let recordId: number;
+        try {
+          ({ recordId } = await reserve({ userId, cents: price.centsPerCall, model: modelId, endpoint, idempotencyKey: idemKey }));
+        } catch (err) {
+          await releaseTaken();
+          throw err;
+        }
         const started = Date.now();
 
         let result: BufferedResult;
@@ -290,12 +312,14 @@ export default async function generateRoutes(app: FastifyInstance): Promise<void
           }
         } catch (err) {
           await refund(recordId, (err as Error).message);
+          await releaseTaken();
           throw err;
         }
 
         if (result.status < 200 || result.status >= 300) {
           const message = sanitizeUpstreamMessage(result.body);
           await refund(recordId, message);
+          await releaseTaken();
           throw new ApiError(result.status >= 500 ? 502 : result.status, "upstream_error", message);
         }
 

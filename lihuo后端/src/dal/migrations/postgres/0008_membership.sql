@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS membership_plans (
   price_cents  BIGINT NOT NULL,
   days         INTEGER NOT NULL,
   tier         TEXT NOT NULL DEFAULT 'member',
+  credit_cents BIGINT NOT NULL DEFAULT 0,
   entitlements TEXT NOT NULL DEFAULT '{}',
   badge        TEXT,
   enabled      INTEGER NOT NULL DEFAULT 1,
@@ -23,6 +24,7 @@ CREATE TABLE IF NOT EXISTS membership_orders (
   plan_name     TEXT NOT NULL,
   price_cents   BIGINT NOT NULL,
   days          INTEGER NOT NULL,
+  credit_cents  BIGINT NOT NULL DEFAULT 0,
   tier          TEXT NOT NULL,
   entitlements  TEXT NOT NULL DEFAULT '{}',
   status        TEXT NOT NULL,
@@ -47,6 +49,7 @@ CREATE TABLE IF NOT EXISTS memberships (
   started_at  BIGINT NOT NULL,
   expires_at  BIGINT NOT NULL,
   status      TEXT NOT NULL,
+  auto_renew  INTEGER NOT NULL DEFAULT 1,
   created_at  BIGINT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_memberships_user ON memberships(user_id, status, expires_at DESC);

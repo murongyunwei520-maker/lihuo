@@ -8,7 +8,7 @@ const { useMemoryDb, closeDb, rawDb } = await import("../src/db.ts");
 useMemoryDb();
 const db = rawDb();
 
-const { upsertPlan, createOrder, mockSignature, handleCallback, getActiveMembership, hasEntitlement, consumeEntitlement, refundOrder, reclaimExpired, allowsTier } =
+const { upsertPlan, createOrder, mockSignature, handleCallback, getActiveMembership, consumeEntitlement, releaseEntitlement, refundOrder, reclaimExpired, allowsTier, cancelMembership, restoreMembership } =
   await import("../src/modules/membership.ts");
 
 let pass = 0;
@@ -33,8 +33,9 @@ async function rejects(fn, code) {
 
 db.prepare(`INSERT INTO users (username, password_hash, role, status, quota_cents, points, created_at, updated_at) VALUES ('m1', 'x', 'user', 'active', 0, 0, 1, 1)`).run();
 
-const plan = await upsertPlan({ id: "plan_basic", name: "创作会员", priceCents: 2900, days: 30, tier: "member", entitlements: { drama_projects: 3, agent_runs: -1 } });
+const plan = await upsertPlan({ id: "plan_basic", name: "创作会员", priceCents: 2900, days: 30, creditCents: 500, tier: "member", entitlements: { drama_projects: 3, agent_runs: -1 } });
 check("套餐落库并解析权益", plan.entitlements.drama_projects === 3 && plan.entitlements.agent_runs === -1);
+check("套餐携带赠送额度", plan.creditCents === 500);
 check("权益键非法被拒", (await rejects(() => upsertPlan({ id: "bad", name: "x", priceCents: 1, days: 1, entitlements: { "Bad Key": 1 } }), "invalid_entitlement")) === "");
 
 const order = await createOrder(1, { planId: "plan_basic" });
@@ -47,6 +48,10 @@ check("金额不符被拒", (await rejects(() => handleCallback({ eventId: "evt_
 const paid = await handleCallback({ eventId: "evt_1", orderId: order.id, status: "paid", amountCents: 2900, signature: sig });
 check("回调支付成功", paid.status === "paid" && paid.duplicate === false);
 
+const ledger = db.prepare(`SELECT COUNT(*) AS n, SUM(amount_cents) AS total FROM credit_transactions WHERE ref_id = ?`).get(`membership:${order.id}`);
+check("赠送额度走离火整数分账本", Number(ledger.n) === 1 && Number(ledger.total) === 500);
+check("余额已入账", Number(db.prepare(`SELECT quota_cents FROM users WHERE id = 1`).get().quota_cents) === 500);
+
 const membership = await getActiveMembership(1);
 check("会员已开通", Boolean(membership) && membership.tier === "member");
 check("到期时间按天数计算", membership ? Math.round((membership.expiresAt - membership.startedAt) / 86400000) === 30 : false);
@@ -57,15 +62,25 @@ check("free 档无需会员", await allowsTier(1, "user", "free"));
 const dup = await handleCallback({ eventId: "evt_1", orderId: order.id, status: "paid", amountCents: 2900, signature: sig });
 check("重复回调幂等", dup.duplicate === true);
 check("重复回调不重复发权益", (await getActiveMembership(1))?.entitlements.length === 2);
+check("重复回调不重复入账", Number(db.prepare(`SELECT quota_cents FROM users WHERE id = 1`).get().quota_cents) === 500);
 
 check("权益第一次扣减成功", await consumeEntitlement(1, "drama_projects", 1));
 check("不限量权益可反复扣减", (await consumeEntitlement(1, "agent_runs", 50)) && (await consumeEntitlement(1, "agent_runs", 50)));
 check("超出配额扣减失败", !(await consumeEntitlement(1, "drama_projects", 5)));
 check("不存在的权益返回 false", !(await consumeEntitlement(1, "nope", 1)));
 
+// 取消 = 停止自动续费，权益保留到到期；恢复 = 重新打开续费。
+await cancelMembership(1, false);
+check("取消后会员仍有效但停止续费", (await getActiveMembership(1)) !== null && Number(db.prepare(`SELECT auto_renew FROM memberships WHERE user_id = 1 AND status = 'active'`).get().auto_renew) === 0);
+await restoreMembership(1);
+check("恢复后续费开关打开", Number(db.prepare(`SELECT auto_renew FROM memberships WHERE user_id = 1 AND status = 'active'`).get().auto_renew) === 1);
+
+check("额度扣减后释放可回退", (await consumeEntitlement(1, "agent_runs", 1)) && (await releaseEntitlement(1, "agent_runs", 1), true));
+
 const refunded = await refundOrder(order.id, 99, "测试退款");
 check("退款成功", refunded.status === "refunded");
 check("退款后会员失效", (await getActiveMembership(1)) === null);
+check("退款收回未消耗的赠送额度", Number(db.prepare(`SELECT quota_cents FROM users WHERE id = 1`).get().quota_cents) === 0);
 check("退款后 member 档拒绝", (await allowsTier(1, "user", "member")) === false);
 check("重复退款被拒", (await rejects(() => refundOrder(order.id, 99, "again"), "invalid_state")) === "");
 
@@ -75,6 +90,11 @@ db.prepare(`UPDATE memberships SET expires_at = 1000 WHERE user_id = 1 AND statu
 const reclaimed = await reclaimExpired();
 check("过期回收生效", reclaimed.memberships === 1 && (await getActiveMembership(1)) === null);
 check("回收可重复执行", (await reclaimExpired()).memberships === 0);
+
+const immediate = await createOrder(1, { planId: "plan_basic" });
+await handleCallback({ eventId: "evt_i", orderId: immediate.id, status: "paid", amountCents: 2900, signature: mockSignature("evt_i", immediate.id, "paid", 2900) });
+await cancelMembership(1, true);
+check("立即取消后会员失效", (await getActiveMembership(1)) === null);
 
 const failedOrder = await createOrder(1, { planId: "plan_basic" });
 const failed = await handleCallback({ eventId: "evt_f", orderId: failedOrder.id, status: "failed", amountCents: 2900, signature: mockSignature("evt_f", failedOrder.id, "failed", 2900) });

@@ -6,6 +6,7 @@ import { env } from "../env.ts";
 import { now, parseJson } from "../db.ts";
 import { newId } from "../core/session.ts";
 import { ApiError, asInt, asObject, asString, ok, pageOf, requireAdmin, requireUser } from "../http/context.ts";
+import { credit } from "./billing.ts";
 
 /**
  * 会员套餐、订阅、权益与 Mock 支付。
@@ -28,6 +29,8 @@ export interface MembershipPlan {
   subtitle: string;
   priceCents: number;
   days: number;
+  /** 购买该套餐赠送的生成额度（分），0 表示不赠送。 */
+  creditCents: number;
   tier: MembershipTier;
   entitlements: Record<string, number>;
   badge: string | null;
@@ -41,6 +44,7 @@ interface PlanRow {
   subtitle: string;
   price_cents: number;
   days: number;
+  credit_cents: number;
   tier: string;
   entitlements: string;
   badge: string | null;
@@ -55,6 +59,7 @@ interface OrderRow {
   plan_name: string;
   price_cents: number;
   days: number;
+  credit_cents: number;
   tier: string;
   entitlements: string;
   status: string;
@@ -75,6 +80,7 @@ function planOf(row: PlanRow): MembershipPlan {
     subtitle: row.subtitle,
     priceCents: Number(row.price_cents),
     days: Number(row.days),
+    creditCents: Number(row.credit_cents ?? 0),
     tier: row.tier === "pro" ? "pro" : "member",
     entitlements: parseJson<Record<string, number>>(row.entitlements, {}),
     badge: row.badge,
@@ -93,6 +99,7 @@ export async function upsertPlan(input: Record<string, unknown>): Promise<Member
   const name = asString(input.name, "name", { max: 80 });
   const priceCents = asInt(input.priceCents, "priceCents", { min: 0, max: 100_000_00 });
   const days = asInt(input.days, "days", { min: 1, max: 3650 });
+  const creditCents = input.creditCents === undefined ? 0 : asInt(input.creditCents, "creditCents", { min: 0, max: 10_000_00 });
   const tier = input.tier === "pro" ? "pro" : "member";
   const entitlements = asObject(input.entitlements);
   const clean: Record<string, number> = {};
@@ -106,14 +113,14 @@ export async function upsertPlan(input: Record<string, unknown>): Promise<Member
   const existing = await queryOne<{ id: string }>(`SELECT id FROM membership_plans WHERE id = ?`, [id]);
   if (existing) {
     await execute(
-      `UPDATE membership_plans SET name = ?, subtitle = ?, price_cents = ?, days = ?, tier = ?, entitlements = ?, badge = ?, enabled = ?, sort_order = ?, updated_at = ? WHERE id = ?`,
-      [name, String(input.subtitle ?? ""), priceCents, days, tier, JSON.stringify(clean), input.badge ? String(input.badge).slice(0, 32) : null, input.enabled === false ? 0 : 1, Number(input.sortOrder ?? 0) || 0, ts, id],
+      `UPDATE membership_plans SET name = ?, subtitle = ?, price_cents = ?, days = ?, credit_cents = ?, tier = ?, entitlements = ?, badge = ?, enabled = ?, sort_order = ?, updated_at = ? WHERE id = ?`,
+      [name, String(input.subtitle ?? ""), priceCents, days, creditCents, tier, JSON.stringify(clean), input.badge ? String(input.badge).slice(0, 32) : null, input.enabled === false ? 0 : 1, Number(input.sortOrder ?? 0) || 0, ts, id],
     );
   } else {
     await execute(
-      `INSERT INTO membership_plans (id, name, subtitle, price_cents, days, tier, entitlements, badge, enabled, sort_order, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [id, name, String(input.subtitle ?? ""), priceCents, days, tier, JSON.stringify(clean), input.badge ? String(input.badge).slice(0, 32) : null, input.enabled === false ? 0 : 1, Number(input.sortOrder ?? 0) || 0, ts, ts],
+      `INSERT INTO membership_plans (id, name, subtitle, price_cents, days, credit_cents, tier, entitlements, badge, enabled, sort_order, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [id, name, String(input.subtitle ?? ""), priceCents, days, creditCents, tier, JSON.stringify(clean), input.badge ? String(input.badge).slice(0, 32) : null, input.enabled === false ? 0 : 1, Number(input.sortOrder ?? 0) || 0, ts, ts],
     );
   }
   return planOf((await queryOne<PlanRow>(`SELECT * FROM membership_plans WHERE id = ?`, [id]))!);
@@ -182,6 +189,27 @@ export async function consumeEntitlement(userId: number, key: string, amount = 1
   return affectedRows > 0;
 }
 
+/** 能力 → 权益键。只有套餐里声明了该键才会扣，未声明视为"不限额度的旧套餐"，保持兼容。 */
+export const ENTITLEMENT_BY_CAPABILITY: Record<string, string> = {
+  text: "text_generations",
+  image: "image_generations",
+  video: "video_generations",
+  audio: "audio_generations",
+  embedding: "embedding_calls",
+};
+
+/** 释放一次扣减（生成失败退款时调用），不会把 used 减到负数。 */
+export async function releaseEntitlement(userId: number, key: string, amount = 1): Promise<void> {
+  const membership = await getActiveMembership(userId);
+  if (!membership) return;
+  await execute(`UPDATE entitlement_grants SET used = CASE WHEN used >= ? THEN used - ? ELSE 0 END WHERE membership_id = ? AND entitlement_key = ?`, [
+    amount,
+    amount,
+    membership.id,
+    key,
+  ]);
+}
+
 export interface CreateOrderInput {
   planId: string;
 }
@@ -192,9 +220,9 @@ export async function createOrder(userId: number, input: CreateOrderInput): Prom
   const ts = now();
   const id = `mo_${newId().slice(0, 16)}`;
   await execute(
-    `INSERT INTO membership_orders (id, user_id, plan_id, plan_name, price_cents, days, tier, entitlements, status, provider, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`,
-    [id, userId, plan.id, plan.name, plan.price_cents, plan.days, plan.tier, plan.entitlements, env.membership.mockProvider, ts, ts],
+    `INSERT INTO membership_orders (id, user_id, plan_id, plan_name, price_cents, days, credit_cents, tier, entitlements, status, provider, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`,
+    [id, userId, plan.id, plan.name, plan.price_cents, plan.days, plan.credit_cents ?? 0, plan.tier, plan.entitlements, env.membership.mockProvider, ts, ts],
   );
   return { id, priceCents: Number(plan.price_cents), status: "pending" };
 }
@@ -258,6 +286,18 @@ export async function handleCallback(input: CallbackInput): Promise<{ orderId: s
     return true;
   });
 
+  // 赠送额度走离火既有账本（credit_transactions.ref_id 唯一 → 同一订单只会入账一次）。
+  if (applied && nextStatus === "paid" && Number(order.credit_cents) > 0) {
+    const granted = await credit({
+      userId: order.user_id,
+      amountCents: Number(order.credit_cents),
+      kind: "grant",
+      reason: `会员套餐赠送额度：${order.plan_name}`,
+      refId: `membership:${order.id}`,
+    });
+    await execute(`UPDATE membership_orders SET credit_transaction_id = ?, updated_at = ? WHERE id = ?`, [granted.transactionId, ts, order.id]);
+  }
+
   const fresh = await queryOne<{ status: string }>(`SELECT status FROM membership_orders WHERE id = ?`, [order.id]);
   return { orderId: order.id, status: fresh?.status ?? order.status, duplicate: !applied };
 }
@@ -297,8 +337,49 @@ export async function refundOrder(orderId: string, operatorId: number, reason: s
     // 会员立即失效；已消耗的权益不回滚（已发生的成本不追认），剩余额度随会员失效。
     await db.execute(`UPDATE memberships SET status = 'refunded' WHERE order_id = ?`, [orderId]);
   });
-  void operatorId;
+  // 赠送额度按"已用不追、剩余退回"处理：只扣回余额里还留着的部分，不允许把余额扣成负数。
+  if (Number(order.credit_cents) > 0) {
+    const balance = await queryOne<{ quota_cents: number }>(`SELECT quota_cents FROM users WHERE id = ?`, [order.user_id]);
+    const clawback = Math.min(Number(order.credit_cents), Math.max(0, Number(balance?.quota_cents ?? 0)));
+    if (clawback > 0) {
+      await credit({
+        userId: order.user_id,
+        amountCents: -clawback,
+        kind: "adjust",
+        reason: `会员退款收回赠送额度：${order.plan_name}`,
+        operatorId,
+        refId: `membership_refund:${order.id}`,
+      });
+    }
+  }
   return { status: "refunded" };
+}
+
+/**
+ * 取消订阅。默认只关闭自动续费（权益保留到到期）；`immediate` 为真时立即终止。
+ * 不删除会员记录，退款与取消是两件事：退款会收回权益，取消只是不再续。
+ */
+export async function cancelMembership(userId: number, immediate = false): Promise<{ status: string }> {
+  const membership = await getActiveMembership(userId);
+  if (!membership) throw new ApiError(409, "no_membership", "当前没有有效会员");
+  if (immediate) {
+    await execute(`UPDATE memberships SET status = 'canceled', auto_renew = 0 WHERE id = ?`, [membership.id]);
+    return { status: "canceled" };
+  }
+  await execute(`UPDATE memberships SET auto_renew = 0 WHERE id = ?`, [membership.id]);
+  return { status: "active" };
+}
+
+/** 恢复订阅：只在未过期时生效；已过期需重新购买。 */
+export async function restoreMembership(userId: number): Promise<{ status: string }> {
+  const row = await queryOne<{ id: string; expires_at: number }>(
+    `SELECT id, expires_at FROM memberships WHERE user_id = ? AND status IN ('active','canceled') ORDER BY expires_at DESC LIMIT 1`,
+    [userId],
+  );
+  if (!row) throw new ApiError(409, "no_membership", "没有可恢复的会员");
+  if (Number(row.expires_at) <= now()) throw new ApiError(409, "membership_expired", "会员已过期，请重新购买");
+  await execute(`UPDATE memberships SET status = 'active', auto_renew = 1 WHERE id = ?`, [row.id]);
+  return { status: "active" };
 }
 
 /** 到期回收：可重复执行，只处理已过期的 active 会员。 */
@@ -320,6 +401,35 @@ export default async function membershipRoutes(app: FastifyInstance): Promise<vo
     const body = asObject(req.body);
     const planId = asString(body.planId, "planId", { max: 64 });
     ok(reply, await createOrder(req.user!.id, { planId }));
+  });
+
+  app.post("/api/membership/cancel", { preHandler: requireUser }, async (req, reply) => {
+    const body = req.body ? asObject(req.body) : {};
+    ok(reply, await cancelMembership(req.user!.id, body.immediate === true));
+  });
+
+  app.post("/api/membership/restore", { preHandler: requireUser }, async (req, reply) => ok(reply, await restoreMembership(req.user!.id)));
+
+  // Mock 支付：给前端一个能走完整闭环的入口（服务端自己签名），仅在 mock 提供方且非生产环境开放。
+  app.post("/api/membership/orders/:id/mock-pay", { preHandler: requireUser }, async (req, reply) => {
+    if (env.membership.mockProvider !== "mock" || env.nodeEnv === "production") {
+      throw new ApiError(404, "not_found", "Mock 支付未启用");
+    }
+    const { id } = req.params as { id: string };
+    const order = await queryOne<OrderRow>(`SELECT * FROM membership_orders WHERE id = ? AND user_id = ?`, [id, req.user!.id]);
+    if (!order) throw new ApiError(404, "order_not_found", "订单不存在");
+    const eventId = `mock_${newId().slice(0, 12)}`;
+    const status = "paid" as const;
+    ok(
+      reply,
+      await handleCallback({
+        eventId,
+        orderId: order.id,
+        status,
+        amountCents: Number(order.price_cents),
+        signature: mockSignature(eventId, order.id, status, Number(order.price_cents)),
+      }),
+    );
   });
 
   // Mock 支付回调：无用户会话，凭签名鉴权；真实提供方接入时替换验签与事件解析即可。
