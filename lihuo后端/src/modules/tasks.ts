@@ -117,6 +117,8 @@ interface TaskRow {
   lease_token: number;
   lease_heartbeat_at: number | null;
   usage_record_id: number | null;
+  asset_id: string | null;
+  membership_grant_id: string | null;
   created_at: number;
   started_at: number | null;
   finished_at: number | null;
@@ -134,6 +136,8 @@ function shape(row: TaskRow) {
     providerTaskId: row.provider_task_id,
     projectId: row.project_id,
     nodeId: row.node_id,
+    assetId: row.asset_id ?? null,
+    membershipGrantId: row.membership_grant_id ?? null,
     attempts: row.attempts,
     result: parseJson<Record<string, unknown> | null>(row.result, null),
     errorCode: row.error_code,
@@ -1614,9 +1618,20 @@ export default async function taskRoutes(app: FastifyInstance): Promise<void> {
 
   app.get("/api/tasks", { preHandler: requireUser }, async (req, reply) => {
     const { limit, offset, page } = pageOf(req.query as Record<string, unknown>, 20, 100);
-    const status = String((req.query as Record<string, unknown>).status ?? "");
-    const where = status ? "user_id = ? AND status = ?" : "user_id = ?";
-    const params = status ? [req.user!.id, status] : [req.user!.id];
+    const query = req.query as Record<string, unknown>;
+    const status = String(query.status ?? "");
+    const type = String(query.type ?? "");
+    const clauses = ["user_id = ?"];
+    const params: unknown[] = [req.user!.id];
+    if (status) {
+      clauses.push("status = ?");
+      params.push(status);
+    }
+    if (type) {
+      clauses.push("type = ?");
+      params.push(type);
+    }
+    const where = clauses.join(" AND ");
 
     const rows = await queryAll<TaskRow>(`SELECT * FROM tasks WHERE ${where} ORDER BY created_at DESC LIMIT ? OFFSET ?`, [...params, limit, offset]);
     const total = await queryOne<{ n: number }>(`SELECT COUNT(*) AS n FROM tasks WHERE ${where}`, params);

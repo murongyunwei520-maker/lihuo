@@ -454,6 +454,9 @@ function migrate(conn: DatabaseSync): void {
       lease_token      INTEGER NOT NULL DEFAULT 0,
       lease_heartbeat_at INTEGER,
       usage_record_id  INTEGER,
+      /* 媒体任务关联：产物资产与消耗的会员额度。可空，旧任务保持 NULL，语义不变。 */
+      asset_id         TEXT,
+      membership_grant_id TEXT,
       created_at       INTEGER NOT NULL,
       started_at       INTEGER,
       finished_at      INTEGER
@@ -466,6 +469,9 @@ function migrate(conn: DatabaseSync): void {
      * token 是 fencing token：每次抢占 +1，持有者续约/提交时必须带 token，
      * 旧持有者即使进程还活着，也无法在失去租约后继续写。
      */
+    CREATE INDEX IF NOT EXISTS idx_tasks_type ON tasks(user_id, type, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_tasks_asset ON tasks(asset_id) WHERE asset_id IS NOT NULL;
+
     CREATE TABLE IF NOT EXISTS worker_leases (
       name         TEXT PRIMARY KEY,
       owner        TEXT NOT NULL,
