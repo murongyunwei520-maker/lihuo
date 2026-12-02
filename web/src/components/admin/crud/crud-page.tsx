@@ -13,7 +13,7 @@ import type { CrudColumn, CrudFetcher, CrudQuery } from "./types";
  *
  * 只负责"取数 → 渲染 → 翻页"，不内置增删改弹窗：不同页面的表单差异太大，硬塞会变成猜需求。
  */
-export function CrudPage<T extends Record<string, unknown>>({
+export function CrudPage<T extends object>({
     title,
     columns,
     fetch,

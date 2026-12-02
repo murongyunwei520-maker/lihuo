@@ -1,4 +1,7 @@
+import { useCallback } from "react";
 import { Table, Tabs, Tag, type TableProps } from "antd";
+
+import { CrudPage, type CrudColumn, type CrudQuery } from "@/components/admin/crud";
 
 import { adminApi, type AuditLog, type UsageRecord } from "@/services/api/lihuo-server";
 
@@ -71,33 +74,19 @@ function UsageTable() {
 }
 
 function AuditTable() {
-    const load = useLoad(() => adminApi.audit(200));
-    const columns: TableProps<AuditLog>["columns"] = [
-        { title: "时间", dataIndex: "createdAt", key: "createdAt", width: 170, render: (v: number) => time(v) },
-        { title: "操作者", dataIndex: "username", key: "username", width: 110, render: (v: string | null) => v ?? "—" },
-        { title: "动作", dataIndex: "action", key: "action", width: 140, render: (v: string) => <Tag>{v}</Tag> },
-        { title: "目标", dataIndex: "target", key: "target", width: 180, render: (v: string | null) => v ?? "—" },
-        {
-            title: "变更详情",
-            dataIndex: "detail",
-            key: "detail",
-            ellipsis: true,
-            render: (v: unknown) => (v == null ? "—" : JSON.stringify(v)),
-        },
-        { title: "IP", dataIndex: "ip", key: "ip", width: 130, render: (v: string | null) => v ?? "—" },
+    const auditColumns: CrudColumn<AuditLog>[] = [
+        { key: "createdAt", title: "时间", width: 170, render: (row) => time(row.createdAt) },
+        { key: "username", title: "操作者", width: 110, render: (row) => row.username ?? "—" },
+        { key: "action", title: "动作", width: 140, render: (row) => <Tag>{row.action}</Tag> },
+        { key: "target", title: "目标", width: 180, render: (row) => row.target ?? "—" },
+        { key: "detail", title: "变更详情", render: (row) => (row.detail == null ? "—" : JSON.stringify(row.detail)) },
+        { key: "ip", title: "IP", width: 130, render: (row) => row.ip ?? "—" },
     ];
-    return (
-        <LoadState loading={load.loading} error={load.error} onRetry={load.reload}>
-            <Table<AuditLog>
-                rowKey="id"
-                size="small"
-                dataSource={load.data?.items ?? []}
-                columns={columns}
-                pagination={{ pageSize: 20, showSizeChanger: false }}
-                locale={{ emptyText: "暂无审计记录" }}
-            />
-        </LoadState>
-    );
+    const fetchAudit = useCallback(async (query: CrudQuery) => {
+        const result = await adminApi.auditPage(query.page, query.limit);
+        return { items: result.items, total: result.total };
+    }, []);
+    return <CrudPage<AuditLog> title="操作审计" columns={auditColumns} fetch={fetchAudit} rowKey={(row) => String(row.id)} searchPlaceholder="按动作/目标筛选（暂未开放）" />;
 }
 
 export default function LogsPage() {

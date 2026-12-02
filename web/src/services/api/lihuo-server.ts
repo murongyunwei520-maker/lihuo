@@ -7,7 +7,7 @@
  * 环境变量：VITE_LIHUO_SERVER_URL，默认 http://127.0.0.1:3100
  */
 
-const rawServerUrl = import.meta.env.VITE_LIHUO_SERVER_URL as string | undefined;
+const rawServerUrl = import.meta.env?.VITE_LIHUO_SERVER_URL as string | undefined;
 /** 未配置时走本地；显式配成空串表示同源部署（前端与 /api 同一个域名） */
 export const LIHUO_SERVER_URL = rawServerUrl === undefined ? "http://127.0.0.1:3100" : rawServerUrl.replace(/\/+$/, "");
 
@@ -1061,6 +1061,10 @@ export const adminApi = {
     audit(limit = 100): Promise<{ total: number; items: AuditLog[] }> {
         return request(`/api/admin/audit-logs?limit=${limit}`);
     },
+    /** 分页版审计日志：后端支持 page/limit 并返回 total，供 CrudPage 使用。 */
+    auditPage(page: number, limit: number): Promise<{ items: AuditLog[]; total: number; page: number; limit: number }> {
+        return request(`/api/admin/audit-logs?page=${page}&limit=${limit}`);
+    },
     gatewayHealth(): Promise<GatewayHealth> {
         return request("/api/gateway/health");
     },
@@ -1230,4 +1234,51 @@ export function restoreProjectVersion(projectId: string, versionId: number, revi
         method: "POST",
         body: JSON.stringify({ revision }),
     });
+}
+
+/* ------------------------------ 会员 ------------------------------ */
+
+export interface MembershipPlan {
+    id: string;
+    name: string;
+    subtitle: string;
+    priceCents: number;
+    days: number;
+    creditCents: number;
+    tier: "member" | "pro";
+    entitlements: Record<string, number>;
+    badge: string | null;
+}
+
+export interface ActiveMembership {
+    id: string;
+    tier: string;
+    planId: string;
+    startedAt: number;
+    expiresAt: number;
+    entitlements: Array<{ key: string; total: number; used: number; periodEnd: number }>;
+}
+
+export function membershipPlans(): Promise<{ items: MembershipPlan[] }> {
+    return request("/api/membership/plans");
+}
+
+export function myMembership(): Promise<{ membership: ActiveMembership | null }> {
+    return request("/api/membership/me");
+}
+
+export function createMembershipOrder(planId: string): Promise<{ id: string; priceCents: number; status: string }> {
+    return request("/api/membership/orders", { method: "POST", body: JSON.stringify({ planId }) });
+}
+
+export function mockPayMembershipOrder(orderId: string): Promise<{ orderId: string; status: string; duplicate: boolean }> {
+    return request(`/api/membership/orders/${orderId}/mock-pay`, { method: "POST", body: "{}" });
+}
+
+export function cancelMembership(immediate = false): Promise<{ status: string }> {
+    return request("/api/membership/cancel", { method: "POST", body: JSON.stringify({ immediate }) });
+}
+
+export function restoreMembership(): Promise<{ status: string }> {
+    return request("/api/membership/restore", { method: "POST", body: "{}" });
 }
