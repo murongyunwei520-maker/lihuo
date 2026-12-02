@@ -380,6 +380,12 @@ export const env = {
     },
   },
 
+  /** 会员与 Mock 支付：真实提供方接入前，签名密钥只用于本地/Mock 联调。 */
+  membership: {
+    mockProvider: readEnv("LIHUO_MEMBERSHIP_PROVIDER", "mock"),
+    mockSecret: readEnv("LIHUO_MEMBERSHIP_MOCK_SECRET", "lihuo-mock-secret"),
+  },
+
   limits: {
     /** 项目保存：画布快照是 MB 级，不能沿用默认 body 上限 */
     maxProjectBytes: readNum("MAX_PROJECT_BYTES", 16 * 1024 * 1024),

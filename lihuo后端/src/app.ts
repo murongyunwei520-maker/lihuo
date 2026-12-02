@@ -17,6 +17,7 @@ import generateRoutes from "./modules/generate.ts";
 import chatRoutes from "./modules/chat.ts";
 import pointRoutes from "./modules/points.ts";
 import pointShopRoutes from "./modules/point-shop.ts";
+import membershipRoutes from "./modules/membership.ts";
 import taskRoutes from "./modules/tasks.ts";
 import adminRoutes from "./modules/admin.ts";
 import channelRoutes from "./modules/channels.ts";
@@ -159,6 +160,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(chatRoutes);
   await app.register(pointRoutes);
   await app.register(pointShopRoutes);
+  await app.register(membershipRoutes);
   await app.register(taskRoutes);
   await app.register(adminRoutes);
   await app.register(channelRoutes);

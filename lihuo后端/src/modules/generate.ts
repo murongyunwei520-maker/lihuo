@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import { env } from "../env.ts";
 import { gatewayRequest } from "../core/gateway.ts";
 import { applyModelParams } from "../core/model-params.ts";
+import { allowsTier } from "./membership.ts";
 import { generationPriceOf, pickParams, requireUsableModel, type Capability } from "../core/registry.ts";
 import { listGenerationPrices, refund, reserve, settle } from "./billing.ts";
 import { sanitizeUpstreamMessage } from "../core/upstream.ts";
@@ -215,6 +216,10 @@ export default async function generateRoutes(app: FastifyInstance): Promise<void
         const model = await requireUsableModel(modelId, spec.capability);
         // 参数校验必须在预扣之前：不合法的参数不产生费用，也不发往上游。约束来自模型表的 constraints。
         const enforcedFields = applyModelParams(model, modelFields);
+        // 会员档位在预扣之前判定：member/admin 档模型无有效会员直接 403，不产生费用。
+        if (!(await allowsTier(userId, req.user!.role, model.accessTier))) {
+          throw new ApiError(403, "membership_required", `模型 ${modelId} 需要会员权益`);
+        }
         const price = await generationPriceOf(modelId);
         if (!price || !price.enabled) throw new ApiError(400, "model_not_priced", `模型 ${modelId} 未设置按次价格`);
 

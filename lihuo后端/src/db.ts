@@ -182,6 +182,85 @@ function migrate(conn: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_orders_user ON point_orders(user_id, id DESC);
     CREATE INDEX IF NOT EXISTS idx_orders_status ON point_orders(status, created_at DESC);
 
+    /* 会员套餐：价格、时长、档位与权益配额（-1 表示不限） */
+    CREATE TABLE IF NOT EXISTS membership_plans (
+      id           TEXT PRIMARY KEY,
+      name         TEXT NOT NULL,
+      subtitle     TEXT NOT NULL DEFAULT '',
+      price_cents  INTEGER NOT NULL,
+      days         INTEGER NOT NULL,
+      tier         TEXT NOT NULL DEFAULT 'member',
+      entitlements TEXT NOT NULL DEFAULT '{}',
+      badge        TEXT,
+      enabled      INTEGER NOT NULL DEFAULT 1,
+      sort_order   INTEGER NOT NULL DEFAULT 0,
+      created_at   INTEGER NOT NULL,
+      updated_at   INTEGER NOT NULL
+    );
+
+    /* 会员订单：下单快照价格/时长/权益；状态机 pending → paid → refunded，pending → failed */
+    CREATE TABLE IF NOT EXISTS membership_orders (
+      id            TEXT PRIMARY KEY,
+      user_id       INTEGER NOT NULL REFERENCES users(id),
+      plan_id       TEXT NOT NULL,
+      plan_name     TEXT NOT NULL,
+      price_cents   INTEGER NOT NULL,
+      days          INTEGER NOT NULL,
+      tier          TEXT NOT NULL,
+      entitlements  TEXT NOT NULL DEFAULT '{}',
+      status        TEXT NOT NULL,
+      provider      TEXT NOT NULL DEFAULT 'mock',
+      provider_order_id TEXT,
+      paid_at       INTEGER,
+      refunded_at   INTEGER,
+      credit_transaction_id INTEGER,
+      remark        TEXT,
+      created_at    INTEGER NOT NULL,
+      updated_at    INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_morders_user ON membership_orders(user_id, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_morders_status ON membership_orders(status, created_at DESC);
+
+    /* 会员周期：续费叠加时新周期取代旧周期（旧周期标 superseded） */
+    CREATE TABLE IF NOT EXISTS memberships (
+      id          TEXT PRIMARY KEY,
+      user_id     INTEGER NOT NULL REFERENCES users(id),
+      plan_id     TEXT NOT NULL,
+      order_id    TEXT NOT NULL,
+      tier        TEXT NOT NULL,
+      started_at  INTEGER NOT NULL,
+      expires_at  INTEGER NOT NULL,
+      status      TEXT NOT NULL,
+      created_at  INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_memberships_user ON memberships(user_id, status, expires_at DESC);
+
+    /* 权益配额：按会员周期发放，used 只增不减 */
+    CREATE TABLE IF NOT EXISTS entitlement_grants (
+      id              INTEGER PRIMARY KEY AUTOINCREMENT,
+      membership_id   TEXT NOT NULL REFERENCES memberships(id),
+      user_id         INTEGER NOT NULL REFERENCES users(id),
+      entitlement_key TEXT NOT NULL,
+      total           INTEGER NOT NULL,
+      used            INTEGER NOT NULL DEFAULT 0,
+      period_start    INTEGER NOT NULL,
+      period_end      INTEGER NOT NULL,
+      created_at      INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_grants_member ON entitlement_grants(membership_id, entitlement_key);
+
+    /* 支付事件：回调幂等键，同一事件重复投递只生效一次 */
+    CREATE TABLE IF NOT EXISTS payment_events (
+      id           INTEGER PRIMARY KEY AUTOINCREMENT,
+      provider     TEXT NOT NULL,
+      event_id     TEXT NOT NULL,
+      order_id     TEXT NOT NULL,
+      status       TEXT NOT NULL,
+      amount_cents INTEGER NOT NULL,
+      created_at   INTEGER NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_payevents_unique ON payment_events(provider, event_id);
+
     /* 积分流水：独立于额度（人民币），虚拟点数，仅平台内部发放/扣减 */
     CREATE TABLE IF NOT EXISTS point_transactions (
       id            INTEGER PRIMARY KEY AUTOINCREMENT,
