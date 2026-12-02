@@ -1062,8 +1062,11 @@ export const adminApi = {
         return request(`/api/admin/audit-logs?limit=${limit}`);
     },
     /** 分页版审计日志：后端支持 page/limit 并返回 total，供 CrudPage 使用。 */
-    auditPage(page: number, limit: number): Promise<{ items: AuditLog[]; total: number; page: number; limit: number }> {
-        return request(`/api/admin/audit-logs?page=${page}&limit=${limit}`);
+    auditPage(page: number, limit: number, filter: { action?: string; keyword?: string } = {}): Promise<{ items: AuditLog[]; total: number; page: number; limit: number }> {
+        const params = new URLSearchParams({ page: String(page), limit: String(limit) });
+        if (filter.action) params.set("action", filter.action);
+        if (filter.keyword) params.set("keyword", filter.keyword);
+        return request(`/api/admin/audit-logs?${params.toString()}`);
     },
     gatewayHealth(): Promise<GatewayHealth> {
         return request("/api/gateway/health");

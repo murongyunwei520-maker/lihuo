@@ -83,10 +83,10 @@ function AuditTable() {
         { key: "ip", title: "IP", width: 130, render: (row) => row.ip ?? "—" },
     ];
     const fetchAudit = useCallback(async (query: CrudQuery) => {
-        const result = await adminApi.auditPage(query.page, query.limit);
+        const result = await adminApi.auditPage(query.page, query.limit, { keyword: query.keyword });
         return { items: result.items, total: result.total };
     }, []);
-    return <CrudPage<AuditLog> title="操作审计" columns={auditColumns} fetch={fetchAudit} rowKey={(row) => String(row.id)} searchPlaceholder="按动作/目标筛选（暂未开放）" />;
+    return <CrudPage<AuditLog> title="操作审计" columns={auditColumns} fetch={fetchAudit} rowKey={(row) => String(row.id)} searchPlaceholder="搜索操作者 / 目标 / 详情" />;
 }
 
 export default function LogsPage() {

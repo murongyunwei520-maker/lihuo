@@ -28,6 +28,26 @@ import {
 import { PROVIDER_TYPES } from "../core/channel/types.ts";
 import { ApiError, asInt, asObject, asString, ok, pageOf, requireAdmin } from "../http/context.ts";
 
+/** 审计日志筛选：操作类型精确匹配，关键词对操作者/目标/详情做 LIKE，% _ 转义防注入与误匹配。 */
+export function buildAuditWhere(query: Record<string, unknown>): { whereSql: string; params: unknown[] } {
+  const where: string[] = [];
+  const params: unknown[] = [];
+  const action = String(query.action ?? "").trim();
+  if (action) {
+    where.push("action = ?");
+    params.push(action);
+  }
+  const keyword = String(query.keyword ?? "").trim().slice(0, 60);
+  if (keyword) {
+    const escaped = keyword.replace(/[\%_]/g, (c) => "\\" + c);
+    where.push("(username LIKE ? ESCAPE '\\' OR target LIKE ? ESCAPE '\\' OR detail LIKE ? ESCAPE '\\')");
+    const like = `%${escaped}%`;
+    params.push(like, like, like);
+  }
+  return { whereSql: where.length ? `WHERE ${where.join(" AND ")}` : "", params };
+}
+
+
 interface AdminUserRow {
   id: number;
   username: string;
@@ -313,13 +333,15 @@ export default async function adminRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.get("/api/admin/audit-logs", { preHandler: requireAdmin }, async (req, reply) => {
-    const { limit, offset, page } = pageOf(req.query as Record<string, unknown>, 50, 200);
+    const query = req.query as Record<string, unknown>;
+    const { limit, offset, page } = pageOf(query, 50, 200);
+    const { whereSql, params } = buildAuditWhere(query);
     const items = await queryAll(
       `SELECT id, user_id, username, action, target, detail, ip, created_at
-       FROM audit_logs ORDER BY id DESC LIMIT ? OFFSET ?`,
-      [limit, offset],
+       FROM audit_logs ${whereSql} ORDER BY id DESC LIMIT ? OFFSET ?`,
+      [...params, limit, offset],
     );
-    const total = await queryOne<{ n: number }>(`SELECT COUNT(*) AS n FROM audit_logs`);
+    const total = await queryOne<{ n: number }>(`SELECT COUNT(*) AS n FROM audit_logs ${whereSql}`, params);
     return ok(reply, { items, total: Number(total?.n ?? 0), page, limit });
   });
 
