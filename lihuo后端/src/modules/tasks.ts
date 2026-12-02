@@ -995,6 +995,11 @@ async function tick(log: { info: (obj: unknown, msg?: string) => void; warn: (ob
   }
 }
 
+/** 任务类型 → 轮询端点。新增媒体类型时在这里注册，worker 主循环不需要改。 */
+export const POLL_ROUTES: Record<string, (providerTaskId: string) => string> = {
+  video: (id) => `/v1/videos/${encodeURIComponent(id)}`,
+};
+
 async function pollOne(task: ClaimedTask, log: { info: (obj: unknown, msg?: string) => void; warn: (obj: unknown, msg?: string) => void }): Promise<void> {
   if (!task.provider_task_id) return;
 
@@ -1012,7 +1017,13 @@ async function pollOne(task: ClaimedTask, log: { info: (obj: unknown, msg?: stri
   heartbeat.unref?.();
 
   try {
-    const pollPath = `/v1/videos/${encodeURIComponent(task.provider_task_id)}`;
+    // 按任务类型选轮询端点：目前只有异步视频有轮询协议；图片/音频/文本若带 provider_task_id
+    // 进来，不能拿视频端点去查（会把别人的任务当成自己的），未注册类型直接跳过本轮。
+    if (!POLL_ROUTES[task.type]) {
+      log.warn({ taskId: task.id, type: task.type }, "该任务类型暂无轮询协议，跳过本轮");
+      return;
+    }
+    const pollPath = POLL_ROUTES[task.type](task.provider_task_id);
     const res = task.channel_id
       ? await pollVideoTask({
           modelId: task.model,
@@ -1157,11 +1168,24 @@ async function pollOne(task: ClaimedTask, log: { info: (obj: unknown, msg?: stri
  * 带 fencing 的成功状态迁移：只有「仍是 running 且 owner/token 匹配」才能成功。
  * 返回 false 表示租约已被接管或任务已被取消 —— 调用方不得再动账。
  */
+/** 从上游结果里取产物资产 id（创建方写入 result.assetId）；取不到就保持 NULL，不臆造。 */
+export function assetIdOfResult(resultJson: string): string | null {
+  try {
+    const parsed = JSON.parse(resultJson) as Record<string, unknown>;
+    const value = parsed?.assetId ?? parsed?.asset_id;
+    return typeof value === "string" && value.trim() && value.length <= 64 ? value.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function markTaskSucceeded(task: ClaimedTask, resultJson: string): Promise<boolean> {
+  // asset_id 用 COALESCE 写入：已有值不覆盖，缺失时才用结果里的产物补上。
   const claimed = await execute(
-    `UPDATE tasks SET status = 'succeeded', result = ?, finished_at = ?, lease_until = NULL, lease_owner = NULL
+    `UPDATE tasks SET status = 'succeeded', result = ?, finished_at = ?, lease_until = NULL, lease_owner = NULL,
+            asset_id = COALESCE(asset_id, ?)
       WHERE id = ? AND status = 'running' AND lease_owner = ? AND lease_token = ?`,
-    [resultJson, now(), task.id, task.lease_owner, task.lease_token],
+    [resultJson, now(), assetIdOfResult(resultJson), task.id, task.lease_owner, task.lease_token],
   );
   return claimed.affectedRows === 1;
 }
