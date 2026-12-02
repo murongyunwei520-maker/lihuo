@@ -1,0 +1,38 @@
+# 独立的 PostgreSQL 测试实例（与任何生产库无关）。
+#
+# 启动： docker compose -f docker-compose.pg-test.yml up -d
+# 停止： docker compose -f docker-compose.pg-test.yml down -v
+# 连接： postgres://lihuo_test:lihuo_test_pw@127.0.0.1:55432/lihuo_test
+#
+# 测试脚本用外部实例模式时设置：
+#   TEST_PG_EXTERNAL=true TEST_PG_PORT=55432 TEST_PG_USER=lihuo_test
+#   TEST_PG_PASSWORD=lihuo_test_pw TEST_PG_DATABASE=lihuo_test
+#
+# 注意：这里的口令只用于本地/CI 测试库，不要用于任何真实环境。
+
+services:
+  postgres-test:
+    image: postgres:17-alpine
+    container_name: lihuo-pg-test
+    environment:
+      POSTGRES_USER: lihuo_test
+      POSTGRES_PASSWORD: lihuo_test_pw
+      POSTGRES_DB: lihuo_test
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+    ports:
+      - "127.0.0.1:55432:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    command:
+      - postgres
+      - -c
+      - fsync=off
+      - -c
+      - full_page_writes=off
+      - -c
+      - synchronous_commit=off
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lihuo_test -d lihuo_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 30

@@ -1,0 +1,50 @@
+# 生产反代参考：同域托管前端 + /api 反代到后端
+# 替换 example.com 与 /srv/lihuo/web 后执行：caddy run --config Caddyfile
+
+example.com {
+	encode zstd gzip
+
+	# 项目保存是 MB 级，必须放宽请求体上限，否则在反代层就被 413
+	request_body {
+		max_size 16MB
+	}
+
+	log {
+		output file /var/log/caddy/lihuo.log {
+			roll_size 20mb
+			roll_keep 5
+		}
+	}
+
+	# 站点级只放 HSTS：它对所有响应生效；其余头只在静态资源里设置，避免和 /api 的响应头重复
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+
+	handle /api/* {
+		reverse_proxy lihuo-backend:3100 {
+			# 限流与风控依赖真实来源 IP
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Real-IP {remote_host}
+		}
+	}
+
+	handle /health {
+		reverse_proxy lihuo-backend:3100
+	}
+
+	handle {
+		root * /srv/lihuo/web
+		header {
+			X-Content-Type-Options "nosniff"
+			X-Frame-Options "DENY"
+			Referrer-Policy "strict-origin-when-cross-origin"
+			Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+			# 主题初始化已抽成 /theme-init.js，脚本只允许自身
+			Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' https:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'"
+		}
+		try_files {path} /index.html
+		file_server
+	}
+}

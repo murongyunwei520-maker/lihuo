@@ -1,0 +1,37 @@
+# 本地一键部署：只跑后端 + 一个持久化卷。
+# 生产再加 Caddy 反代（见 Caddyfile）与对象存储（STORAGE_DRIVER=s3）。
+name: lihuo-backend
+
+services:
+  api:
+    build: .
+    image: lihuo-backend:0.1.0
+    container_name: lihuo-backend
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    env_file:
+      - .env.docker
+    # 默认只监听本机：公网入口交给 Caddy/nginx，避免绕过反代直连应用
+    ports:
+      - "${LIHUO_BIND_ADDR:-127.0.0.1}:3100:3100"
+    volumes:
+      - lihuo-data:/data
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3100/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 15s
+      timeout: 3s
+      start_period: 10s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  lihuo-data:
