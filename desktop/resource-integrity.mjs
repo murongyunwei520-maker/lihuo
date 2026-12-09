@@ -1,22 +1,25 @@
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, open, readdir } from "node:fs/promises";
-import { join, matchesGlob, resolve } from "node:path";
+import { basename, dirname, join, matchesGlob, resolve } from "node:path";
 
-async function inventory(dir, prefix, files, filters, relative = "") {
+async function inventory(dir, prefix, files, filters, relative = "", entry) {
     const source = join(dir, relative);
-    const stat = await lstat(source);
-    if (stat.isSymbolicLink()) throw new Error("桌面资源中含链接：" + prefix);
-    if (stat.isDirectory()) {
-        for (const name of await readdir(source)) {
-            await inventory(dir, prefix, files, filters, relative ? relative + "/" + name : name);
+    entry ??= (await readdir(dirname(source), { withFileTypes: true })).find(item => item.name === basename(source));
+    if (!entry || entry.isSymbolicLink()) throw new Error("桌面资源缺失或含链接：" + prefix);
+    if (entry.isDirectory()) {
+        for (const child of await readdir(source, { withFileTypes: true })) {
+            await inventory(dir, prefix, files, filters, relative ? relative + "/" + child.name : child.name, child);
         }
-    } else if (stat.isFile() && (!filters || filters.some(pattern => matchesGlob(relative, pattern)))) {
+    } else if (entry.isFile() && (!filters || filters.some(pattern => matchesGlob(relative, pattern)))) {
         const hash = createHash("sha256");
         const file = await open(source, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
         try {
             const opened = await file.stat();
-            if (!opened.isFile() || opened.dev !== stat.dev || opened.ino !== stat.ino) throw new Error("桌面资源在校验前被替换：" + prefix);
+            const named = await lstat(source);
+            if (!opened.isFile() || !named.isFile() || opened.dev !== named.dev || opened.ino !== named.ino) {
+                throw new Error("桌面资源在校验前被替换：" + prefix);
+            }
             for await (const chunk of file.createReadStream()) hash.update(chunk);
         } finally {
             await file.close();
