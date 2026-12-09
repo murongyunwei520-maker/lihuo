@@ -1,0 +1,43 @@
+name: Linux quota recovery
+on:
+  push:
+    branches: [codex/movra-security-final]
+    paths:
+      - ".github/workflows/redis-recovery.yml"
+      - "lihuo后端/scripts/redis-volume-recovery.mjs"
+      - "lihuo后端/src/core/byok/quota/**"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  recover:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - working-directory: lihuo后端
+        run: npm ci --ignore-scripts --no-audit
+      - name: Recover acknowledged quota and lease after SIGKILL
+        working-directory: lihuo后端
+        env:
+          LIHUO_BYOK_QUOTA_DRIVER: redis
+          LIHUO_REDIS_URL: redis://127.0.0.1:6379
+        run: |
+          set -euo pipefail
+          export QUOTA_TEST_DAY=$(date -u +%Y%m%d)
+          docker volume create quota-data
+          start_redis() {
+            docker run -d --name quota-test -p 127.0.0.1:6379:6379 -v quota-data:/data redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe redis-server --appendonly yes --appendfsync always
+            for i in {1..30}; do
+              if docker exec quota-test redis-cli ping | grep -qx PONG; then return 0; fi
+              sleep 1
+            done
+            return 1
+          }
+          start_redis
+          node --experimental-strip-types scripts/redis-volume-recovery.mjs write
+          docker kill --signal KILL quota-test
+          docker rm quota-test
+          start_redis
+          node --experimental-strip-types scripts/redis-volume-recovery.mjs recover
