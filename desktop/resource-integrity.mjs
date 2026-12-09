@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
-import { lstat, readdir } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, open, readdir } from "node:fs/promises";
 import { join, matchesGlob, resolve } from "node:path";
 
 async function inventory(dir, prefix, files, filters, relative = "") {
@@ -13,7 +13,14 @@ async function inventory(dir, prefix, files, filters, relative = "") {
         }
     } else if (stat.isFile() && (!filters || filters.some(pattern => matchesGlob(relative, pattern)))) {
         const hash = createHash("sha256");
-        for await (const chunk of createReadStream(source)) hash.update(chunk);
+        const file = await open(source, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+        try {
+            const opened = await file.stat();
+            if (!opened.isFile() || opened.dev !== stat.dev || opened.ino !== stat.ino) throw new Error("桌面资源在校验前被替换：" + prefix);
+            for await (const chunk of file.createReadStream()) hash.update(chunk);
+        } finally {
+            await file.close();
+        }
         files.set(relative ? prefix + "/" + relative : prefix, hash.digest("hex"));
     }
 }

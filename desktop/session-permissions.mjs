@@ -4,7 +4,8 @@ export function hardenSession(targetSession, getMainContents, origin) {
     function trustedDocument(contents, permission, details) {
         return Boolean(contents && !contents.isDestroyed() && contents === getMainContents()
             && allowed.has(permission) && details.isMainFrame && contents.mainFrame.origin === origin
-            && details.requestingUrl?.startsWith(origin + "/"));
+            && details.requestingUrl?.startsWith(origin + "/")
+            && (permission !== "clipboard-read" || contents.isFocused()));
     }
     targetSession.setPermissionRequestHandler((contents, permission, callback, details) => {
         callback(trustedDocument(contents, permission, details));

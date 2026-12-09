@@ -3,7 +3,7 @@ const { join } = require("node:path");
 const { mkdtempSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { build, Platform, Arch } = require("electron-builder");
-const { verifyPublisher } = require("./publisher.cjs");
+const { verifyPublisherBeforeInstall } = require("./publisher.cjs");
 
 async function buildInstaller() {
     const publisher = process.env.LIHUO_UPDATE_PUBLISHER?.trim();
@@ -30,7 +30,7 @@ async function buildInstaller() {
     const installers = artifacts.filter(file => file.endsWith(".exe"));
     if (!installers.length) throw new Error("未找到 Windows 安装包");
     for (const file of installers) {
-        const error = await verifyPublisher([publisher], file);
+        const error = verifyPublisherBeforeInstall([publisher], file, require("./package.json").version);
         if (error) throw new Error(error);
     }
 }

@@ -12,7 +12,7 @@
     "dist": "node ../scripts/release-gate.mjs && npm run prepare:bridge && npm run build:web && node build-installer.cjs",
     "dist:dir": "npm run prepare:bridge && npm run build:web && electron-builder --win dir --x64 --publish never",
     "prepare:bridge": "node prepare-bridge.cjs",
-    "build:web": "pnpm --dir ../web build --outDir ../desktop/build/bridge-web --emptyOutDir"
+    "build:web": "npm ci --prefix ../plugins/canvas/registry --no-audit --no-fund && npm run build --prefix ../plugins/canvas/registry && node build-web.cjs"
   },
   "devDependencies": {
     "electron": "^45.0.0",
@@ -39,7 +39,8 @@
       "session-permissions.mjs",
       "desktop-policy.json",
       "!node_modules/node-win-x64/**/*",
-      "publisher.cjs"
+      "publisher.cjs",
+      "windows-update.mjs"
     ],
     "extraMetadata": {
       "main": "main.mjs"

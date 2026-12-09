@@ -13,7 +13,7 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import publisher from "./publisher.cjs";
+import { createWindowsUpdater } from "./windows-update.mjs";
 import { verifyResources } from "./resource-integrity.mjs";
 import { createDesktopBridge } from "./bridge.mjs";
 
@@ -168,6 +168,9 @@ function createWindow() {
         event.preventDefault();
         openExternal(url);
     });
+    mainWindow.webContents.on("will-redirect", (event) => {
+        if (event.isMainFrame && new URL(event.url).origin !== ORIGIN) event.preventDefault();
+    });
 
     const window = mainWindow;
     let closeAfterSave = false;
@@ -271,11 +274,11 @@ if (!app.requestSingleInstanceLock()) {
             await ensureServer();
             const bridgeStartup = bridge.start();
             if (SMOKE) console.log(`[smoke] bridge ${JSON.stringify(await bridgeStartup)}`);
-            if (policy?.url && policy.publisherName?.length) {
-                const { default: updater } = await import("electron-updater");
-                updater.autoUpdater.updateConfigPath = policyPath;
-                updater.autoUpdater.verifyUpdateCodeSignature = publisher.verifyPublisher;
-                void updater.autoUpdater.checkForUpdates().catch(() => console.warn("[lihuo] 更新检查失败"));
+            if (process.platform === "win32" && policy?.url && policy.publisherName?.length) {
+                const { default: { NsisUpdater } } = await import("electron-updater");
+                const updater = createWindowsUpdater(NsisUpdater, policy, policyPath);
+                updater.on("error", () => console.warn("[lihuo] 更新处理失败"));
+                void updater.checkForUpdates().catch(() => console.warn("[lihuo] 更新检查失败"));
             }
             createWindow();
         } catch (error) {

@@ -13,6 +13,7 @@ exports.default = async function verifyBridgeResources(context) {
         path.join(__dirname, "../vendor/doubao-brain/dbb/cli.mjs"),
         path.join(__dirname, "../doubao-bridge/server.mjs"),
         path.join(__dirname, "build/bridge-web/index.html"),
+        path.join(__dirname, "build/bridge-web/official-plugins/official-plugins.json"),
     ];
     for (const file of required) {
         if (!fs.existsSync(file)) throw new Error(`桌面桥接打包资源缺失：${file}`);
