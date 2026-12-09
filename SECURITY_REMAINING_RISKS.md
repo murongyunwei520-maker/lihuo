@@ -1,5 +1,7 @@
 # Movra 候选发布遗留风险
 
+目前 A19 的责任人待办集中在历史提交 b7a255a 中外部 HTML 的 writeKey 用途、有效性及必要轮换；未尝试使用该值。五条历史备份路径均来自共同历史，现有路径门禁继续阻断。
+
 A20 已按两份候选镜像的原生容器结果关闭。A12 新增 Linux 持久卷回归，Redis 收到 SIGKILL 后重新创建容器，在同一 AOF 卷恢复已确认请求、幂等状态和租约，释放后并发归零。该用例覆盖进程异常退出。Bun 固定版本安装及冻结锁审计已在托管环境通过。参见 [A20 证据](docs/audit/movra-security-evidence/a20-native-images.json)、[Linux 配额恢复](https://github.com/murongyunwei520-maker/lihuo/actions/runs/48267703991) 和 [Bun 作业](https://github.com/murongyunwei520-maker/lihuo/actions/runs/48267703828/job/148177240124)。
 
 最终镜像、签名安装包、隔离部署及回滚未验收。旧 amd64 镜像归档 SHA-256 为 b3eb21bf4200376c2c36a7659cb0ec98c07147bce23694077d169a6d28f30c08。旧 Windows 安装包 0.1.0 的 SHA-256 为 1484573069f66f941d3a4f5ec5bcbf1ba5c3a5ae02c48ba9966cb0ce0bae187e，签名状态为 NotSigned。回滚验收须在隔离 VM 建快照，安装可信旧版、写入合成数据、升级至可信新版并恢复旧版，核对签名、摘要及数据可读性。
