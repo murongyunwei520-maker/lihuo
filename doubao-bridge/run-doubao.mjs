@@ -53,7 +53,7 @@ const SITE_CAPABILITY = spec.siteCapability || spec.capability;
 // 所有能力文案比较先归一化，避免等一个永远不会出现的入口。
 const normalizeCap = (text) => String(text || "").replace(/图片/g, "图像").replace(/\s+/g, "").trim();
 // 文案里用站点名，别再对 Dola 说「豆包」
-const SITE_NAME = spec.siteName || (/dola\.com/i.test(SITE_URL) ? "Dola" : "豆包");
+const SITE_NAME = spec.siteName || (/(?:^|\.)dola\.com$/i.test(new URL(SITE_URL).hostname) ? "Dola" : "豆包");
 const recoveryFile = path.resolve(specFileArg) + ".recovery";
 const recoverable = spec.provider === "doubao" && ["image", "video"].includes(spec.expectedArtifactKind);
 const autoConfirmVideo = recoverable && spec.expectedArtifactKind === "video";

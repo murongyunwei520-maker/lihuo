@@ -903,7 +903,9 @@ export function filterArtifacts(artifacts) {
     if (!ARTIFACT_HOST_RE.test(url)) return false;
     if (/avatar|user-avatar|\/icon\/|intro\.|static\/image|sparkle/i.test(url)) return false;
     // 封面图（aka.doubaocdn.com/s/xxx 无扩展名）不是产物本体，视频以 <video> 为准
-    if (/doubaocdn\.com\/s\//.test(url)) return false;
+    let parsed;
+    try { parsed = new URL(url); } catch { return false; }
+    if (/(?:^|\.)doubaocdn\.com$/i.test(parsed.hostname) && parsed.pathname.startsWith("/s/")) return false;
     return true;
   };
   return {

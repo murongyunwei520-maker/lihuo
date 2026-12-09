@@ -326,11 +326,11 @@ export function createVideoUpgradeService({ root, getSource, getOriginalFile, fi
             if (!UPGRADE_OPTIONS.some(o => o.value === input.quality)) throw new Error("无效清晰度");
             const id = hash(`${source.assetId}:${input.quality}`);
             const file = fileOf(id);
-            if (fs.existsSync(file)) return this.get(id);
-            claim(source, id);
             const op = { version: 1, id, source, quality: input.quality, status: "running", phase: "prepared", baseline: [] };
             try { fs.writeFileSync(file, JSON.stringify(op, null, 2), { flag: 'wx', flush: true }); }
             catch (error) { if (error.code === 'EEXIST') return this.get(id); throw error; }
+            try { claim(source, id); }
+            catch (error) { fs.unlinkSync(file); throw error; }
             sessionSources.set(id, source);
             start(op, lease);
             return op;

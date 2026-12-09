@@ -96,7 +96,7 @@ test('图片 CDN 地址保留完整模板路径和签名', () => {
     );
     const signed = 'https://p3-flow-imagex-sign.byteimg.com/tos/example.png~tplv-demo.png?sig=abc&expires=123';
     assert.equal(originalImageUrl(signed), '');
-    assert.deepEqual(Array.from(capturedImageUrls(`{"url":"${signed.replace('&', '\\u0026')}"}`)), [signed]);
+    assert.deepEqual(Array.from(capturedImageUrls(`{"url":"${signed.replaceAll('&', '\\u0026')}"}`)), [signed]);
     assert.equal(originalImageUrl('https://cdn.example/image.png~tplv-demo.png'), 'https://cdn.example/image.png');
 });
 

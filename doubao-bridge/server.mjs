@@ -505,6 +505,19 @@ async function openViewer(account, minimized) {
 }
 
 /** 关闭查看器，给生成任务腾出 profile。 */
+function updateViewerStatus(file, patch) {
+    let fd;
+    try {
+        fd = fs.openSync(file, "r+");
+        const status = JSON.parse(fs.readFileSync(fd, "utf8"));
+        const bytes = Buffer.from(JSON.stringify({ ...status, ...patch }));
+        let written = 0;
+        while (written < bytes.length) written += fs.writeSync(fd, bytes, written, bytes.length - written, written);
+        fs.ftruncateSync(fd, bytes.length);
+    } catch { /* Viewer status is best-effort during shutdown. */ }
+    finally { if (fd !== undefined) fs.closeSync(fd); }
+}
+
 async function closeViewer(accountId) {
     const entry = viewerProcesses.get(accountId);
     const p = accountPaths(accountId);
@@ -514,10 +527,7 @@ async function closeViewer(accountId) {
     if (!tracked && !pidAlive(readViewerStatus(accountId).pid) && !(await viewerAlive(accountId))) return;
     if (tracked) {
         try {
-            if (fs.existsSync(statusFile)) {
-                const status = JSON.parse(fs.readFileSync(statusFile, "utf8"));
-                fs.writeFileSync(statusFile, JSON.stringify({ ...status, state: "closing" }));
-            }
+            updateViewerStatus(statusFile, { state: "closing" });
             if (entry.child && !entry.child.killed) entry.child.kill();
             else if (pidAlive(entry.pid)) process.kill(Number(entry.pid));
         } catch {
@@ -529,14 +539,7 @@ async function closeViewer(accountId) {
     }
     // 认领回来的窗口没有子进程句柄，只能按 profile 杀掉占用它的浏览器进程
     await killProfileBrowsers(accountId);
-    try {
-        if (fs.existsSync(statusFile)) {
-            const status = JSON.parse(fs.readFileSync(statusFile, "utf8"));
-            fs.writeFileSync(statusFile, JSON.stringify({ ...status, state: "closed", message: "已关闭" }));
-        }
-    } catch {
-        /* 忽略 */
-    }
+    updateViewerStatus(statusFile, { state: "closed", message: "已关闭" });
 }
 
 /** 这个账号是不是还有活要干（正在跑的 + 排队中的）：有活就不能关它的窗口。 */
@@ -2081,10 +2084,14 @@ async function handleRequest(req, res, viaPipe = false) {
             const taskId = req.headers["x-movra-bridge-task"];
             await authorizeRequest(req, "upload", taskId);
             const buffer = req.bridgeBody;
-            const directory = path.join(ensureAccountDirs(account.id).uploads, taskId);
-            fs.mkdirSync(directory,{recursive:true});
-            const target = path.join(directory, `${randomUUID()}-${name}`);
-            fs.writeFileSync(target, buffer);
+            const root = fs.realpathSync(ensureAccountDirs(account.id).uploads);
+            const directory = path.resolve(root, taskId);
+            if (path.dirname(directory) !== root) return send(res, 400, { ok: false, error: "任务目录无效" });
+            fs.mkdirSync(directory, { recursive: true });
+            if (fs.realpathSync(directory) !== directory) return send(res, 403, { ok: false, error: "任务目录无效" });
+            const extension = path.extname(name);
+            const target = path.join(directory, randomUUID() + (/^\.[a-z0-9]+$/i.test(extension) ? extension : ""));
+            fs.writeFileSync(target, buffer, { flag: "wx", mode: 0o600 });
             return send(res, 200, { ok: true, path: target, bytes: buffer.length, name });
         }
 
