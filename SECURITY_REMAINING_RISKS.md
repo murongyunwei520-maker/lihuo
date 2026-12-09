@@ -1,5 +1,17 @@
 # Movra 候选发布遗留风险
 
+## 当前发布待验条件
+
+- Windows 需要可信发布者签名的新旧安装包与隔离 Windows 环境。实测安装、升级、回退、目录 ACL、已配对客户端和实际粘贴。无签名目录包仅用于打包证据。
+- A05、A21 仍需在正式发布入口抽验同版本清单和模块，以及外部自定义脚本的 SDK 2 迁移。A06、A07 需要生产 Owner 安全初始化交接及目标部署证书链。
+- A08 桌面构建工具仍有 glob 与 minimatch 的三项中危公告根因。当前 electron-builder 父包依赖与已修复的主版本存在接口不兼容，保留现有锁和门禁。Web 与后端的本轮依赖命中已清除。[glob](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g) · [minimatch 一](https://github.com/advisories/GHSA-g3hv-75wg-m249) · [minimatch 二](https://github.com/advisories/GHSA-c859-jr93-m5j4)
+- A11 旧 Run 拒绝付费申报。接入收费仍需授权的逐版本动作映射。A17 普通媒体重启取回、高清子任务状态和恢复查询已验证，真实供应商副作用及普通执行中任务接管仍待验。Bridge 与后端需同步升级，旧 Bridge 缺少 childId 的高清读请求会被拒绝。
+- A19 仍缺第三方历史 writeKey 的来源确认及必要轮换。共同历史的五条备份路径继续触发现有门禁。
+
+[逐项状态](SECURITY_AUDIT.md) · [修复范围](SECURITY_HARDENING_REPORT.md) · [测试报告](SECURITY_TEST_REPORT.md)
+
+## 既有批次记录
+
 Linux Owner 挂载和轮换、双数据库退款撤销、已交付普通媒体的双传输回归均已补证。仍需独立完成可信 Windows 安装升级回退、正式分发、生产 Owner 交接以及历史 writeKey 的来源确认。
 
 目前 A19 的责任人待办集中在历史提交 b7a255a 中外部 HTML 的 writeKey 用途、有效性及必要轮换；未尝试使用该值。五条历史备份路径均来自共同历史，现有路径门禁继续阻断。
