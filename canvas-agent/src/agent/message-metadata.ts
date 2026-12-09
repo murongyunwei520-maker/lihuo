@@ -104,6 +104,7 @@ export class MessageMetadataStore {
             try {
                 const assets = path.join(await fs.realpath(this.directory), "assets");
                 const expected = path.resolve(assets, messageKey, assetFile);
+                if (!expected.startsWith(assets + path.sep)) return undefined;
                 const file = await fs.realpath(expected);
                 if (file !== expected || !file.startsWith(assets + path.sep)) return undefined;
                 return { data: await fs.readFile(file), contentType: assetContentType(assetFile) };

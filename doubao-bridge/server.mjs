@@ -2087,7 +2087,7 @@ async function handleRequest(req, res, viaPipe = false) {
             const buffer = req.bridgeBody;
             const root = fs.realpathSync(ensureAccountDirs(account.id).uploads);
             const directory = path.resolve(root, taskId);
-            if (path.dirname(directory) !== root) return send(res, 400, { ok: false, error: "任务目录无效" });
+            if (!directory.startsWith(root + path.sep) || path.dirname(directory) !== root) return send(res, 400, { ok: false, error: "任务目录无效" });
             fs.mkdirSync(directory, { recursive: true });
             if (fs.realpathSync(directory) !== directory) return send(res, 403, { ok: false, error: "任务目录无效" });
             const extension = path.extname(name);
