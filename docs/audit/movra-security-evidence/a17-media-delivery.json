@@ -1,0 +1,67 @@
+{
+  "finding": "A17",
+  "fix": "e6f81e9a46dd0851ccda539ab9c7290c4be6a808",
+  "bridgeSha256": "8729b8c33c2d97f361c7d3022e4dda633d0d23109327d4ec9d1c342d4a812b1a",
+  "fixture": {
+    "database": "fresh SQLite per run",
+    "billingCheck": "usage_records count equals zero",
+    "runner": "Synthetic 1x1 PPM; loopback viewer",
+    "accounts": "generated local test identities",
+    "mediaComparison": "exact response body",
+    "runnerSha256": "103f8e44e9119db64b135ef82b81854779f9c293516405ba602118c1563fe730"
+  },
+  "before": {
+    "message": "authority is not defined",
+    "httpStatus": 500
+  },
+  "after": {
+    "taskStatus": "succeeded",
+    "httpStatus": 200,
+    "crossUserGrant": 403,
+    "outstandingGrantAfterLogout": 403
+  },
+  "runs": [
+    {
+      "transport": "tcp",
+      "fixtureSha256": "0cbf372b51c15dc6fce3b8a83ed80a944a0ba5ab0a2e90c11cf91e63ce4a208d",
+      "exitCode": 0,
+      "checks": [
+        "tcp public device identifier",
+        "tcp local validation preserves registered task",
+        "tcp authorized scoped upload",
+        "tcp spent grant denied",
+        "create",
+        "delivered",
+        "owner reads delivered media",
+        "different owner denied",
+        "grant denied after logout",
+        "zero usage records"
+      ],
+      "result": "pass"
+    },
+    {
+      "transport": "pipe",
+      "fixtureSha256": "cb0fb18e76278108281c6ac5566f29820931bc660ecf466381e9f6fba8d86238",
+      "exitCode": 0,
+      "checks": [
+        "pipe public device identifier",
+        "pipe local validation preserves registered task",
+        "pipe authorized scoped upload",
+        "pipe spent grant denied",
+        "create",
+        "delivered",
+        "owner reads delivered media",
+        "different owner denied",
+        "grant denied after logout",
+        "zero usage records"
+      ],
+      "result": "pass"
+    }
+  ],
+  "open": [
+    "actual provider output",
+    "HD delivery",
+    "process restart and takeover",
+    "upstream effects"
+  ]
+}
