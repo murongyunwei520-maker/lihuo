@@ -1,5 +1,7 @@
 # Movra 安全验证记录
 
+A06 退款专项在隔离 SQLite、PostgreSQL 各通过 21/21。使用合成订单、虚拟 WebAuthn 与回环支付网关；查单期间注销后返回 403，网关退款调用数无增量，原订单仍为 paid。正常退款回收权益、积分与额度。实际后端镜像内默认非 root 身份的 Owner 名录读取、写入与替换拒绝、宿主原子替换及容器重建后的新旧身份验证通过。[Linux Owner 验收](https://github.com/murongyunwei520-maker/lihuo/actions/runs/48269817024/job/148184477491)
+
 A20 已按两份候选镜像的原生容器结果关闭。A12 新增 Linux 持久卷回归，Redis 收到 SIGKILL 后重新创建容器，在同一 AOF 卷恢复已确认请求、幂等状态和租约，释放后并发归零。该用例覆盖进程异常退出。Bun 固定版本安装及冻结锁审计已在托管环境通过。参见 [A20 证据](docs/audit/movra-security-evidence/a20-native-images.json)、[Linux 配额恢复](https://github.com/murongyunwei520-maker/lihuo/actions/runs/48267703991) 和 [Bun 作业](https://github.com/murongyunwei520-maker/lihuo/actions/runs/48267703828/job/148177240124)。
 
 ## 托管 CI 镜像验收
