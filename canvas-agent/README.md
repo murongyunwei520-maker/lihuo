@@ -27,16 +27,16 @@ npm run build
 node dist/index.js
 ```
 
-启动后会输出本机地址和 token：
+启动后会输出本机地址和配置文件路径：
 
 ```txt
 Local URL: http://127.0.0.1:17371
-Connect token: xxxxxx
+Connection config: <本机配置文件路径>
 ```
 
-在画布右上角点击 `Agent`，填入地址和 token 后连接。
+在画布右上角点击 `Agent`，填入地址和配置文件中的 token 后连接。
 
-Codex app 插件会读取启动输出里的 Local URL 和 Connect token，并直接打开画布网页地址；Canvas Agent 不负责生成画布打开 URL。
+Codex app 插件会通过启动输出的配置文件路径读取连接信息，并直接打开画布网页地址；Canvas Agent 不负责生成画布打开 URL。
 
 Canvas Agent 默认只监听 `127.0.0.1`。网页第一次带正确 token 连接后，Canvas Agent 会记录该网页 Origin；之后其他 Origin 不能复用这个本地 Agent，除非用户清理 `~/.infinite-canvas/canvas-agent.json` 里的 `origins`。
 
@@ -82,7 +82,7 @@ codex plugin add infinite-canvas@infinite-canvas-local
 npx -y @basketikun/canvas-agent@latest mcp
 ```
 
-使用时可以直接在 Codex 里说“打开 Infinite Canvas”，插件会启动本地 Agent，读取 Local URL 和 Connect token，然后在右侧打开 `https://canvas.best/` 并自动新建、连接画布；只有明确要求使用本地项目时才会启动本地前端。
+使用时可以直接在 Codex 里说“打开 Infinite Canvas”，插件会启动本地 Agent，读取本机配置文件中的连接信息，然后在右侧打开 `https://canvas.best/` 并自动新建、连接画布；只有明确要求使用本地项目时才会启动本地前端。
 
 Canvas Agent 启动后，给 Codex 添加 MCP：
 

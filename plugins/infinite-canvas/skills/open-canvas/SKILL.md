@@ -15,7 +15,7 @@ description: 打开 Infinite Canvas 在线或本地画布，并自动连接本�
 npx -y @basketikun/canvas-agent@latest
 ```
 
-2. 从启动输出取得 `Local URL` 和 `Connect token`。
+2. 从启动输出取得 `Local URL` 和 `Connection config` 路径。通过本机程序从该文件读取 `token` 并用于连接，避免把配置内容或完整连接 URL 输出到对话或日志。
 
 3. 在 Codex 右侧浏览器打开：
 
@@ -39,7 +39,7 @@ bun run dev
 npx -y @basketikun/canvas-agent@latest
 ```
 
-3. 从启动输出取得 `Local URL` 和 `Connect token`，在 Codex 右侧浏览器打开：
+3. 从启动输出取得 `Local URL` 和 `Connection config` 路径。通过本机程序从该文件读取 `token` 并用于连接，避免把配置内容或完整连接 URL 输出到对话或日志，在 Codex 右侧浏览器打开：
 
 ```text
 <Vite Local 地址>/canvas?mode=new#agentUrl=<Local URL>&agentToken=<Connect token>
@@ -48,7 +48,7 @@ npx -y @basketikun/canvas-agent@latest
 ## MCP 与连接地址
 
 插件在新的 Codex 任务中加载时会自动启动 `npx -y @basketikun/canvas-agent@latest mcp`。这个 MCP 进程负责提供画布工具，不提供网页连接服务；
-上面启动的普通 Canvas Agent 负责提供 `Local URL` 和 `Connect token`。两个进程读取同一份本地配置，因此不需要用户手动填写地址或 token。
+上面启动的普通 Canvas Agent 负责输出本机地址和配置文件路径。两个进程读取同一份本地配置，因此不需要用户手动填写地址或 token。
 
 ## 打开模式
 
