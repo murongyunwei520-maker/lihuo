@@ -1,0 +1,12 @@
+# 与 docker-compose.yml 一起加载，宿主机文件由运维维护。
+services:
+  api:
+    environment:
+      LIHUO_PLATFORM_OWNER_DIRECTORY: /run/movra/owners.json
+    volumes:
+      - type: bind
+        source: ${MOVRA_OWNER_FILE:?set MOVRA_OWNER_FILE to the absolute owner directory JSON path}
+        target: /run/movra/owners.json
+        read_only: true
+        bind:
+          create_host_path: false
