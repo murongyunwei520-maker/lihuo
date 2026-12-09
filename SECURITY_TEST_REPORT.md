@@ -1,5 +1,7 @@
 # Movra 安全验证记录
 
+A20 已按两份候选镜像的原生容器结果关闭。A12 新增 Linux 持久卷回归，Redis 收到 SIGKILL 后重新创建容器，在同一 AOF 卷恢复已确认请求、幂等状态和租约，释放后并发归零。该用例覆盖进程异常退出。Bun 固定版本安装及冻结锁审计已在托管环境通过。参见 [A20 证据](docs/audit/movra-security-evidence/a20-native-images.json)、[Linux 配额恢复](https://github.com/murongyunwei520-maker/lihuo/actions/runs/48267703991) 和 [Bun 作业](https://github.com/murongyunwei520-maker/lihuo/actions/runs/48267703828/job/148177240124)。
+
 ## 托管 CI 镜像验收
 
 GitHub Actions 在提交 `daace511e25036832e2f0c4e97dd8900a2200f92` 上完成两个原生架构的镜像作业。下表的镜像 ID 来自对应制品的 `image-id.txt`，SBOM 摘要是下载后对 `candidate.cdx.json` 原始文件计算的 SHA-256。工作流总结果为失败，development-boundary 通过，findings、sast、scan 失败。[运行记录](https://github.com/murongyunwei520-maker/lihuo/actions/runs/48238879919)

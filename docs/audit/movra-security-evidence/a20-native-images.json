@@ -1,0 +1,32 @@
+{
+  "closures": {
+    "A20": {
+      "status": "verified",
+      "checks": [
+        {
+          "name": "amd64 native container: uid=101, all capabilities dropped, no-new-privileges, read-only index, nginx -t and HTTP+CSP",
+          "job": "https://github.com/murongyunwei520-maker/lihuo/actions/runs/48238879919/job/148080725804",
+          "result": "pass"
+        },
+        {
+          "name": "arm64 native container: uid=101, all capabilities dropped, no-new-privileges, read-only index, nginx -t and HTTP+CSP",
+          "job": "https://github.com/murongyunwei520-maker/lihuo/actions/runs/48238879919/job/148080725819",
+          "result": "pass"
+        }
+      ]
+    }
+  },
+  "images": [
+    {
+      "image": "sha256:17a02f478a8a32cebc913d228f5358e33483aac8671bfddbf4be740873eda26f",
+      "job": "https://github.com/murongyunwei520-maker/lihuo/actions/runs/48238879919/job/148080725804",
+      "arch": "amd64"
+    },
+    {
+      "image": "sha256:8e37e3c15dc4ef30256f12f9581fd3547b3c0a202d4e1e829e3a76ad1830920d",
+      "job": "https://github.com/murongyunwei520-maker/lihuo/actions/runs/48238879919/job/148080725819",
+      "arch": "arm64"
+    }
+  ],
+  "commit": "daace511e25036832e2f0c4e97dd8900a2200f92"
+}

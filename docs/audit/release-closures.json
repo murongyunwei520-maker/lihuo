@@ -1,3 +1,4 @@
 {
-  "A04": "docs/audit/movra-security-evidence/a04-proxy-budget.json"
+  "A04": "docs/audit/movra-security-evidence/a04-proxy-budget.json",
+  "A20": "docs/audit/movra-security-evidence/a20-native-images.json"
 }

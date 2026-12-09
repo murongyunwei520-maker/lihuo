@@ -1,5 +1,7 @@
 # Movra 安全审计
 
+A20 已按两份候选镜像的原生容器结果关闭。A12 新增 Linux 持久卷回归，Redis 收到 SIGKILL 后重新创建容器，在同一 AOF 卷恢复已确认请求、幂等状态和租约，释放后并发归零。该用例覆盖进程异常退出。Bun 固定版本安装及冻结锁审计已在托管环境通过。参见 [A20 证据](docs/audit/movra-security-evidence/a20-native-images.json)、[Linux 配额恢复](https://github.com/murongyunwei520-maker/lihuo/actions/runs/48267703991) 和 [Bun 作业](https://github.com/murongyunwei520-maker/lihuo/actions/runs/48267703828/job/148177240124)。
+
 当前 A01–A22 判定应结合最新验证记录。A06 已完成本机 MFA 与双人恢复；A17 已完成本机授权及合成高清任务租约检查；A08 的旧 amd64 归档复扫为零高危和严重项。旧表中的早期发现继续保留供追溯。
 
 A17 的服务端、Bridge 和 Web 已集成。SQLite、PostgreSQL 回环 HTTP 各 16/16，集成树 SQLite 再验 16/16。最终生产 UI 在 Edge 显式选择已登记项目并显示 Bridge 在线；同浏览器协议夹具使用真实控制面与 Bridge 完成免费登记、上传及参数校验失败后的再次上传，归属和账本核对通过（5/5）。独立回环与 Windows 私有管道在真实后端上的传输检查共 9/9，覆盖授权上传和创建参数被拒后的再次操作；Bridge 常规套件 27/27。Web 严格类型检查退出 0，按文件回归 26/26、312 项通过。已交付媒体、高清结果、重启接管及上游副作用仍待端到端验收。 从集成树重新构建的 Web 在 Windows Nginx 下原始矩阵连续两轮 15/16，同源 Worker 批准口径连续两轮 16/16。1,068 个生产文件与被测目录逐字节一致；另有 17 个验收辅助及官方插件文件来自隔离夹具，正式插件分发仍待验。
