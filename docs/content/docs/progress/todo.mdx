@@ -5,6 +5,8 @@ description: Planned follow-up work
 
 # TODO
 
+- 安全发布仍需可信 Windows 两版及 VM 回退、Linux 持久卷恢复、实际媒体交付、正式插件分发与逐版本收费映射。
+
 - Lihuo AI 短剧工作室阶段 4D.2（部分完成，未关闭）：已完成跨标签页项目元数据 / 分镜 / 删除 / 快照守卫、任务提交快照与 `submitting / interrupted / unknown` 恢复状态机、未保存横幅 / 重试、真实 IndexedDB 事务 abort 注入与双标签页专项；原始 live 项目 A 不可恢复，已建立 3000 替代项目与 3002 隔离项目。真实双标签页“提案应用 vs 正式分镜修改”已用 `ai-proposal-4d2-pending-fixture` 验证：B 成功 v16，A 提案冲突并持久化，未覆盖 B；但夹具不是模型生成，真实 AI pending 提案仍需额度复核。仍未完成：真实磁盘配额耗尽（只能验证真实事务 abort，非磁盘满）、`discardStoryboardSnapshot` 一次拒绝（随后同一包装删除 `sbs-1nn2d7h` 成功，未复现，保留观察）、后端任务查询 / 幂等键。报告 `docs/ai-handover/DRAMA_STUDIO_STAGE4D_2.md`，证据 `stage4d2-browser-evidence.json`，Diff 同名 `.diff`。不得写成 4D.2 全部通过，不进入 4E。
 - Lihuo AI 短剧工作室阶段 4D.2.1（已完成，待用户验收）：只做三项收口。① `studio_store` 读取失败不再回退 localStorage，`localforage-storage.ts` 只读 IndexedDB 权威副本，失败置 `studioStoreReadFailed` 并暂停写入 / 迁移；`use-studio-store.ts` 新增 `hydrationError`，页面显示「工作区读取失败」Alert 并只保留「重新读取」。② 3000 第一轮跨标签页 `A-守卫2 / 最终 B-守卫2` 记录作废，3002 用当前代码重跑：A 写 `4D21-重跑A-证据2` 成功，B 陈旧写 `4D21-重跑B-陈旧覆盖` 被拒，IDB 保持 A，B 显示未保存 Alert；随后恢复原标题。③ `stage4d2-core-check` 新增 7 组快照删除事务测试（成功、重复、project / episode 陈旧、formal 拒绝、并发双删）。`typecheck`、`build` 与相关回归见报告；读取失败截图因 BUA viewport 不可用未生成，以 DOM 文本为证据。报告与证据复用 `DRAMA_STUDIO_STAGE4D_2.md` / `stage4d2-browser-evidence.json`。
 - Lihuo AI 短剧工作室阶段 4D.1-FINAL（已实现，等待用户最终验收）：在 4D.1 上只改两个边界：武器取得动作绑定当前人物，区分主体 / 对象，排除普通肢体动作与刀柄 / 刀鞘，其他人物拾取不消除当前人物信息不足；AI Prompt 与 evidenceCorpus 共用 `createReviewInputView()`，单镜 / 选中 / 整集逐字段一致，未发送内容不进入证据库。测试、`typecheck`、`build` 通过；未重新调用真实模型复核 Prompt 重构。报告 `docs/ai-handover/DRAMA_STUDIO_STAGE4D_1_FINAL.md`，Diff 同名 `.diff`。
