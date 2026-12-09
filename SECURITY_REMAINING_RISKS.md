@@ -1,5 +1,7 @@
 # Movra 候选发布遗留风险
 
+Linux Owner 挂载和轮换、双数据库退款撤销、已交付普通媒体的双传输回归均已补证。仍需独立完成可信 Windows 安装升级回退、正式分发、生产 Owner 交接以及历史 writeKey 的来源确认。
+
 目前 A19 的责任人待办集中在历史提交 b7a255a 中外部 HTML 的 writeKey 用途、有效性及必要轮换；未尝试使用该值。五条历史备份路径均来自共同历史，现有路径门禁继续阻断。
 
 A20 已按两份候选镜像的原生容器结果关闭。A12 新增 Linux 持久卷回归，Redis 收到 SIGKILL 后重新创建容器，在同一 AOF 卷恢复已确认请求、幂等状态和租约，释放后并发归零。该用例覆盖进程异常退出。Bun 固定版本安装及冻结锁审计已在托管环境通过。参见 [A20 证据](docs/audit/movra-security-evidence/a20-native-images.json)、[Linux 配额恢复](https://github.com/murongyunwei520-maker/lihuo/actions/runs/48267703991) 和 [Bun 作业](https://github.com/murongyunwei520-maker/lihuo/actions/runs/48267703828/job/148177240124)。

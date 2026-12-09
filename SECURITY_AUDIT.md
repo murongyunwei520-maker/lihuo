@@ -1,5 +1,7 @@
 # Movra 安全审计
 
+托管 CodeQL 在提交 6cb843c 通过。发布关闭证据和 Git 历史扫描仍阻断。后续提交以各自作业结果为准。[托管结果](https://github.com/murongyunwei520-maker/lihuo/actions/runs/48273709767)
+
 A20 已按两份候选镜像的原生容器结果关闭。A12 新增 Linux 持久卷回归，Redis 收到 SIGKILL 后重新创建容器，在同一 AOF 卷恢复已确认请求、幂等状态和租约，释放后并发归零。该用例覆盖进程异常退出。Bun 固定版本安装及冻结锁审计已在托管环境通过。参见 [A20 证据](docs/audit/movra-security-evidence/a20-native-images.json)、[Linux 配额恢复](https://github.com/murongyunwei520-maker/lihuo/actions/runs/48267703991) 和 [Bun 作业](https://github.com/murongyunwei520-maker/lihuo/actions/runs/48267703828/job/148177240124)。
 
 当前 A01–A22 判定应结合最新验证记录。A06 已完成本机 MFA 与双人恢复；A17 已完成本机授权及合成高清任务租约检查；A08 的旧 amd64 归档复扫为零高危和严重项。旧表中的早期发现继续保留供追溯。
@@ -33,7 +35,7 @@ A12 在独立回环 Redis 7.4.11 Windows 移植版完成 AOF 重启实测。业�
 |A03|本地双实例通过，发布阻断|设备绑定、票据、防重放、断连与撤销已有本机证据；本轮移除启动日志中的连接令牌。可信安装升级仍待验。|
 |A04|本地发行候选已验收|受限来源与目标、地址解析、重定向、TLS 和 SSE 在打包产物上实测。200 MiB 上传/解码响应、进程并发 4、空闲 120 秒均已执行边界回归，见 docs/audit/movra-security-evidence/a04-proxy-budget.json。|
 |A05|SDK 2 与账本已实测，保留发布阻断|第三方声明走受限宿主渲染和既有收费入口；九个历史模板和五个官方插件在 Edge 验证。外部自定义脚本迁移及最终分发见专项报告。|
-|A06|部分通过，发布阻断|虚拟 CTAP2 登录、独立 Owner 恢复及会话撤销已验。只读挂载通过静态检查，运维 ACL、实际外部退款撤销顺序待验。|
+|A06|隔离环境通过多项控制，发布阻断|WebAuthn、独立 Owner 恢复、会话撤销已验；合成退款在 SQLite/PostgreSQL 各 21/21，Linux 后端容器验证只读名录及重建轮换。生产 Owner 身份与初始化交接未验。[Owner 验收](https://github.com/murongyunwei520-maker/lihuo/actions/runs/48269817024/job/148184477491)|
 |A07|隔离 TLS 通过，保留发布复核|目标 CA 正向与不信任 CA 拒绝证据见服务端批次；生产证书链及运维入口待核实。|
 |A08|部分通过|原生双架构镜像构建、Trivy、npm 与 Bun 高危门禁、仓库 CycloneDX 已通过。桌面最终制品、历史扫描与整体 CI 仍阻断。|
 |A09|本地通过|找回密码按签发事件计数，四次请求只产生三封测试邮件。|
