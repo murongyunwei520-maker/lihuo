@@ -2151,6 +2151,9 @@ async function handleRequest(req, res, viaPipe = false) {
                 ...(attachments.length ? { attachmentCount: attachments.length } : {}),
             };
             const unsupportedParams = [...split.unsupportedParams, ...normalized.unsupportedParams];
+            let authority;
+            try { authority = await redeem(); }
+            catch { return send(res, 403, { ok: false, error: "任务授权无效或已撤销" }); }
             const job = {
                 id: taskId,
                 leaseToken: authority.leaseToken,
