@@ -5,6 +5,7 @@ import { execute, queryAll, queryOne, transaction } from "../dal/index.ts";
 import { env } from "../env.ts";
 import { alipayCheckout, alipayConfiguration, confirmAlipayRefund, queryAlipayTrade } from "../core/alipay.ts";
 import { alipayMode, alipaySalesEnabled, assertAlipayMode, setAlipaySales } from "../core/alipay-state.ts";
+import { liveAdminSession } from "../core/admin-login-factor.ts";
 import { audit } from "../core/audit.ts";
 import { ApiError, asBool, asObject, asString, ok, pageOf, requireAdmin } from "../http/context.ts";
 import { applyAlipayMembership, refundOrder, revokeRefundedMembership } from "./membership.ts";
@@ -169,6 +170,7 @@ export default async function commercialAdminRoutes(app: FastifyInstance) {
     }
     if (order.status === "paid") {
       await transaction(async (db) => {
+        await liveAdminSession(db, req);
         await db.queryOne(`SELECT id FROM users WHERE id = ?`, [order.user_id], { lock: "update" });
         if ((await orderOf(id)).status !== "paid") return;
         if (order.kind === "membership") await refundOrder(id, req.user!.id, reason, isAlipay);
@@ -176,7 +178,14 @@ export default async function commercialAdminRoutes(app: FastifyInstance) {
         await audit(req, "payment.refund.prepare", id, { kind: order.kind, reason, provider: order.provider, amountCents: Number(order.price_cents) }, true);
       });
     }
-    if (isAlipay && (await orderOf(id)).status === "refund_pending") {
+    // 提交授权审计后才允许向支付宝发送请求。后续确认按原退款单对账。
+    const dispatch = isAlipay && await transaction(async db => {
+      await liveAdminSession(db, req);
+      if ((await orderOf(id)).status !== "refund_pending") return false;
+      if (!queryOnly) await audit(req, "payment.refund.authorize_submit", id, { amountCents: Number(order.price_cents) }, true);
+      return true;
+    });
+    if (dispatch) {
       let confirmed = false;
       try {
         confirmed = await confirmAlipayRefund(id, Number(order.price_cents), reason || "原订单退款", !queryOnly);

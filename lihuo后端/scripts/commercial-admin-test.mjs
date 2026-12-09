@@ -19,6 +19,7 @@ const password = "Test-Passw0rd!";
 const origin = web || "http://localhost:33237";
 const trades = new Map();
 const refunded = new Map();
+let beforeTradeReply;
 let confirm = true, refundCalls = 0, tamper = false;
 const signText = (text) => sign("RSA-SHA256", Buffer.from(text), providerKey.privateKey).toString("base64");
 const canonical = (fields) => Object.keys(fields).sort().map((key) => `${key}=${fields[key]}`).join("&");
@@ -47,6 +48,7 @@ const gateway = createServer(async (req, res) => {
       assert.equal(fields.method, "alipay.trade.fastpay.refund.query");
       payload = confirm ? refunded.get(id) ?? { code: "40004" } : { code: "10000", refund_status: "REFUND_PROCESSING" };
     }
+    if (fields.method === "alipay.trade.query" && beforeTradeReply) await beforeTradeReply();
     const data = JSON.stringify(payload);
     res.writeHead(200, { "content-type": "application/json" }).end(`{"${fields.method.replaceAll(".", "_")}_response":${data},"sign":"${signText(tamper ? "invalid" : data)}"}`);
   } catch (error) {
@@ -215,6 +217,13 @@ try {
     await page.getByRole("heading", { name: "财务流水与收入统计" }).waitFor();
     check("订单详情和查单按钮生效，窄屏后台可访问账本", await page.getByLabel("选择账本").count() === 1);
   }
+  const race = ok(await buyer("POST", "/api/point-orders", { packageId: pack.id })).order;
+  assert.equal(await (await notify(race.id, "3.00")).text(), "success");
+  const callsBefore = refundCalls;
+  beforeTradeReply = async () => { ok(await account("POST", "/api/auth/logout", {})); };
+  const denied = await admin("POST", refundPath(race.id), { reason: "模拟查单期间注销" });
+  check("查单期间撤销会话不会回收权益或发出退款", denied.status === 403 && refundCalls === callsBefore
+    && (await queryOne("SELECT status FROM point_orders WHERE id=?", [race.id])).status === "paid");
   console.log(`${dbKind}: ${checks} 项通过`);
 } finally {
   await factors?.close();
