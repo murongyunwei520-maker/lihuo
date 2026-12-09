@@ -32,8 +32,19 @@ function run(command, args, options = {}) {
 
     const builtDist = path.join(projectDir, "dist");
     const entry = path.join(builtDist, "index.html");
-    if (!fs.existsSync(entry)) throw new Error("构建产物缺少 index.html");
-    fs.writeFileSync(entry, fs.readFileSync(entry, "utf8").replace(/<title>[^<]*<\/title>/i, "<title>导演预演</title>"));
+    const fd = fs.openSync(entry, fs.constants.O_RDWR | (fs.constants.O_NOFOLLOW ?? 0));
+    try {
+        const stat = fs.fstatSync(fd);
+        const named = fs.lstatSync(entry);
+        if (!named.isFile() || named.dev !== stat.dev || named.ino !== stat.ino) throw new Error("构建入口不是普通文件");
+        const html = fs.readFileSync(fd, "utf8").replace(/<title>[^<]*<\/title>/i, "<title>导演预演</title>");
+        const bytes = Buffer.from(html);
+        let written = 0;
+        while (written < bytes.length) written += fs.writeSync(fd, bytes, written, bytes.length - written, written);
+        fs.ftruncateSync(fd, bytes.length);
+    } finally {
+        fs.closeSync(fd);
+    }
     fs.rmSync(targetDir, { recursive: true, force: true });
     fs.mkdirSync(targetDir, { recursive: true });
     fs.cpSync(builtDist, targetDir, { recursive: true });

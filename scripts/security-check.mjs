@@ -92,21 +92,24 @@ const SECRET_PATTERNS = [
 function scanFiles(files, scope) {
     for (const file of files) {
         const full = path.join(ROOT, file);
-        let stat;
-        try {
-            stat = fs.statSync(full);
-        } catch (error) {
-            if (error.code !== "ENOENT") fail(`无法读取文件属性：${file}`);
-            continue;
-        }
-        if (!stat.isFile() || stat.size > 2 * 1024 * 1024) continue;
         if (!TEXT_EXTENSIONS.has(path.extname(file).toLowerCase())) continue;
         let text;
+        let fd;
         try {
-            text = fs.readFileSync(full, "utf8");
-        } catch {
-            fail(`无法扫描文件内容：${file}`);
+            fd = fs.openSync(full, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
+            const stat = fs.fstatSync(fd);
+            const entry = fs.lstatSync(full);
+            if (!entry.isFile() || entry.dev !== stat.dev || entry.ino !== stat.ino) {
+                fail(`扫描文件发生替换或不是普通文件：${file}`);
+                continue;
+            }
+            if (stat.size > 2 * 1024 * 1024) continue;
+            text = fs.readFileSync(fd, "utf8");
+        } catch (error) {
+            if (fd !== undefined || error.code !== "ENOENT") fail(`无法扫描文件内容：${file}`);
             continue;
+        } finally {
+            if (fd !== undefined) fs.closeSync(fd);
         }
         for (const { label, re } of SECRET_PATTERNS) {
             const match = re.exec(text);

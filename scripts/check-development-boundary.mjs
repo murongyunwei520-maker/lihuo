@@ -1,4 +1,4 @@
-import { lstatSync, readdirSync, readFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -17,12 +17,24 @@ const forbidden = /^(?:\.agents|\.codex|\.git|\.env(?:\..*)?|\.npmrc|\.pypirc|\.
 
 function checkSkill(directory, name) {
   const entry = join(directory, "SKILL.md");
-  if (!lstatSync(directory, { throwIfNoEntry: false })?.isDirectory() ||
-      !lstatSync(entry, { throwIfNoEntry: false })?.isFile()) {
-    failures.push(`缺少普通文件 .agents/skills/${name}/SKILL.md`);
+  if (!lstatSync(directory, { throwIfNoEntry: false })?.isDirectory()) {
+    failures.push(`缺少技能目录：${name}`);
     return;
   }
-  const header = /^---\r?\nname: ([a-z0-9-]+)\r?\ndescription: ([^\r\n]+)\r?\n---\r?\n/.exec(readFileSync(entry, "utf8"));
+  const fd = openSync(entry, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+  let text;
+  try {
+    const stat = fstatSync(fd);
+    const named = lstatSync(entry);
+    if (!named.isFile() || stat.dev !== named.dev || stat.ino !== named.ino) {
+      failures.push(`非普通技能文件：${name}`);
+      return;
+    }
+    text = readFileSync(fd, "utf8");
+  } finally {
+    closeSync(fd);
+  }
+  const header = /^---\r?\nname: ([a-z0-9-]+)\r?\ndescription: ([^\r\n]+)\r?\n---\r?\n/.exec(text);
   if (header?.[1] !== name || !header[2].trim()) {
     failures.push(`技能 frontmatter 无效：${name}`);
   }
