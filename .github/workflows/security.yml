@@ -1,5 +1,7 @@
 name: Release security checks
 on:
+  push:
+    branches: [codex/movra-security-final]
   pull_request:
   workflow_call:
   workflow_dispatch:
@@ -99,3 +101,58 @@ jobs:
           persist-credentials: false
       - name: Validate development skills and packaging inputs
         run: node scripts/check-development-boundary.mjs
+
+  candidate-image:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/movra-security-final'
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-latest, arch: amd64 }
+          - { runner: ubuntu-24.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Build and exercise isolated Nginx
+        shell: bash
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          docker build --platform "linux/$ARCH" -t movra-candidate:local .
+          test "$(docker image inspect --format '{{.Architecture}}' movra-candidate:local)" = "$ARCH"
+          docker run --rm -d --name movra-nginx --cap-drop=ALL --security-opt=no-new-privileges -p 127.0.0.1::3000 -e API_UPSTREAM=http://127.0.0.1:3100 movra-candidate:local
+          trap 'docker stop movra-nginx >/dev/null' EXIT
+          port=$(docker port movra-nginx 3000/tcp)
+          curl -fsS --retry 5 --retry-connrefused -D response.headers "http://$port/" -o index.html
+          grep -qi '^Content-Security-Policy:' response.headers
+          grep -qi '<!doctype html' index.html
+          docker exec movra-nginx nginx -t
+          docker exec movra-nginx sh -ec 'test "$(id -u)" = 101 && test ! -w /usr/share/nginx/html/index.html'
+          docker image inspect --format '{{.Id}}' movra-candidate:local > image-id.txt
+      - name: Scan candidate image
+        uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8
+        with:
+          image-ref: movra-candidate:local
+          scanners: vuln,secret
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+      - name: Inventory the tested image
+        if: ${{ !cancelled() && hashFiles('image-id.txt') != '' }}
+        uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8
+        with:
+          image-ref: movra-candidate:local
+          format: cyclonedx
+          output: candidate.cdx.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ !cancelled() && hashFiles('candidate.cdx.json') != '' }}
+        with:
+          name: candidate-image-${{ matrix.arch }}
+          path: |
+            image-id.txt
+            candidate.cdx.json
+          if-no-files-found: error
