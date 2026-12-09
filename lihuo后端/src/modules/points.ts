@@ -2,6 +2,8 @@ import type { FastifyInstance } from "fastify";
 
 import { ApiError, asInt, asObject, asString, ok, requireAdmin, requireUser } from "../http/context.ts";
 import { now } from "../db.ts";
+import { liveAdminSession } from "../core/admin-login-factor.ts";
+import { audit } from "../core/audit.ts";
 import { execute, insertReturningId, queryAll, queryOne, transaction } from "../dal/index.ts";
 
 /**
@@ -133,7 +135,12 @@ export default async function pointRoutes(app: FastifyInstance): Promise<void> {
     const kind = asString(body.kind ?? "adjust", "类型", { max: 32 }) as PointInput["kind"];
     const refId = body.refId ? asString(body.refId, "单号", { max: 64 }) : undefined;
 
-    const result = await awardPoints({ userId, amount, kind, reason, operatorId: req.user!.id, refId });
+    const result = await transaction(async db => {
+      await liveAdminSession(db, req);
+      const result = await awardPoints({ userId, amount, kind, reason, operatorId: req.user!.id, refId });
+      await audit(req, "user.points.adjust", `user:${userId}`, { amount, kind, transactionId: result.transactionId });
+      return result;
+    });
     return ok(reply, result);
   });
 

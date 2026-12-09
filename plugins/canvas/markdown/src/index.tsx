@@ -1,72 +1,35 @@
-// Markdown 节点:编辑与渲染 Markdown。marked 从 CDN 按需加载,不打进插件体积。
-// 移动/交互:走宿主统一的「交互 ⇄ 移动」开关(interactionToggle)——默认「移动」态整块可拖,
-//   切「交互」态可滚动/选择;编辑态强制可交互。
-// 防闪烁:解析结果按源码模块级缓存,且只在 HTML 真正变化时写入 DOM——
-//   画布任何重渲染都不会重新解析或重载 Markdown 里的图片。
-// styles.css 由 esbuild 以 text 方式打进 bundle,通过 plugin.css 自动注入。
-import { definePlugin, useEffect, useRef, useState } from "@infinite-canvas/plugin-sdk";
+import { definePlugin, useEffect, useRef } from "@infinite-canvas/plugin-sdk";
 import type { CanvasNodeContentProps } from "@infinite-canvas/plugin-sdk";
-
+import DOMPurify from "dompurify";
+import { marked } from "marked";
 import css from "./styles.css";
 
-type Marked = { parse: (src: string) => string };
-
-let marked: Marked | undefined; // 加载完成后的 marked 实例,模块级缓存,后续同步渲染
-let markedPromise: Promise<Marked> | undefined;
-function loadMarked(): Promise<Marked> {
-    if (marked) return Promise.resolve(marked);
-    if (!markedPromise) markedPromise = import("https://esm.sh/marked@14").then((mod: { marked: Marked }) => (marked = mod.marked));
-    return markedPromise;
-}
-
-const PLACEHOLDER = "*选中节点,点上方工具条的 ✎ 编辑 Markdown*";
-
-// 解析结果按源码缓存(模块级):同一段 Markdown 只解析一次,重复渲染/重挂载都命中缓存,
-// 返回的是同一个字符串引用,配合下方「值不变不写 DOM」彻底避免图片被重新请求。
-const htmlCache = new Map<string, string>();
-function renderMarkdown(source: string): string {
-    if (!marked) return "";
-    const key = source || PLACEHOLDER;
-    let out = htmlCache.get(key);
-    if (out === undefined) {
-        out = marked.parse(key);
-        htmlCache.set(key, out);
-    }
-    return out;
-}
-
-// 预览态:用 ref 手动写 innerHTML,且仅在 html 真正变化时写入。
-// 这样宿主的任何重渲染(点击、移动视角、选中态变化等)都不会触碰已渲染的 DOM,图片不会重新加载。
 function MarkdownPreview({ ctx }: CanvasNodeContentProps) {
-    const [, force] = useState(0);
     const ref = useRef<HTMLDivElement>(null);
-    const lastHtml = useRef<string | null>(null);
-
-    // marked 未就绪时按需加载,加载完触发一次重渲染填充内容
+    const source = ctx.node.metadata?.content;
     useEffect(() => {
-        if (marked) return;
-        let alive = true;
-        loadMarked().then(() => alive && force((n) => n + 1));
-        return () => {
-            alive = false;
-        };
-    }, []);
-
-    const source = (ctx.node.metadata?.content as string | undefined) || "";
-    const html = renderMarkdown(source);
-
-    useEffect(() => {
-        const el = ref.current;
-        if (!el || lastHtml.current === html) return; // 内容没变:不动 DOM,已加载的图片保持原样
-        el.innerHTML = html;
-        lastHtml.current = html;
-    }, [html]);
+        const markdown = typeof source === "string" && source ? source : "*选中节点,点上方工具条的 ✎ 编辑 Markdown*";
+        const fragment = DOMPurify.sanitize(marked.parse(markdown, { async: false }), {
+            RETURN_DOM_FRAGMENT: true,
+            ALLOWED_TAGS: ["p", "br", "hr", "strong", "em", "del", "blockquote", "pre", "code", "ul", "ol", "li", "h1", "h2", "h3", "h4", "h5", "h6", "table", "thead", "tbody", "tr", "th", "td", "a", "img", "input"],
+            ALLOWED_ATTR: ["href", "src", "alt", "title", "start", "align", "type", "checked", "disabled"],
+            ALLOW_DATA_ATTR: false,
+            ALLOW_ARIA_ATTR: false,
+        });
+        for (const img of fragment.querySelectorAll("img")) img.referrerPolicy = "no-referrer";
+        for (const input of fragment.querySelectorAll("input")) {
+            if (input.type === "checkbox") input.disabled = true;
+            else input.remove();
+        }
+        ref.current?.replaceChildren(fragment);
+    }, [source]);
 
     return <div ref={ref} className="cnv-md" data-canvas-no-zoom onWheel={(e) => e.stopPropagation()} style={{ height: "100%", width: "100%", color: ctx.theme.node.text }} />;
 }
 
 function MarkdownEditor({ ctx }: CanvasNodeContentProps) {
-    const value = (ctx.node.metadata?.content as string | undefined) || "";
+    const content = ctx.node.metadata?.content;
+    const value = typeof content === "string" ? content : "";
     return (
         <textarea
             autoFocus
@@ -88,7 +51,7 @@ function MarkdownContent({ ctx }: CanvasNodeContentProps) {
 export default definePlugin({
     id: "markdown",
     name: "Markdown 节点",
-    version: "1.1.0",
+    version: "1.1.1",
     description: "在画布中编辑与渲染 Markdown",
     css,
     nodes: [

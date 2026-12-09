@@ -158,6 +158,11 @@ console.log("\n[2] PostgreSQL 必填项");
 
 console.log("\n[3] PGSSL 严格解析");
 {
+  const r = await probe({ NODE_ENV: "production", LIHUO_DB_DRIVER: "postgres", PGSSL: "false", PGPASSWORD: "fixture", PGDATABASE: "fixture", LIHUO_CSRF_ENFORCE: "false", NEW_API_ALLOW_INSECURE: "true", NEW_API_BASE_URL: "http://gateway.test", NEW_API_KEY: "fixture", LIHUO_MOCK_GATEWAY: "false" });
+  check("生产 PG 拒绝明文", /PGSSL=verify-full/.test(criticalOf(r)));
+  check("生产 CSRF 与网关 HTTPS 不能关闭", r.json.problems.some(x => x.includes("CSRF")) && r.json.problems.some(x => x.includes("上游网关必须是 https")));
+}
+{
   const r = await probe({ PGSSL: "maybe" });
   check("非法 PGSSL → 致命错误", /PGSSL/.test(criticalOf(r)) && /不支持/.test(criticalOf(r)), criticalOf(r));
   check("非法 PGSSL 不当作 verify", r.json?.ssl?.mode === "off", JSON.stringify(r.json?.ssl));
@@ -186,7 +191,7 @@ console.log("\n[4] 生产环境 no-verify 授权");
 }
 {
   const r = await probe({ NODE_ENV: "production", PGSSL: "no-verify", PGSSL_ALLOW_INSECURE: "true" });
-  check("生产 no-verify + 显式授权 → 放行", !/PGSSL=no-verify/.test(criticalOf(r)), criticalOf(r));
+  check("生产 no-verify + 旧例外开关 → 拒绝", /PGSSL=no-verify/.test(criticalOf(r)), criticalOf(r));
 }
 {
   const r = await probe({ NODE_ENV: "production", PGSSL: "true" });

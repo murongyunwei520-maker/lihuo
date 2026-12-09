@@ -43,12 +43,14 @@ export function useLoad<T>(loader: () => Promise<T>) {
 }
 
 /** 内部以「分」记账，展示换算成元 */
-export function money(cents: number): string {
-    return `¥${(cents / 100).toFixed(2)}`;
+export function money(cents: number | null | undefined): string {
+    return typeof cents === "number" && Number.isFinite(cents) ? `¥${(cents / 100).toFixed(2)}` : "—";
 }
 
-export function time(sec: number): string {
-    return new Date(sec * 1000).toLocaleString("zh-CN", { hour12: false });
+export function time(sec: number | null | undefined): string {
+    if (typeof sec !== "number" || !Number.isFinite(sec)) return "—";
+    const date = new Date(sec * 1000);
+    return Number.isFinite(date.getTime()) ? date.toLocaleString("zh-CN", { hour12: false, timeZone: "Asia/Shanghai" }) : "—";
 }
 
 export function PageHead({ title, desc, extra }: { title: string; desc: string; extra?: ReactNode }) {

@@ -9,9 +9,9 @@ for /f "tokens=5" %%P in ('netstat -ano ^| findstr /r /c:":%PORT% .*LISTENING"')
 )
 
 if defined FOUND (
-    echo [Lihuo] Server on port %PORT% stopped.
+    echo [movra] Server on port %PORT% stopped.
 ) else (
-    echo [Lihuo] Nothing is listening on port %PORT%.
+    echo [movra] Nothing is listening on port %PORT%.
 )
 
 ping -n 4 127.0.0.1 >nul

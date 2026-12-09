@@ -30,6 +30,7 @@ type CanvasNodeHoverToolbarProps = {
     onCrop: (node: CanvasNodeData) => void;
     onSplit: (node: CanvasNodeData) => void;
     onUpscale: (node: CanvasNodeData) => void;
+    onUpgradeVideo: (node: CanvasNodeData) => void;
     onSuperResolve: (node: CanvasNodeData) => void;
     onAngle: (node: CanvasNodeData) => void;
     onViewImage: (node: CanvasNodeData) => void;
@@ -68,6 +69,7 @@ export function CanvasNodeHoverToolbar({
     onCrop,
     onSplit,
     onUpscale,
+    onUpgradeVideo,
     onSuperResolve,
     onAngle,
     onViewImage,
@@ -143,6 +145,7 @@ export function CanvasNodeHoverToolbar({
         { id: "delete", title: t("canvas.nodeToolbar.removeTitle"), label: t("common.delete"), icon: <Trash2 className="size-4" />, onClick: () => onDelete(node), danger: true },
     ];
     const nodeToolbarTools: ToolbarTool[] = [
+        ...(hasVideo && node.metadata?.doubaoVideoSource?.upgradeSupported ? [{ id: "upgradeVideo", title: node.metadata.videoUpgrade?.error || "复用原账号升级清晰度", label: node.metadata.videoUpgrade?.status === "running" ? "升级中·查询" : node.metadata.videoUpgrade?.status === "paused" ? "升级暂停·恢复" : "升级清晰度", icon: <RefreshCw className="size-4" />, onClick: () => onUpgradeVideo(node) }] : []),
         ...(canQueryVideoTask ? [{ id: "queryVideoTask", title: t("canvas.nodeToolbar.queryVideoTaskTitle"), label: t("canvas.nodeToolbar.queryVideoTask"), icon: <RefreshCw className="size-4" />, onClick: () => onRetry(node) }] : []),
         ...(canRetry ? [{ id: "retry", title: t("canvas.nodeToolbar.retryTitle"), label: t("canvas.node.retry"), icon: <RefreshCw className="size-4" />, onClick: () => onRetry(node) }] : []),
         ...(hasImage || hasVideo || isText ? [{ id: "saveAsset", title: t("common.addToAssets"), label: t("canvas.nodeToolbar.saveAsset"), icon: <FolderPlus className="size-4" />, onClick: () => onSaveAsset(node) }] : []),

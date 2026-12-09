@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 import { App, Button, Modal, Tag, Tooltip } from "antd";
 import { Clapperboard, FileText, Layers3, Pause, Play, RotateCcw, Square, SlidersHorizontal, TriangleAlert } from "lucide-react";
 
-import { adaptationHandoff, adaptationReviewProgress } from "@/lib/studio/adaptation-workspace";
+import { adaptationReviewProgress } from "@/lib/studio/adaptation-workspace";
+import { isLegacyStudioEpisode } from "@/lib/studio/legacy-content";
+import { validateStage2BHandoff } from "@/lib/studio/stage2b-handoff";
 import { novelTextModelRuntime, type NovelTextModelRuntime } from "@/lib/studio/novel-model";
 import { confirmProductionJobResult, pauseProductionQueue, resumeProductionQueue, retryProductionJobs, stopProductionQueue, ensureStage3Episodes } from "@/lib/studio/production-actions";
 import { selectReviewJobs } from "@/lib/studio/production-workspace";
@@ -35,7 +37,8 @@ export function Stage3Workspace({ project, episode, view, onViewChange, onOpenEp
     const [runtime, setRuntime] = useState<NovelTextModelRuntime | null>(null);
     const [runtimeError, setRuntimeError] = useState("");
     const [reviewOpen, setReviewOpen] = useState(false);
-    const handoff = useMemo(() => (project.adaptation ? adaptationHandoff(project.adaptation, project.id, project.novelAnalysis?.version ?? 0) : undefined), [project.adaptation, project.id, project.novelAnalysis?.version]);
+    const handoffValidation = useMemo(() => validateStage2BHandoff(project), [project]);
+    const handoff = handoffValidation.ok ? handoffValidation.handoff : undefined;
     const modelProfileKey = useMemo(() => JSON.stringify(project.modelProfiles), [project.modelProfiles]);
 
     useEffect(() => {
@@ -48,16 +51,26 @@ export function Stage3Workspace({ project, episode, view, onViewChange, onOpenEp
         return () => { alive = false; };
     }, [project.id, project.settings.textModel, modelProfileKey]);
 
-    if (!project.adaptation) {
-        return <EmptyStage3 title="还没有短剧改编数据" description="Stage 3 必须消费 Stage 2B handoff，不会重新读原著自行猜一套规划。先完成全剧蓝图与分集规划。" action={<Button onClick={onOpenPreviousStep}>回到第二阶段</Button>} />;
-    }
-
-    if (!handoff) {
-        return <EmptyStage3 title="Stage 2B handoff 不完整" description="缺少全剧蓝图或分集规划。Stage 3 不会绕过 2B 自行规划，也不会生成正式剧本。" action={<Button onClick={onOpenPreviousStep}>回到 2B 检查</Button>} />;
+    if (!handoffValidation.ok || !handoff) {
+        const details = handoffValidation.errors.length
+            ? handoffValidation.errors.slice(0, 8).map((item) => <li key={`${item.code}-${item.episodeNumber ?? "all"}-${item.message}`}>{item.message}</li>)
+            : [<li key="empty">Stage 2B 还没有可交接的正式数据。</li>];
+        return (
+            <EmptyStage3
+                title={`Stage 2B handoff 不完整（${handoffValidation.errors.length} 项）`}
+                description="Stage 3 不会临时补蓝图、补分集规划或用空对象绕过检查。请按下列具体缺失项回到对应步骤修复。"
+                action={
+                    <div className="stage3-empty-repair">
+                        <ul className="stage3-empty-list">{details}</ul>
+                        <Button onClick={onOpenPreviousStep}>回到 2B 检查</Button>
+                    </div>
+                }
+            />
+        );
     }
 
     const aligned = handoff.episodePlans
-        .map((plan) => ({ plan, episode: project.episodes.find((item) => item.no === plan.episodeNumber) }))
+        .map((plan) => ({ plan, episode: project.episodes.find((item) => item.no === plan.episodeNumber && !isLegacyStudioEpisode(item)) }))
         .filter((item): item is { plan: StudioEpisodePlan; episode: StudioEpisode } => Boolean(item.episode));
 
     const materializeEpisodes = () => {
@@ -77,7 +90,7 @@ export function Stage3Workspace({ project, episode, view, onViewChange, onOpenEp
         );
     }
 
-    const review = adaptationReviewProgress(project.adaptation);
+    const review = adaptationReviewProgress(project.adaptation!);
     const allJobs = project.production?.jobs ?? [];
     const jobs = trackedJobs(allJobs);
     const running = jobs.find((job) => job.status === "running" || job.status === "submitting");

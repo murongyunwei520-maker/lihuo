@@ -1,3 +1,4 @@
+import { useBridgeProject } from "./use-bridge-project";
 import { create } from "zustand";
 
 import { byokApi } from "@/services/api/byok";
@@ -20,7 +21,7 @@ type AuthStore = {
     /** 个人资料更新后同步到本地会话，避免整页刷新 */
     applyUser: (user: SessionUser) => void;
     refresh: () => Promise<void>;
-    signIn: (username: string, password: string) => Promise<void>;
+    signIn: (username: string, password: string, initializationToken?: string) => Promise<void>;
     signUp: (input: { username: string; password: string; email: string; inviteCode?: string }) => Promise<void>;
     signOut: () => Promise<void>;
 };
@@ -75,8 +76,8 @@ export const useAuthStore = create<AuthStore>((set) => ({
         }
     },
 
-    signIn: async (username, password) => {
-        const user = await apiLogin(username, password);
+    signIn: async (username, password, initializationToken) => {
+        const user = await apiLogin(username, password, initializationToken);
         set({ status: "authenticated", user });
         await syncCloudModels();
     },
@@ -100,3 +101,7 @@ export const useAuthStore = create<AuthStore>((set) => ({
 export function currentUser(): SessionUser | null {
     return useAuthStore.getState().user;
 }
+
+useAuthStore.subscribe((state, previous) => {
+    if (state.user?.id !== previous.user?.id) useBridgeProject.getState().select(null);
+});

@@ -60,7 +60,7 @@ export function CanvasDoubaoAccountsPanel({ embedded = false }: { provider?: Bri
     const [refreshing, setRefreshing] = useState(false);
     const [error, setError] = useState("");
     const [qrAccount, setQrAccount] = useState<DoubaoAccount | null>(null);
-    const [qrBust, setQrBust] = useState(() => Date.now());
+    const [qrBust, setQrBust] = useState(0);
     const [qrState, setQrState] = useState("starting");
     // 桥接给的状态文案（例如「正在打开 dola.com…」「请用手机 Dola App 扫码」），Dola 首次取码较慢时很有用
     const [qrMessage, setQrMessage] = useState("");
@@ -123,7 +123,7 @@ export function CanvasDoubaoAccountsPanel({ embedded = false }: { provider?: Bri
                 .then(({ status }) => {
                     setQrState(status.state);
                     setQrMessage(status.message || "");
-                    setQrBust(Date.now());
+                    setQrBust(Number(status.shot || 0));
                     if (status.state === "logged_in") {
                         message.success(`「${qrAccount.name}」登录成功`);
                         setQrAccount(null);
@@ -141,7 +141,7 @@ export function CanvasDoubaoAccountsPanel({ embedded = false }: { provider?: Bri
     const openLogin = async (account: DoubaoAccount) => {
         setQrAccount(account);
         setQrState("starting");
-        setQrBust(Date.now());
+        setQrBust(0);
         await startQrLogin(account.id).catch(() => message.error("获取二维码失败"));
     };
 
@@ -273,14 +273,15 @@ export function CanvasDoubaoAccountsPanel({ embedded = false }: { provider?: Bri
             <Modal open={Boolean(qrAccount)} onCancel={() => setQrAccount(null)} footer={null} width={360} centered title={`登录${qrAccount ? PROVIDER_META[providerOf(qrAccount)].name : "账号"} · ${qrAccount?.name ?? ""}`}>
                 <div className="flex flex-col items-center gap-2 py-1">
                     <div className="grid size-[208px] place-items-center overflow-hidden rounded-xl border border-slate-200 bg-white p-1.5 dark:border-white/10">
-                        {qrAccount ? <img src={qrImageUrl(qrAccount.id, qrBust)} alt="登录二维码" className="size-full object-contain" /> : null}
+                        {qrAccount && qrBust > 0 ? <img src={qrImageUrl(qrAccount.id, qrBust)} alt="登录二维码" className="size-full object-contain" /> : null}
                     </div>
                     <p className="text-[12px] text-slate-500 dark:text-white/55">{qrState === "logged_in" ? "登录成功" : qrMessage || `用手机${qrAccount ? PROVIDER_META[providerOf(qrAccount)].name : ""} App 扫码，过期会自动换码`}</p>
                     <Button
                         size="small"
                         onClick={() => {
                             if (!qrAccount) return;
-                            void startQrLogin(qrAccount.id).then(() => setQrBust(Date.now()));
+                            setQrBust(0);
+                            void startQrLogin(qrAccount.id, true).catch(() => message.error("刷新二维码失败"));
                         }}
                     >
                         刷新二维码

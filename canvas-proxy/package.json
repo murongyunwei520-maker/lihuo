@@ -16,9 +16,13 @@
     "start": "node index.js"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=18.17"
   },
   "publishConfig": {
     "access": "public"
+  },
+  "dependencies": {
+    "ipaddr.js": "2.5.0",
+    "undici": "6.29.2"
   }
 }

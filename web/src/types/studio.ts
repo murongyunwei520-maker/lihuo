@@ -28,7 +28,7 @@ export type DramaProjectStatus =
     | "paused"
     | "failed";
 
-export type DramaModelCapability = "text" | "image" | "video";
+export type DramaModelCapability = "text" | "image" | "video" | "audio";
 
 /** 只存渠道与模型身份，不存任何 API Key。 */
 export type DramaModelSelection = {
@@ -61,16 +61,16 @@ export type DramaStepStates = Record<DramaStep, DramaStepStatus>;
 export const DRAMA_STEP_KEYS: DramaStep[] = ["analysis", "assets", "script", "review", "video"];
 
 export const DRAMA_STEP_LABEL: Record<DramaStep, string> = {
-    analysis: "AI 小说分析",
-    assets: "角色与场景资产",
+    analysis: "剧本",
+    assets: "资产库",
     script: "分集剧本与分镜",
     review: "分镜审核与调整",
     video: "视频生成",
 };
 
 export const DRAMA_STEP_SHORT_LABEL: Record<DramaStep, string> = {
-    analysis: "小说分析",
-    assets: "角色场景",
+    analysis: "剧本",
+    assets: "资产库",
     script: "剧本分镜",
     review: "分镜审核",
     video: "视频生成",
@@ -96,6 +96,41 @@ export const EMPTY_DRAMA_MODEL_PROFILES: DramaModelProfiles = {
 
 export type StudioAssetKind = "character" | "scene" | "costume" | "prop";
 
+/**
+ * 人物一致性三层：本体只有一份，造型与状态都挂在本体下。
+ * 同一人物第一集白衣、第五集黑衣属于两个 look，不是两个人物。
+ */
+export type StudioAssetLayer = "identity" | "look" | "state";
+
+export const STUDIO_ASSET_LAYER_LABEL: Record<StudioAssetLayer, string> = {
+    identity: "人物本体",
+    look: "服装造型",
+    state: "特殊状态",
+};
+
+export const STUDIO_ASSET_LAYER_HINT: Record<StudioAssetLayer, string> = {
+    identity: "固定脸型、五官、发型、体型；全剧唯一，不随剧情变化。",
+    look: "同一人物在不同剧情阶段的服装造型，必须继承本体五官与体型。",
+    state: "受伤、战斗、变身等临时状态，必须继承本体五官与体型。",
+};
+
+/** 人物图生成形式；生成前由用户显式选择，不默认批量出图。 */
+export type StudioCharacterForm = "portrait" | "sheet" | "split";
+
+export const STUDIO_CHARACTER_FORM_LABEL: Record<StudioCharacterForm, string> = {
+    portrait: "人物立绘",
+    sheet: "基础角色版",
+    split: "脸身分离角色版",
+};
+
+export const STUDIO_CHARACTER_FORM_HINT: Record<StudioCharacterForm, string> = {
+    portrait: "单张全身立绘，纯色背景，出图快，适合先定气质。",
+    sheet: "左侧大幅面部特写 + 正面 / 侧面 / 背面三格全身，灰底带标注，作为全剧一致性基准。",
+    split: "与基础角色版同构图，但正面、侧面两格不画头部；面部特写与背面全身保持不变，脸与身分别锁定。",
+};
+
+export const STUDIO_CHARACTER_FORMS: StudioCharacterForm[] = ["portrait", "sheet", "split"];
+
 export type StudioMediaKind = "image" | "video" | "audio" | "narration" | "sfx";
 
 export type StudioMediaStatus = "idle" | "queued" | "running" | "succeeded" | "failed" | "stale";
@@ -116,6 +151,9 @@ export type StudioMediaVersion = {
     assetVersionIds?: Record<string, string>;
     /** 对应的全局任务 id，方便从任务中心追到产物。 */
     generationId?: string;
+    /** Stage 5.2：产物绑定的正式交接身份；旧任务不得写入新 handoff。 */
+    handoffId?: string;
+    storyboardVersion?: number;
     createdAt: string;
 };
 
@@ -291,6 +329,9 @@ export type StudioShot = {
         prompt: string;
         params?: Record<string, string>;
         createdAt: string;
+        /** 4F：提交时绑定的正式交接对象；旧任务可能缺失。 */
+        handoffId?: string;
+        storyboardVersion?: number;
     };
     /** 关联的画布节点 id（Workflow 回传时用）。 */
     workflowNodeId?: string;
@@ -321,8 +362,102 @@ export type StudioAsset = {
     voiceId?: string;
     audioSampleRef?: string;
     archived?: boolean;
+    /** 人物一致性分层；非人物资产不写。旧资产缺省按本体处理。 */
+    layer?: StudioAssetLayer;
+    /** 造型 / 状态资产指向的人物本体资产 id。 */
+    ownerAssetId?: string;
+    /** 剧情阶段标签，例如「第 1 集 · 白衣」。 */
+    stageLabel?: string;
+    /** 该造型 / 状态适用的集号。 */
+    episodeNos?: number[];
+    /** 人物图生成形式；未选择时不允许直接生成。 */
+    generationForm?: StudioCharacterForm;
+    /** 本资产出图比例；留空继承项目图片比例。构图按这个比例排版。 */
+    imageRatio?: string;
+    /** 用户确认这条资产设定的时间。 */
+    settingConfirmedAt?: string;
+    /** 资产来源：AI 分析提取 / 用户新建 / 拆镜草稿。 */
+    origin?: "analysis" | "manual" | "production";
+    /** 对应的分析对象 id（人物 / 地点 / 世界观条目）。 */
+    sourceId?: string;
     createdAt: string;
     updatedAt: string;
+};
+
+/** 创作起点：上传已有剧本，或由用户选定文本模型做灵感创作。 */
+export type StudioScriptOriginKind = "upload" | "inspiration";
+
+export type StudioInspirationDraft = {
+    id: string;
+    idea: string;
+    requirements: string;
+    /** 生成时使用的模型快照；模型由用户选择，不固定。 */
+    model: { option: string; channelId: string; modelId: string; label: string };
+    text: string;
+    versions: { id: string; text: string; note: string; createdAt: string }[];
+    status: "idle" | "running" | "ready" | "failed" | "cancelled";
+    error?: string;
+    createdAt: string;
+    updatedAt: string;
+};
+
+export type StudioScriptOrigin = {
+    kind: StudioScriptOriginKind;
+    /** 用户确认剧本的时间；确认后才允许进入 AI 分析。 */
+    confirmedAt?: string;
+    /** 确认时对应的原文 hash；原文变化后确认自动失效。 */
+    confirmedHash?: string;
+    inspiration?: StudioInspirationDraft;
+    updatedAt: string;
+};
+
+/** AI 提取、用户可增删改的资产提案；确认后才落成正式资产。 */
+export type StudioAssetPlanItem = {
+    id: string;
+    kind: StudioAssetKind;
+    layer?: StudioAssetLayer;
+    name: string;
+    role: string;
+    description: string;
+    age: string;
+    face: string;
+    hair: string;
+    body: string;
+    costume: string;
+    layout: string;
+    environment: string;
+    material: string;
+    stageLabel?: string;
+    episodeNos?: number[];
+    /** 造型 / 状态指向的本体提案 id。 */
+    ownerItemId?: string;
+    source?: { type: "character" | "scene" | "world"; id: string };
+    origin: "analysis" | "manual";
+    decision: "pending" | "accepted" | "rejected";
+    /** 已落成的正式资产 id。 */
+    assetId?: string;
+};
+
+export type StudioAssetPlan = {
+    version: number;
+    /** 提取时依据的分析版本。 */
+    analysisVersion?: number;
+    updatedAt: string;
+    /** 用户确认清单并落成资产的时间。 */
+    appliedAt?: string;
+    /** AI 依据完整剧本给出的分集建议；用户确认后才写入改编设置。 */
+    episodeSuggestion?: { count: number; reason: string; acceptedAt?: string };
+    items: StudioAssetPlanItem[];
+};
+
+/** 各阶段的用户确认节点；未确认不得自动消耗额度推进下一阶段。 */
+export type StudioFlowConfirmations = {
+    analysisConfirmedAt?: string;
+    analysisVersion?: number;
+    /** 人物 / 场景 / 道具视觉资产确认，放行分集与分镜生产。 */
+    assetsConfirmedAt?: string;
+    /** 旧项目沿用既有生产流程的豁免记录。 */
+    legacyBypassAt?: string;
 };
 
 export type StudioMusicTrack = {
@@ -340,6 +475,8 @@ export type StudioEpisode = {
     no: number;
     title: string;
     targetSeconds: number;
+    /** 由旧 V2 序列迁移；只用于遗留内容标记与数据隔离，不得被 2B/3 规划复用为新分集。 */
+    legacyOrigin?: "v2";
     /** 分集规划字段。 */
     coreEvent: string;
     mainConflict: string;
@@ -356,6 +493,19 @@ export type StudioEpisode = {
     continuityReport?: { createdAt: string; issues: { level: "error" | "warning" | "info"; message: string }[] };
     createdAt: string;
     updatedAt: string;
+};
+
+export type StudioAnalysisFailurePhase = "import" | "preflight" | "task" | "persistence" | "unknown";
+
+/** 可持久化的分析失败记录；task 失败同时会写入 analysisRuns，preflight 失败只写这里。 */
+export type StudioAnalysisFailure = {
+    phase: StudioAnalysisFailurePhase;
+    message: string;
+    at: string;
+    novelId?: string;
+    novelHash?: string;
+    runId?: string;
+    retryable: boolean;
 };
 
 export type StudioProject = {
@@ -399,19 +549,33 @@ export type StudioProject = {
     /** 小说分析任务记录；包含分块断点，刷新后恢复为 interrupted/unknown。 */
     analysisRuns?: NovelAnalysisRun[];
     analysisRunId?: string;
+    /** 分析在创建任务记录前就可能失败（模型账号/Bridge 预检）。失败原因必须持久化，不能只留在页面 toast。 */
+    analysisFailure?: StudioAnalysisFailure;
     /** 第一阶段接入小说文档库后写入；阶段 1 不创建。 */
     novelId?: string;
+    /** 创作起点：上传剧本或灵感创作；确认后才允许 AI 分析。 */
+    scriptOrigin?: StudioScriptOrigin;
+    /** AI 提取的资产清单；用户增删改并确认后才落成正式资产。 */
+    assetPlan?: StudioAssetPlan;
+    /** 阶段确认节点；旧项目用 legacyBypassAt 豁免，不强制重走新流程。 */
+    flowConfirmations?: StudioFlowConfirmations;
     workflowRunId?: string;
     workflowRun?: DramaWorkflowRun;
     /** 从旧版序列迁移而来时记录来源 id，便于追溯。 */
     legacySequenceId?: string;
+    /** 用户已明确确认“保留旧项目遗留内容”；只记录保留决定，不删除、不合并旧分集。 */
+    legacyContentReview?: {
+        mode: "retained";
+        acknowledgedAt: string;
+        note?: string;
+    };
     createdAt: string;
     updatedAt: string;
 };
 
 export type StudioTaskKind = "text" | "image" | "video" | "audio" | "analysis" | "agent";
 
-export type StudioTaskStatus = "pending" | "submitting" | "queued" | "running" | "succeeded" | "failed" | "cancelling" | "cancelled" | "canceled" | "retrying" | "unknown" | "interrupted";
+export type StudioTaskStatus = "pending" | "submitting" | "queued" | "running" | "succeeded" | "failed" | "failed_before_remote" | "result_invalid" | "cancelling" | "cancelled" | "canceled" | "retrying" | "unknown" | "interrupted";
 
 export type StudioTaskRemote = {
     provider: "openai" | "gemini" | "plugin" | "doubao" | "cloud";
@@ -441,6 +605,14 @@ export type StudioTaskInput = {
 
 export type StudioTaskSubmitState = "not_submitted" | "submitting" | "submitted" | "unknown";
 
+/** 远端核对只做查询，不创建任务；记录查询结果，便于刷新后判断任务状态来源。 */
+export type StudioTaskRemoteCheck = {
+    checkedAt: string;
+    action: "check" | "resume";
+    jobStatus: "queued" | "running" | "succeeded" | "failed" | "not_found" | "query_failed";
+    message: string;
+};
+
 export type StudioTaskCancelRequest = {
     requestedAt: string;
     requestedBy: string;
@@ -451,6 +623,16 @@ export type StudioTaskCancelRequest = {
     confirmedBy?: string;
     confirmMethod?: "manual" | "remote_api";
     note?: string;
+};
+
+/** 人工释放 submitted / unknown 占位的审计记录；没有核对依据不允许写入。 */
+export type StudioTaskReservationRelease = {
+    releasedAt: string;
+    releasedBy: string;
+    originalTaskId: string;
+    remoteTaskId?: string;
+    evidence: string;
+    source: "manual";
 };
 
 export type StudioTask = StudioTaskInput & {
@@ -465,6 +647,10 @@ export type StudioTask = StudioTaskInput & {
     note?: string;
     /** 取消是本地等待、人工核验还是远端 API 确认；不得互相冒充。 */
     cancelRequest?: StudioTaskCancelRequest;
+    /** 最近一次人工核对远端的查询结果；只证明查询过，不等于重新提交。 */
+    remoteCheck?: StudioTaskRemoteCheck;
+    /** 人工核对远端确实不存在后释放占位的审计记录。 */
+    reservationRelease?: StudioTaskReservationRelease;
     /** 远端提交边界：页面刷新/卸载后据此判断能否安全重试。 */
     submitState?: StudioTaskSubmitState;
     submitStartedAt?: string;

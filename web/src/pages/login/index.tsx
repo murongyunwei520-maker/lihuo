@@ -1,3 +1,4 @@
+import { APP_BRAND } from "@/constant/app";
 import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Alert, Button, Form, Input } from "antd";
@@ -18,13 +19,14 @@ import { useAuthStore } from "@/stores/use-auth-store";
 const DEFAULT_NEXT = "/canvas";
 
 function safeNext(raw: string | null): string {
-    if (!raw || !raw.startsWith("/") || raw.startsWith("//")) return DEFAULT_NEXT;
+    if (!raw || !/^\/(?![/\\])/.test(raw)) return DEFAULT_NEXT;
     return raw;
 }
 
 interface LoginValues {
     username: string;
     password: string;
+    initializationToken?: string;
 }
 
 interface RegisterValues extends LoginValues {
@@ -40,10 +42,12 @@ function AuthForm({ mode, onSwitch }: { mode: "login" | "register"; onSwitch: (m
     const signUp = useAuthStore((state) => state.signUp);
 
     const [error, setError] = useState<string | null>(null);
+    const [needsInitialization, setNeedsInitialization] = useState(false);
     const [pending, setPending] = useState(false);
 
     const handleError = (e: unknown) => {
         if (e instanceof ServerApiError) {
+            if (e.code === "admin_initialization_required") setNeedsInitialization(true);
             if (e.code === "register_disabled") {
                 setError("当前未开放自助注册，请联系管理员开通账号");
                 return;
@@ -58,7 +62,7 @@ function AuthForm({ mode, onSwitch }: { mode: "login" | "register"; onSwitch: (m
         setError(null);
         setPending(true);
         try {
-            await signIn(values.username.trim(), values.password.trim());
+            await signIn(values.username.trim(), values.password.trim(), values.initializationToken?.trim());
             navigate(safeNext(params.get("next")), { replace: true });
         } catch (e) {
             handleError(e);
@@ -72,7 +76,7 @@ function AuthForm({ mode, onSwitch }: { mode: "login" | "register"; onSwitch: (m
         setPending(true);
         try {
             await signUp({ username: values.username.trim(), password: values.password.trim(), email: values.email.trim(), inviteCode: values.inviteCode?.trim() });
-            navigate(safeNext(params.get("next")), { replace: true });
+            navigate(`/verify-email?next=${encodeURIComponent(safeNext(params.get("next")))}`, { replace: true });
         } catch (e) {
             handleError(e);
         } finally {
@@ -85,13 +89,18 @@ function AuthForm({ mode, onSwitch }: { mode: "login" | "register"; onSwitch: (m
             {error && <Alert type="error" message={error} showIcon style={{ marginBottom: 16 }} />}
 
             {mode === "login" ? (
-                <Form<LoginValues> layout="vertical" requiredMark={false} onFinish={onLogin} initialValues={{ username: "", password: "" }}>
-                    <Form.Item name="username" label="用户名" rules={[{ required: true, message: "请输入用户名" }]}>
+                <Form<LoginValues> layout="vertical" requiredMark={false} onFinish={onLogin} initialValues={{ username: "", password: "" }} onValuesChange={(changed) => { if ("username" in changed) setNeedsInitialization(false); }}>
+                    <Form.Item name="username" label="用户名或已验证邮箱" rules={[{ required: true, message: "请输入用户名或邮箱" }]}>
                         <Input autoComplete="username" autoFocus disabled={pending} />
                     </Form.Item>
                     <Form.Item name="password" label="密码" rules={[{ required: true, message: "请输入密码" }]}>
                         <Input.Password autoComplete="current-password" disabled={pending} />
                     </Form.Item>
+                    {needsInitialization && (
+                        <Form.Item name="initializationToken" preserve={false} label="管理员一次性初始化凭据" rules={[{ required: true, message: "请输入独立渠道交付的初始化凭据" }]}>
+                            <Input.Password autoComplete="off" disabled={pending} />
+                        </Form.Item>
+                    )}
                     <Button type="primary" htmlType="submit" block loading={pending}>
                         登录
                     </Button>
@@ -174,13 +183,17 @@ function AuthForm({ mode, onSwitch }: { mode: "login" | "register"; onSwitch: (m
 
 export default function LoginPage() {
     const [mode, setMode] = useState<"login" | "register">("login");
+    const navigate = useNavigate();
 
     return (
         <AuthShell
-            title={mode === "login" ? "登录离火" : "创建账号"}
-            description={mode === "login" ? "登录后创作、保存与生成都在云端完成" : "注册后即可获得平台模型额度"}
+            title={mode === "login" ? `登录 ${APP_BRAND.name}` : "创建账号"}
+            description={mode === "register" ? "注册后即可获得平台模型额度" : undefined}
+            backLabel="返回首页"
+            onBack={() => navigate("/", { replace: true })}
         >
             <AuthForm mode={mode} onSwitch={setMode} />
+            {mode === "login" && <Link to="/admin-recovery">恢复管理员安全密钥</Link>}
         </AuthShell>
     );
 }

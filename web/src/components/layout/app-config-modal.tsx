@@ -213,7 +213,7 @@ export function AppConfigPanel({ showDoneButton = false, initialTab = "channels"
                                     type="info"
                                     showIcon
                                     message="云端模式"
-                                    description="模型与上游密钥由离火后端统一托管，浏览器不保存任何 API Key。可用模型由平台注册表下发，登录后自动同步。"
+                                    description="模型与上游密钥由平台后端统一托管，浏览器不保存任何 API Key。可用模型由平台注册表下发，登录后自动同步。"
                                 />
                                 <div className="studio-config-channel flex flex-wrap items-center justify-between gap-3 px-4 py-3">
                                     <div>

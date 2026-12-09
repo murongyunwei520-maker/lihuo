@@ -86,6 +86,12 @@ assert.throws(
     /项目已被其他标签页删除：proj-a/,
 );
 
+// 并行读取可能晚于正式写入返回：旧快照不得把已观察到的较新基线降级。
+const latest = raw([{ id: "proj-a", updatedAt: "v3", title: "A" }]);
+observeStudioStoreRaw(latest);
+observeStudioStoreRaw(raw([{ id: "proj-a", updatedAt: "v2", title: "A" }]));
+assert.doesNotThrow(() => assertNoStaleProjectMetadata(latest, latest));
+
 // 快照丢弃事务：成功、重复、陈旧时间戳与双删竞态。这里是事务语义测试，
 // 不能替代真实浏览器 IndexedDB 测试。
 type SnapshotVersion = { snapshotId: string; snapshotType: "formal" | "backup" | "conflict" };
@@ -241,4 +247,4 @@ const [sameA, sameB] = await Promise.all([
 ]);
 assert.equal([sameA.ok, sameB.ok].filter(Boolean).length, 1, "同一快照重复删除只能成功一次");
 
-console.log(JSON.stringify({ ok: true, tasks: 7, metadataGuards: 3, snapshotDiscards: 7 }));
+console.log(JSON.stringify({ ok: true, tasks: 7, metadataGuards: 4, snapshotDiscards: 7 }));

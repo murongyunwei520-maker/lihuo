@@ -1,8 +1,20 @@
 # 同域部署：静态前端 + /api 反代到后端容器
 # ${API_UPSTREAM} 由容器启动时的 envsubst 替换（默认 http://api:3100）
+# 保留原请求路径，排除查询参数、Referer 与任意客户端请求头。
+map $request_uri $movra_log_path {
+    ~^([^?]*) $1;
+}
+log_format movra_access escape=json '{"method":"$request_method","path":"$movra_log_path","status":$status,"bytes":$body_bytes_sent,"time":"$time_iso8601","remote":"$remote_addr"}';
+
+map $uri $movra_static_csp {
+    default "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' https:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'";
+    include /etc/nginx/movra-workers/*.map;
+}
+
 server {
     listen 3000;
     server_name _;
+    access_log /var/log/nginx/access.log movra_access;
     root /usr/share/nginx/html;
     index index.html;
     server_tokens off;
@@ -41,7 +53,7 @@ server {
         add_header X-Frame-Options "DENY" always;
         add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()" always;
         # 主题初始化脚本已抽成 /theme-init.js，因此可以禁用内联脚本
-        add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' https:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'" always;
+        add_header Content-Security-Policy $movra_static_csp always;
         try_files $uri $uri/ /index.html;
     }
 

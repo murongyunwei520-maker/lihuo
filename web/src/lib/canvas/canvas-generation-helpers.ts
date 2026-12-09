@@ -1,7 +1,9 @@
 import { defaultConfig, resolveModelForCapability, type AiConfig } from "@/stores/use-config-store";
 import i18n from "@/i18n";
 import { ensureImagePreview, resolveImageUrl, uploadImage } from "@/services/image-storage";
-import { resolveMediaUrl } from "@/services/file-storage";
+import { getMediaBlob, resolveMediaUrl, uploadMediaFile } from "@/services/file-storage";
+import { bridgeVideoFile, getJob, verifiedVideoReference } from "@/services/api/doubao-bridge";
+import { storeGeneratedVideo } from "@/services/api/video";
 import { imageMetadata, referenceUrl } from "@/lib/canvas/canvas-node-factory";
 import type { NodeGenerationInput } from "@/components/canvas/canvas-node-generation";
 import type { CanvasNodeGenerationMode } from "@/components/canvas/canvas-node-prompt-panel";
@@ -47,13 +49,44 @@ export async function hydrateCanvasImages(nodes: CanvasNodeData[]) {
         nodes.map(async (node) => {
             const metadata = node.metadata;
             const content = metadata?.content;
-            if ((node.type === CanvasNodeType.Video || node.type === CanvasNodeType.Audio) && metadata?.storageKey) return { ...node, metadata: { ...metadata, content: await resolveMediaUrl(metadata.storageKey, content) } };
+            if (node.type === CanvasNodeType.Video || node.type === CanvasNodeType.Audio) {
+                const bridgeFile = node.type === CanvasNodeType.Video && content && bridgeVideoFile(content);
+                if (bridgeFile && content && !metadata?.storageKey) {
+                    try {
+                        const job = await getJob(bridgeFile.jobId);
+                        if (!job || job.status !== "succeeded" || (job.nodeId && job.nodeId !== node.id)) return node;
+                        const source = verifiedVideoReference(job, bridgeFile.index);
+                        if (metadata?.doubaoVideoSource && metadata.doubaoVideoSource.assetId !== source?.assetId) return node;
+                        const video = await storeGeneratedVideo({ url: content, doubaoVideoSource: source });
+                        return { ...node, metadata: { ...metadata, content: video.url, storageKey: video.storageKey, doubaoVideoSource: source } };
+                    } catch {
+                        return node;
+                    }
+                }
+                if (metadata?.storageKey) {
+                    const restored = await resolveMediaUrl(metadata.storageKey, content);
+                    const source = metadata.doubaoVideoSource ?? (node.type === CanvasNodeType.Video && metadata.videoTaskProvider === "doubao" && metadata.videoTaskId
+                        ? await restoreDoubaoSource(metadata.videoTaskId, metadata.storageKey)
+                        : undefined);
+                    return { ...node, metadata: { ...metadata, content: restored, doubaoVideoSource: source } };
+                }
+                if (content?.startsWith("data:")) {
+                    const uploaded = await uploadMediaFile(content, node.type === CanvasNodeType.Video ? "video" : "audio");
+                    return { ...node, metadata: { ...metadata, content: uploaded.url, storageKey: uploaded.storageKey, bytes: uploaded.bytes, mimeType: uploaded.mimeType } };
+                }
+                return node;
+            }
             // 云端 payload 里 content 会被清空、只留 storageKey，这里按 key 重新解析
-            if (node.type !== CanvasNodeType.Image || !metadata) return node;
-            if (!content && !metadata.storageKey) return node;
+            if ((node.type !== CanvasNodeType.Image && node.type !== "lihuo:storyboard") || !metadata) return node;
+
             const images = await Promise.all(
                 (metadata.images || []).map(async (image) => {
                     if (!image.content && !image.storageKey) return image;
+                    if (!image.storageKey && image.content?.startsWith("data:image/")) {
+                        const uploaded = await uploadImage(image.content);
+                        void ensureImagePreview(uploaded.storageKey);
+                        return { ...image, content: uploaded.url, storageKey: uploaded.storageKey, naturalWidth: uploaded.width, naturalHeight: uploaded.height, bytes: uploaded.bytes, mimeType: uploaded.mimeType };
+                    }
                     void ensureImagePreview(image.storageKey);
                     return { ...image, content: await resolveImageUrl(image.storageKey, image.content) };
                 }),
@@ -62,10 +95,43 @@ export async function hydrateCanvasImages(nodes: CanvasNodeData[]) {
                 void ensureImagePreview(metadata.storageKey);
                 return { ...node, metadata: { ...metadata, content: await resolveImageUrl(metadata.storageKey, content), images } };
             }
-            if (!content || !content.startsWith("data:image/")) return node;
-            return { ...node, metadata: { ...metadata, ...imageMetadata(await uploadImage(content)) } };
+            if (content && content.startsWith("data:image/")) {
+                return { ...node, metadata: { ...metadata, ...imageMetadata(await uploadImage(content)), images } };
+            }
+            const primary = images.find((image) => image.id === metadata.primaryImageId && (image.content || image.storageKey)) || images.find((image) => image.content || image.storageKey);
+            if (primary && (!content || content.startsWith("blob:"))) {
+                return {
+                    ...node,
+                    metadata: {
+                        ...metadata,
+                        content: primary.content,
+                        storageKey: primary.storageKey,
+                        naturalWidth: primary.naturalWidth || metadata.naturalWidth,
+                        naturalHeight: primary.naturalHeight || metadata.naturalHeight,
+                        bytes: primary.bytes || metadata.bytes,
+                        mimeType: primary.mimeType || metadata.mimeType,
+                        images,
+                    },
+                };
+            }
+            return { ...node, metadata: { ...metadata, images } };
         }),
     );
+}
+
+async function restoreDoubaoSource(taskId: string, storageKey: string) {
+    try {
+        const job = await getJob(taskId);
+        if (!job || job.id !== taskId || !job.files.some((file) => file.videoSource?.upgradeSupported)) return;
+        const blob = await getMediaBlob(storageKey);
+        if (!blob) return;
+        const digest = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
+        const assetId = `${taskId}:${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+        const matches = job.files.filter((file) => file.videoSource?.assetId === assetId);
+        if (matches.length === 1) return verifiedVideoReference(job, matches[0].index);
+    } catch {
+        // 无法证明来源时保留原视频，继续等用户从原账号核对。
+    }
 }
 
 export async function hydrateAssistantImages(sessions: CanvasAssistantSession[]) {
@@ -137,22 +203,22 @@ export function hasResumableVideoTask(node: CanvasNodeData) {
 }
 
 export function resetInterruptedGeneration(nodes: CanvasNodeData[]) {
-    return nodes.map((node) =>
-        node.metadata?.status === "loading"
-            ? hasResumableVideoTask(node)
-                ? node
-                : {
-                      ...node,
-                      metadata: {
-                          ...node.metadata,
-                          status: "error" as const,
-                          errorDetails: i18n.t("canvas.generation.interrupted"),
-                          images: node.metadata.images?.map((image) => (image.status === "loading" ? { ...image, status: "error" as const, errorDetails: i18n.t("canvas.generation.interrupted") } : image)),
-                          texts: node.metadata.texts?.map((text) => (text.status === "loading" ? { ...text, status: "error" as const, errorDetails: i18n.t("canvas.generation.interrupted") } : text)),
-                      },
-                  }
-            : node,
-    );
+    return nodes.map((node) => {
+        if (node.metadata?.status !== "loading" || hasResumableVideoTask(node)) return node;
+        const images = node.metadata.images?.map((image) => (image.status === "loading" ? { ...image, status: "error" as const, errorDetails: i18n.t("canvas.generation.interrupted") } : image));
+        const texts = node.metadata.texts?.map((text) => (text.status === "loading" ? { ...text, status: "error" as const, errorDetails: i18n.t("canvas.generation.interrupted") } : text));
+        const hasOutput = Boolean(node.metadata.content) || Boolean(images?.some((image) => image.status === "success" || Boolean(image.content))) || Boolean(texts?.some((text) => text.status === "success" || Boolean(text.content)));
+        return {
+            ...node,
+            metadata: {
+                ...node.metadata,
+                status: hasOutput ? ("success" as const) : ("error" as const),
+                errorDetails: hasOutput ? undefined : i18n.t("canvas.generation.interrupted"),
+                images,
+                texts,
+            },
+        };
+    });
 }
 
 export function isGenerationCanceled(error: unknown) {

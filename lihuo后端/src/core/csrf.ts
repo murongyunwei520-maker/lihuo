@@ -11,11 +11,11 @@ import { ApiError } from "../http/context.ts";
  * - 写操作（POST/PUT/PATCH/DELETE）必须来自可信 Origin；
  * - 浏览器来源还必须带上与 Cookie 一致的 `x-csrf-token`；
  * - 未登录请求不校验 Token（没有可被利用的会话），但仍校验 Origin，防登录 CSRF；
- * - 带签名的直传地址（/api/media/raw）不依赖 Cookie，凭签名授权，单独豁免。
+ * - 媒体直传与支付宝异步通知凭各自的服务端签名校验授权，单独豁免。
  */
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
-const EXEMPT_PATHS = new Set(["/api/media/raw"]);
+const EXEMPT_PATHS = new Set(["/api/media/raw", "/api/payments/alipay/notify"]);
 
 export function trustedOrigins(): string[] {
   const list = (process.env.LIHUO_CORS_ORIGINS ?? "")
@@ -70,11 +70,11 @@ export function csrfGuard(req: FastifyRequest): void {
     throw new ApiError(403, "csrf_origin_rejected", "请求来源不受信任");
   }
 
-  if (!env.csrf.enforce) return;
+  if (!env.csrf.enforce && env.nodeEnv !== "production") return;
 
   // 2) Token：仅对「已带会话 Cookie」的请求强制，避免影响纯签名/无状态调用
   const hasSessionCookie = Boolean(req.cookies?.[env.sessionCookieName]);
-  const isAuthEntry = req.url.startsWith("/api/auth/login") || req.url.startsWith("/api/auth/register");
+  const isAuthEntry = ["/api/auth/login", "/api/auth/register"].includes(req.url.split("?")[0]);
   if (!hasSessionCookie && !isAuthEntry) return;
 
   const cookieToken = req.cookies?.[env.csrf.cookieName];
@@ -82,7 +82,10 @@ export function csrfGuard(req: FastifyRequest): void {
   const provided = Array.isArray(headerToken) ? headerToken[0] : headerToken;
 
   // 登录/注册阶段允许只带 Origin（此时还没有 Csrf Cookie）
-  if (isAuthEntry && !cookieToken) return;
+  if (isAuthEntry && !cookieToken && !hasSessionCookie) {
+    if (!origin && env.nodeEnv === "production") throw new ApiError(403, "csrf_origin_required", "登录或注册需要可信来源");
+    return;
+  }
 
   if (!cookieToken || !provided || !safeEqual(String(provided), String(cookieToken))) {
     throw new ApiError(403, "csrf_token_invalid", "缺少或无效的 CSRF 令牌，请刷新页面后重试");

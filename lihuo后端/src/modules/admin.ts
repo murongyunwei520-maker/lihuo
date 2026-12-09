@@ -1,8 +1,9 @@
+import { liveAdminSession } from "../core/admin-login-factor.ts";
 import type { FastifyInstance } from "fastify";
 
 import { env } from "../env.ts";
 import { now, parseJson } from "../db.ts";
-import { execute, insertReturningId, queryAll, queryOne } from "../dal/index.ts";
+import { execute, insertReturningId, queryAll, queryOne, transaction } from "../dal/index.ts";
 import { audit } from "../core/audit.ts";
 import { hashPassword, validatePassword, validateUsername } from "../core/password.ts";
 import { revokeAllSessions } from "../core/session.ts";
@@ -166,8 +167,8 @@ export default async function adminRoutes(app: FastifyInstance): Promise<void> {
     const clauses: string[] = [];
     const params: unknown[] = [];
     if (q) {
-      clauses.push("(username LIKE ? OR email LIKE ?)");
-      params.push(`%${q}%`, `%${q}%`);
+      clauses.push("(LOWER(username) LIKE ? OR LOWER(email) LIKE ? OR CAST(id AS TEXT) LIKE ?)");
+      params.push(...Array(3).fill(`%${q.toLowerCase()}%`));
     }
     if (status === "active" || status === "banned") {
       clauses.push("status = ?");
@@ -216,25 +217,29 @@ export default async function adminRoutes(app: FastifyInstance): Promise<void> {
       throw new ApiError(409, "username_taken", "用户名已被占用");
     }
 
-    const ts = now();
-    const newUserId = await insertReturningId(
-      `INSERT INTO users (username, password_hash, role, status, quota_cents, created_at, updated_at)
-       VALUES (?, ?, ?, 'active', 0, ?, ?)`,
-      [username, hashPassword(password), role, ts, ts],
-    );
+    const { newUserId, quota } = await transaction(async db => {
+      await liveAdminSession(db, req);
+      const ts = now();
+      const newUserId = await db.insertReturningId(
+        `INSERT INTO users (username, password_hash, role, status, quota_cents, created_at, updated_at)
+         VALUES (?, ?, ?, 'active', 0, ?, ?)`,
+        [username, hashPassword(password), role, ts, ts],
+      );
 
-    const quota = body.quotaCents === undefined ? 0 : asInt(body.quotaCents, "quotaCents", { min: 0 });
-    if (quota > 0) {
-      await credit({
-        userId: newUserId,
-        amountCents: quota,
-        kind: "grant",
-        reason: "管理员创建账号时赠送",
-        operatorId: req.user!.id,
-      });
-    }
+      const quota = body.quotaCents === undefined ? 0 : asInt(body.quotaCents, "quotaCents", { min: 0 });
+      if (quota > 0) {
+        await credit({
+          userId: newUserId,
+          amountCents: quota,
+          kind: "grant",
+          reason: "管理员创建账号时赠送",
+          operatorId: req.user!.id,
+        });
+      }
 
-    await audit(req, "user.create", `user:${newUserId}`, { username, role, quotaCents: quota });
+      await audit(req, "user.create", `user:${newUserId}`, { username, role, quotaCents: quota });
+      return { newUserId, quota };
+    });
     return ok(reply, { id: newUserId, username, role, quotaCents: quota }, 201);
   });
 
@@ -247,50 +252,54 @@ export default async function adminRoutes(app: FastifyInstance): Promise<void> {
       throw new ApiError(400, "use_credit_endpoint", "请改用 POST /api/admin/users/:id/credit 调整额度，并填写原因");
     }
 
-    const target = await queryOne<{ id: number; role: string; status: string; username: string }>(
-      `SELECT id, role, status, username FROM users WHERE id = ?`,
-      [id],
-    );
-    if (!target) throw new ApiError(404, "user_not_found", "用户不存在");
+    const changed = await transaction(async db => {
+      await liveAdminSession(db, req);
+      const target = await db.queryOne<{ id: number; role: string; status: string; username: string }>(
+        `SELECT id, role, status, username FROM users WHERE id = ?`,
+        [id], { lock: "update" },
+      );
+      if (!target) throw new ApiError(404, "user_not_found", "用户不存在");
 
-    const sets: string[] = [];
-    const values: unknown[] = [];
-    const changed: Record<string, unknown> = {};
+      const sets: string[] = [];
+      const values: unknown[] = [];
+      const changed: Record<string, unknown> = {};
 
-    if (body.status !== undefined) {
-      const status = String(body.status);
-      if (!["active", "banned"].includes(status)) throw new ApiError(400, "invalid_status", "状态只能是 active 或 banned");
-      if (id === req.user!.id && status === "banned") throw new ApiError(400, "self_ban", "不能封禁自己");
-      sets.push("status = ?");
-      values.push(status);
-      changed.status = { from: target.status, to: status };
-    }
+      if (body.status !== undefined) {
+        const status = String(body.status);
+        if (!["active", "banned"].includes(status)) throw new ApiError(400, "invalid_status", "状态只能是 active 或 banned");
+        if (id === req.user!.id && status === "banned") throw new ApiError(400, "self_ban", "不能封禁自己");
+        sets.push("status = ?");
+        values.push(status);
+        changed.status = { from: target.status, to: status };
+      }
 
-    if (body.role !== undefined) {
-      const role = String(body.role);
-      if (!["admin", "user"].includes(role)) throw new ApiError(400, "invalid_role", "角色只能是 admin 或 user");
-      if (id === req.user!.id && role !== "admin") throw new ApiError(400, "self_demote", "不能降级自己的管理员角色");
-      sets.push("role = ?");
-      values.push(role);
-      changed.role = { from: target.role, to: role };
-    }
+      if (body.role !== undefined) {
+        const role = String(body.role);
+        if (!["admin", "user"].includes(role)) throw new ApiError(400, "invalid_role", "角色只能是 admin 或 user");
+        if (id === req.user!.id && role !== "admin") throw new ApiError(400, "self_demote", "不能降级自己的管理员角色");
+        sets.push("role = ?");
+        values.push(role);
+        changed.role = { from: target.role, to: role };
+      }
 
-    if (body.password !== undefined) {
-      const password = asString(body.password, "密码", { max: 128 });
-      const pErr = validatePassword(password);
-      if (pErr) throw new ApiError(400, "weak_password", pErr);
-      sets.push("password_hash = ?");
-      values.push(hashPassword(password));
-      changed.passwordReset = true;
-    }
+      if (body.password !== undefined) {
+        const password = asString(body.password, "密码", { max: 128 });
+        const pErr = validatePassword(password);
+        if (pErr) throw new ApiError(400, "weak_password", pErr);
+        sets.push("password_hash = ?");
+        values.push(hashPassword(password));
+        changed.passwordReset = true;
+      }
 
-    if (sets.length === 0) throw new ApiError(400, "no_changes", "没有需要更新的字段");
-    sets.push("updated_at = ?");
-    values.push(now(), id);
-    await execute(`UPDATE users SET ${sets.join(", ")} WHERE id = ?`, values);
-
-    // 注意：changed.status 存的是 {from,to} 对象，此判断恒不成立（既有行为，迁移阶段保持原样）
-    if (changed.status === "banned" || changed.passwordReset) await revokeAllSessions(id);
+      if (sets.length === 0) throw new ApiError(400, "no_changes", "没有需要更新的字段");
+      sets.push("updated_at = ?");
+      values.push(now(), id);
+      await db.execute(`UPDATE users SET ${sets.join(", ")} WHERE id = ?`, values);
+      if (body.status === "banned" || (body.role !== undefined && body.role !== target.role) || changed.passwordReset) {
+        await revokeAllSessions(id);
+      }
+      return changed;
+    });
     await audit(req, "user.update", `user:${id}`, changed);
     return ok(reply, { id, changed });
   });
@@ -309,16 +318,20 @@ export default async function adminRoutes(app: FastifyInstance): Promise<void> {
       | "refund"
       | "adjust";
 
-    const result = await credit({
-      userId: id,
-      amountCents,
-      kind,
-      reason,
-      operatorId: req.user!.id,
-      refId: body.refId ? asString(body.refId, "refId", { max: 100 }) : null,
-    });
+    const result = await transaction(async db => {
+      await liveAdminSession(db, req);
+      const result = await credit({
+        userId: id,
+        amountCents,
+        kind,
+        reason,
+        operatorId: req.user!.id,
+        refId: body.refId ? asString(body.refId, "refId", { max: 100 }) : null,
+      });
 
-    await audit(req, "user.credit", `user:${id}`, { amountCents, kind, reason, balanceAfter: result.balanceCents });
+      await audit(req, "user.credit", `user:${id}`, { amountCents, kind, reason, balanceAfter: result.balanceCents });
+      return result;
+    });
     return ok(reply, result);
   });
 
@@ -328,7 +341,8 @@ export default async function adminRoutes(app: FastifyInstance): Promise<void> {
     const query = req.query as Record<string, unknown>;
     const { limit, offset, page } = pageOf(query, 50, 200);
     const userId = query.userId === undefined ? null : asInt(query.userId, "userId", { min: 1 });
-    const { items, total } = await listUsage(userId, limit, offset);
+    const keyword = typeof query.q === "string" ? query.q.trim() : "";
+    const { items, total } = await listUsage(userId, limit, offset, keyword);
     return ok(reply, { items, total, page, limit });
   });
 
@@ -349,22 +363,21 @@ export default async function adminRoutes(app: FastifyInstance): Promise<void> {
     const users = await queryOne<{ total: number; active: number }>(
       `SELECT COUNT(*) AS total, SUM(CASE WHEN status = 'active' AND deleted_at IS NULL THEN 1 ELSE 0 END) AS active FROM users`,
     );
-    const today = await queryOne<{ calls: number; cost: number | null; failed: number }>(
-      `SELECT COUNT(*) AS calls,
-              SUM(CASE WHEN status = 'refunded' THEN 0 ELSE cost_cents END) AS cost,
-              SUM(CASE WHEN status = 'refunded' THEN 1 ELSE 0 END) AS failed
-       FROM usage_records WHERE created_at >= ?`,
-      [Math.floor(Date.now() / 1000 / 86400) * 86400],
-    );
+    const offset = 8 * 3600;
+    const dayStart = Math.floor((now() + offset) / 86400) * 86400 - offset;
+    const [today, settled] = await Promise.all([
+      queryOne<{ calls: number; failed: number }>(`SELECT COUNT(*) AS calls, SUM(CASE WHEN status = 'refunded' THEN 1 ELSE 0 END) AS failed FROM usage_records WHERE created_at >= ? AND created_at < ?`, [dayStart, dayStart + 86400]),
+      queryOne<{ cost: number | null }>(`SELECT SUM(cost_cents) AS cost FROM usage_records WHERE status = 'settled' AND settled_at >= ? AND settled_at < ?`, [dayStart, dayStart + 86400]),
+    ]);
     const balance = await queryOne<{ total: number | null }>(`SELECT SUM(quota_cents) AS total FROM users`);
     const tasks = await queryOne<{ running: number; failed: number }>(
       `SELECT SUM(CASE WHEN status IN ('queued','running') THEN 1 ELSE 0 END) AS running,
-              SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed FROM tasks`,
+              SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed FROM tasks WHERE type <> 'local_bridge'`,
     );
 
     return ok(reply, {
       users: { total: Number(users?.total ?? 0), active: Number(users?.active ?? 0) },
-      today: { calls: Number(today?.calls ?? 0), costCents: Number(today?.cost ?? 0), refunded: Number(today?.failed ?? 0) },
+      today: { calls: Number(today?.calls ?? 0), costCents: Number(settled?.cost ?? 0), refunded: Number(today?.failed ?? 0) },
       balanceCents: Number(balance?.total ?? 0),
       tasks: { running: Number(tasks?.running ?? 0), failed: Number(tasks?.failed ?? 0) },
     });
@@ -562,16 +575,20 @@ export default async function adminRoutes(app: FastifyInstance): Promise<void> {
     const costCents = asInt(body.costCents, "结算金额（分）", { min: 0, max: 100_000_000 });
     const note = asString(body.note, "处理原因", { max: 200 });
 
-    const result = await settleReviewed(id, { costCents, note, operatorId: req.user!.id });
-    await audit(req, "billing.review.settle", `usage:${id}`, {
-      from: "review",
-      to: "settled",
-      reservedCents: result.reservedCents,
-      costCents: result.costCents,
-      refundedCents: result.refundedCents,
-      chargedExtraCents: result.chargedExtraCents,
-      balanceAfter: result.balanceCents,
-      note,
+    const result = await transaction(async db => {
+      await liveAdminSession(db, req);
+      const result = await settleReviewed(id, { costCents, note, operatorId: req.user!.id });
+      await audit(req, "billing.review.settle", `usage:${id}`, {
+        from: "review",
+        to: "settled",
+        reservedCents: result.reservedCents,
+        costCents: result.costCents,
+        refundedCents: result.refundedCents,
+        chargedExtraCents: result.chargedExtraCents,
+        balanceAfter: result.balanceCents,
+        note,
+      });
+      return result;
     });
     return ok(reply, result);
   });
@@ -583,13 +600,17 @@ export default async function adminRoutes(app: FastifyInstance): Promise<void> {
     const body = asObject(req.body);
     const note = asString(body.note, "处理原因", { max: 200 });
 
-    const result = await refundReviewed(id, { note, operatorId: req.user!.id });
-    await audit(req, "billing.review.refund", `usage:${id}`, {
-      from: "review",
-      to: "refunded",
-      refundedCents: result.refundedCents,
-      balanceAfter: result.balanceCents,
-      note,
+    const result = await transaction(async db => {
+      await liveAdminSession(db, req);
+      const result = await refundReviewed(id, { note, operatorId: req.user!.id });
+      await audit(req, "billing.review.refund", `usage:${id}`, {
+        from: "review",
+        to: "refunded",
+        refundedCents: result.refundedCents,
+        balanceAfter: result.balanceCents,
+        note,
+      });
+      return result;
     });
     return ok(reply, result);
   });

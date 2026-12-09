@@ -16,7 +16,7 @@ const foregroundPetals = Array.from({ length: 9 }, (_, index) => ({
     duration: 22 + (index % 4) * 4,
 }));
 
-export function StudioBackdrop({ animated = true }: { animated?: boolean }) {
+export function StudioBackdrop({ animated = true, home = false }: { animated?: boolean; home?: boolean }) {
     const rootRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
@@ -43,7 +43,7 @@ export function StudioBackdrop({ animated = true }: { animated?: boolean }) {
     return (
         <div ref={rootRef} className={animated ? "studio-backdrop" : "studio-backdrop is-paused"} aria-hidden="true">
             <div className="studio-backdrop__base" />
-            <img className="studio-backdrop__image" src="/studio/backgrounds/lihuo-fantasy-bg.webp" alt="" draggable={false} />
+            <img className="studio-backdrop__image" src={home ? "/studio/backgrounds/movra-home-clouds.webp" : "/studio/backgrounds/lihuo-fantasy-bg.webp"} alt="" draggable={false} />
             <div className="studio-backdrop__veil" />
             <div className="studio-backdrop__clouds" />
             <div className="studio-backdrop__particles">
@@ -72,9 +72,8 @@ export function StudioBackdrop({ animated = true }: { animated?: boolean }) {
 export function StudioCharacter() {
     return (
         <div className="studio-character" aria-hidden="true">
-            <div className="studio-character__aura" />
-            <img src="/studio/characters/lihuo-character.webp" alt="" draggable={false} />
-            <div className="studio-character__mist" />
+            <img className="studio-character__crown" src="/studio/characters/movra-home-crown.webp" width={1536} height={320} alt="" draggable={false} />
+            <img className="studio-character__portrait" src="/studio/characters/lihuo-character.webp" width={1672} height={941} alt="" draggable={false} />
         </div>
     );
 }

@@ -1,3 +1,4 @@
+import { APP_BRAND } from "@/constant/app";
 import { Bot, KeyRound, Menu } from "lucide-react";
 import { Button, Tooltip } from "antd";
 import { Link, useLocation } from "react-router-dom";
@@ -8,7 +9,7 @@ import { AppConfigModal } from "@/components/layout/app-config-modal";
 import { MobileNavDrawer } from "@/components/layout/mobile-nav-drawer";
 import { UserStatusActions } from "@/components/layout/user-status-actions";
 import { cn } from "@/lib/utils";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useAgentStore } from "@/stores/use-agent-store";
 import { useConfigStore } from "@/stores/use-config-store";
 
@@ -16,11 +17,6 @@ export function AppTopNav() {
     const { t } = useTranslation();
     const { pathname } = useLocation();
     const [mobileNavOpen, setMobileNavOpen] = useState(false);
-    const autoConnectRef = useRef(false);
-    const agentToken = useAgentStore((state) => state.token);
-    const agentEnabled = useAgentStore((state) => state.enabled);
-    const agentConnected = useAgentStore((state) => state.connected);
-    const connectAgent = useAgentStore((state) => state.connectAgent);
     const togglePanel = useAgentStore((state) => state.togglePanel);
     const panelOpen = useAgentStore((state) => state.panelOpen);
     const openConfigDialog = useConfigStore((state) => state.openConfigDialog);
@@ -28,27 +24,13 @@ export function AppTopNav() {
     const slug = pathname.split("/").filter(Boolean)[0];
     const activeToolSlug = navigationTools.some((tool) => tool.slug === slug) ? (slug as NavigationToolSlug) : undefined;
 
-    useEffect(() => {
-        if (autoConnectRef.current || agentEnabled || agentConnected || !agentToken.trim()) return;
-        autoConnectRef.current = true;
-        connectAgent({ silent: true });
-    }, [agentConnected, agentEnabled, agentToken, connectAgent]);
-
     return (
         <>
             {!hideHeader ? (
                 <header className="sticky top-0 z-20 h-[72px] shrink-0 border-b border-slate-200/70 bg-[#f6f4fa]/85 backdrop-blur-xl dark:border-white/[0.08] dark:bg-[#0a0810]/85">
                     <div className="mx-auto flex h-full max-w-[1280px] items-center gap-5 px-6">
                         <Link to="/" className="flex shrink-0 items-center gap-2.5">
-                            <span className="grid size-8 shrink-0 place-items-center rounded-[10px] bg-[linear-gradient(135deg,#c4b8ef,#9b8ad0)] text-[#120e1f] shadow-[0_2px_12px_rgba(185,172,232,0.35)]">
-                                <span
-                                    className="size-4 bg-current"
-                                    style={{
-                                        mask: "url(/logo.svg) center / contain no-repeat",
-                                        WebkitMask: "url(/logo.svg) center / contain no-repeat",
-                                    }}
-                                />
-                            </span>
+                            <img className="size-8 shrink-0" src={APP_BRAND.logoUrl} alt="" />
                             <span className="whitespace-nowrap text-[15px] font-semibold tracking-tight text-slate-950 dark:text-white">{t("meta.title")}</span>
                         </Link>
 

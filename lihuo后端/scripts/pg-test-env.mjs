@@ -147,6 +147,7 @@ export class PostgresTestEnv {
     ]);
 
     const pgCtl = join(bin, "pg_ctl.exe");
+    this.pgCtl = pgCtl;
     // 关键：stdio 必须 ignore。pg_ctl 会把自己启动的 postgres 挂在同一个 stdout/stderr 上，
     // 若用管道捕获，spawnSync 会一直等到 postgres 退出（=永远），表现为“卡住”。
     const startArgs = [
@@ -226,13 +227,7 @@ export class PostgresTestEnv {
 
   async stop() {
     if (this.external || !this.started) return;
-    const root = binRoot();
-    const pgCtl = join(root, "bin", "pg_ctl.exe");
-    try {
-      spawnSync(pgCtl, ["-D", this.dataDir, "-m", "immediate", "-w", "-t", "30", "stop"], { stdio: "ignore" });
-    } catch {
-      /* 已停止 */
-    }
+    runExe(this.pgCtl, ["-D", this.dataDir, "-m", "fast", "-w", "-t", "30", "stop"]);
     this.started = false;
     // 不主动递归删除 data 目录：临时目录交给系统清理，避免大目录删除被安全策略拦截
   }

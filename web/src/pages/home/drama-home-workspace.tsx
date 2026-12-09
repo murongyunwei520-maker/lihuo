@@ -198,7 +198,7 @@ export function DramaHomeWorkspace() {
     return (
         <div className="drama-home">
             <header className="drama-home__header">
-                <div className="drama-home__brand"><span>{APP_BRAND.nameEn}</span><strong>短剧工坊</strong></div>
+                <div className="drama-home__brand"><span>{APP_BRAND.name}</span><strong>短剧工坊</strong></div>
                 <select className="drama-home__project" value={sequence?.id || ""} onChange={(event) => setActiveId(event.target.value)} disabled={!sequences.length} aria-label="切换短剧项目"><option value="" disabled>选择项目</option>{sequences.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}</select>
                 <div className="drama-home__actions">
                     <button type="button" onClick={() => openFull(7)} disabled={!sequence} title="播放与连播审片"><Play /><span>播放</span></button>

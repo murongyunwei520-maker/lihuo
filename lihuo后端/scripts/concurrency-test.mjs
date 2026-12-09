@@ -247,15 +247,15 @@ async function orderScenarios() {
   check("5 次支付请求都成功返回（幂等）", pay.okCount === 5, `${pay.okCount} 成功 / ${pay.errors[0] ?? ""}`);
   const paid = await queryOne(`SELECT status, transaction_id FROM point_orders WHERE id = ?`, [orderId]);
   check("订单状态为 paid", paid?.status === "paid", String(paid?.status));
-  const awards = await queryAll(`SELECT id, amount FROM point_transactions WHERE ref_id = ?`, [`order:${orderId}`]);
-  check("积分只入账一次", awards.length === 1, String(awards.length));
+  const awards = await queryAll(`SELECT id, amount FROM point_transactions WHERE ref_id = ?`, [`order:${orderId}:points`]);
+  check("积分只入账一次", awards.length === 1 && Number(awards[0].amount) === 100, JSON.stringify(awards));
   check("买家积分为 100", (await pointsOf(buyer)) === 100, String(await pointsOf(buyer)));
 
   console.log("\n[B9] 并发退款同一订单");
   const refund = await race(Array.from({ length: 4 }, () => () => shop.refundPointOrder(orderId, { reason: "并发退款", operatorId: null })));
   check("只有一次退款成功", refund.okCount === 1, `${refund.okCount} 成功`);
   check("其余返回不可退款", refund.badCount === 3 && refund.errors.every((m) => /不可退款|只有已支付/.test(m)), refund.errors[0]);
-  const revokes = await queryAll(`SELECT id, amount FROM point_transactions WHERE ref_id = ?`, [`refund:${orderId}`]);
+  const revokes = await queryAll(`SELECT id, amount FROM point_transactions WHERE ref_id = ?`, [`refund:${orderId}:points`]);
   check("积分只扣回一次", revokes.length === 1 && Number(revokes[0].amount) === -100, JSON.stringify(revokes));
   check("买家积分回到 0", (await pointsOf(buyer)) === 0, String(await pointsOf(buyer)));
 }

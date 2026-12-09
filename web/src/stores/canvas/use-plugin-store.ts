@@ -14,6 +14,10 @@ export type InstalledPlugin = {
     enabled: boolean;
     local?: boolean; // Local plugin discovered in web/public/plugins; disabled by default and refetched from its URL when enabled.
     official?: boolean; // Installed from the official registry and grouped accordingly in the manager.
+    /** 安装时记录的 sha512 摘要（`sha512-<base64>`），用于识别"同版本内容被替换"与更新篡改。 */
+    integrity?: string;
+    /** 摘要是否来自可信声明（官方注册表）；false 表示只做了自记录，不等于校验通过。 */
+    verified?: boolean;
     installedAt: string;
 };
 

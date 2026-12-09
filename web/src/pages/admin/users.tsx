@@ -1,43 +1,90 @@
-import { useState } from "react";
-import {
-    App as AntdApp,
-    Button,
-    Form,
-    Input,
-    InputNumber,
-    Modal,
-    Popconfirm,
-    Select,
-    Space,
-    Table,
-    Tag,
-    Typography,
-    type TableProps,
-} from "antd";
+import { useCallback, useState } from "react";
+import { App as AntdApp, Button, Form, Modal, Popconfirm, Space, Typography } from "antd";
 import { Plus } from "lucide-react";
 
+import { CrudPage, type CrudColumn, type CrudQuery } from "@/components/admin/crud";
+import { DictTag, FormRenderer, type FormField } from "@/components/admin";
 import { adminApi, type AdminUser } from "@/services/api/lihuo-server";
 
-import { LoadState, PageHead, money, time, useLoad, writeError } from "./shared";
+import { PageHead, money, time, writeError } from "./shared";
+
+/** 用户中心：接口全量返回，列表用 CrudPage + 前端分页（搜索与切片均在前端）。 */
+const ROLE_DICT = {
+    admin: { label: "管理员", color: "purple" },
+    user: { label: "普通用户", color: "default" },
+};
+const STATUS_DICT = {
+    active: { label: "正常", color: "green" },
+    banned: { label: "已封禁", color: "red" },
+};
 
 interface CreateValues {
     username: string;
     password: string;
     role: "admin" | "user";
     quotaCents: number;
-    points: number;
 }
+interface AdjustValues {
+    amount: number;
+    reason: string;
+}
+
+const CREATE_FIELDS: FormField[] = [
+    { name: "username", label: "用户名", type: "text", rules: [{ required: true, message: "请输入用户名" }] },
+    { name: "password", label: "初始密码", type: "text", password: true, rules: [{ required: true, message: "请输入密码" }] },
+    {
+        name: "role",
+        label: "角色",
+        type: "select",
+        defaultValue: "user",
+        options: [
+            { value: "user", label: "普通用户" },
+            { value: "admin", label: "管理员" },
+        ],
+    },
+    {
+        name: "quotaCents",
+        label: "初始额度（分）",
+        type: "number",
+        defaultValue: 0,
+        min: 0,
+        precision: 0,
+        extra: "100 分 = ¥1.00",
+    },
+];
+
+const ADJUST_FIELDS = (label: string, extra: string, placeholder: string): FormField[] => [
+    {
+        name: "amount",
+        label,
+        type: "number",
+        precision: 0,
+        rules: [{ required: true, message: "请输入数值" }],
+        extra,
+    },
+    {
+        name: "reason",
+        label: "原因",
+        type: "text",
+        maxLength: 100,
+        placeholder,
+        rules: [{ required: true, message: "请填写原因" }],
+        extra: "会写进流水，用户也能看到。",
+    },
+];
 
 export default function UsersPage() {
     const { message } = AntdApp.useApp();
-    const load = useLoad(() => adminApi.users());
+    const [reloadKey, setReloadKey] = useState(0);
     const [createOpen, setCreateOpen] = useState(false);
     const [quotaTarget, setQuotaTarget] = useState<AdminUser | null>(null);
     const [pointsTarget, setPointsTarget] = useState<AdminUser | null>(null);
     const [busy, setBusy] = useState(false);
-    const [form] = Form.useForm<CreateValues>();
-    const [quotaForm] = Form.useForm<{ amount: number; reason: string }>();
-    const [pointsForm] = Form.useForm<{ amount: number; reason: string }>();
+    const [createForm] = Form.useForm<CreateValues>();
+    const [quotaForm] = Form.useForm<AdjustValues>();
+    const [pointsForm] = Form.useForm<AdjustValues>();
+
+    const changed = () => setReloadKey((n) => n + 1);
 
     const onCreate = async (v: CreateValues) => {
         setBusy(true);
@@ -50,8 +97,8 @@ export default function UsersPage() {
             });
             message.success("用户已创建");
             setCreateOpen(false);
-            form.resetFields();
-            load.reload();
+            createForm.resetFields();
+            changed();
         } catch (e) {
             message.error(writeError(e));
         } finally {
@@ -59,14 +106,14 @@ export default function UsersPage() {
         }
     };
 
-    const onQuota = async (v: { amount: number; reason: string }) => {
+    const onQuota = async (v: AdjustValues) => {
         if (!quotaTarget) return;
         setBusy(true);
         try {
             const result = await adminApi.creditUser(quotaTarget.id, { amountCents: Number(v.amount), reason: v.reason.trim() });
             message.success(`已入账，当前余额 ${(result.balanceCents / 100).toFixed(2)} 元`);
             setQuotaTarget(null);
-            load.reload();
+            changed();
         } catch (e) {
             message.error(writeError(e));
         } finally {
@@ -74,14 +121,14 @@ export default function UsersPage() {
         }
     };
 
-    const onPoints = async (v: { amount: number; reason: string }) => {
+    const onPoints = async (v: AdjustValues) => {
         if (!pointsTarget) return;
         setBusy(true);
         try {
             const result = await adminApi.creditPoints(pointsTarget.id, { amount: Number(v.amount), reason: v.reason.trim() });
             message.success(`已调整，当前积分 ${result.balance}`);
             setPointsTarget(null);
-            load.reload();
+            changed();
         } catch (e) {
             message.error(writeError(e));
         } finally {
@@ -94,7 +141,7 @@ export default function UsersPage() {
         try {
             await adminApi.updateUser(u.id, { status: u.status === "active" ? "banned" : "active" });
             message.success(u.status === "active" ? "已封禁，该用户所有会话立即失效" : "已解封");
-            load.reload();
+            changed();
         } catch (e) {
             message.error(writeError(e));
         } finally {
@@ -102,51 +149,19 @@ export default function UsersPage() {
         }
     };
 
-    const columns: TableProps<AdminUser>["columns"] = [
-        { title: "ID", dataIndex: "id", key: "id", width: 64 },
-        { title: "用户名", dataIndex: "username", key: "username" },
+    const columns: CrudColumn<AdminUser>[] = [
+        { key: "id", title: "ID", width: 64, render: (u) => u.id },
+        { key: "username", title: "用户名", render: (u) => u.username },
+        { key: "role", title: "角色", width: 100, render: (u) => <DictTag value={u.role} dict={ROLE_DICT} unknownText={u.role} /> },
+        { key: "status", title: "状态", width: 100, render: (u) => <DictTag value={u.status} dict={STATUS_DICT} unknownText={u.status} /> },
+        { key: "quotaCents", title: "剩余额度", width: 120, align: "right", render: (u) => money(u.quotaCents) },
+        { key: "points", title: "积分", width: 100, align: "right", render: (u) => u.points ?? 0 },
+        { key: "createdAt", title: "创建时间", width: 170, render: (u) => time(u.createdAt) },
         {
-            title: "角色",
-            dataIndex: "role",
-            key: "role",
-            width: 100,
-            render: (v: string) => <Tag color={v === "admin" ? "purple" : "default"}>{v === "admin" ? "管理员" : "普通用户"}</Tag>,
-        },
-        {
-            title: "状态",
-            dataIndex: "status",
-            key: "status",
-            width: 100,
-            render: (v: string) => <Tag color={v === "active" ? "green" : "red"}>{v === "active" ? "正常" : "已封禁"}</Tag>,
-        },
-        {
-            title: "剩余额度",
-            dataIndex: "quotaCents",
-            key: "quotaCents",
-            width: 120,
-            align: "right",
-            render: (v: number) => money(v),
-        },
-        {
-            title: "积分",
-            dataIndex: "points",
-            key: "points",
-            width: 100,
-            align: "right",
-            render: (v: number) => v ?? 0,
-        },
-        {
-            title: "创建时间",
-            dataIndex: "createdAt",
-            key: "createdAt",
-            width: 170,
-            render: (v: number) => time(v),
-        },
-        {
-            title: "操作",
             key: "actions",
+            title: "操作",
             width: 240,
-            render: (_, u) => (
+            render: (u) => (
                 <Space size={4}>
                     <Button
                         type="link"
@@ -171,7 +186,7 @@ export default function UsersPage() {
                     <Popconfirm
                         title={u.status === "active" ? "封禁该用户？" : "解封该用户？"}
                         description="封禁会立即吊销该用户的全部会话。"
-                        onConfirm={() => toggleStatus(u)}
+                        onConfirm={() => void toggleStatus(u)}
                         okButtonProps={{ danger: u.status === "active" }}
                     >
                         <Button type="link" size="small" danger={u.status === "active"}>
@@ -183,61 +198,40 @@ export default function UsersPage() {
         },
     ];
 
+    const fetchUsers = useCallback(
+        (q: CrudQuery) => adminApi.users(q.page, q.limit, q.keyword),
+        [reloadKey],
+    );
+
     return (
         <>
             <PageHead
                 title="用户中心"
-                desc="用户、角色与额度由离火后端统一管理；封禁会即时吊销会话。"
+                desc="用户、角色与额度由平台后端统一管理；封禁会即时吊销会话。"
                 extra={
                     <Button type="primary" icon={<Plus size={14} />} onClick={() => setCreateOpen(true)}>
                         新建用户
                     </Button>
                 }
             />
-            <LoadState loading={load.loading} error={load.error} onRetry={load.reload}>
-                <Table<AdminUser>
-                    rowKey="id"
-                    size="small"
-                    dataSource={load.data?.items ?? []}
-                    columns={columns}
-                    pagination={false}
-                />
-            </LoadState>
+            <CrudPage<AdminUser>
+                columns={columns}
+                fetch={fetchUsers}
+                rowKey={(u) => String(u.id)}
+                searchPlaceholder="搜索用户名 / 邮箱 / ID"
+            />
 
             <Modal
                 title="新建用户"
                 open={createOpen}
                 onCancel={() => setCreateOpen(false)}
-                onOk={() => form.submit()}
+                onOk={() => createForm.submit()}
                 okText="创建"
                 cancelText="取消"
                 confirmLoading={busy}
                 destroyOnHidden
             >
-                <Form<CreateValues>
-                    form={form}
-                    layout="vertical"
-                    onFinish={onCreate}
-                    initialValues={{ role: "user", quotaCents: 0 }}
-                >
-                    <Form.Item name="username" label="用户名" rules={[{ required: true, message: "请输入用户名" }]}>
-                        <Input autoComplete="off" />
-                    </Form.Item>
-                    <Form.Item name="password" label="初始密码" rules={[{ required: true, message: "请输入密码" }]}>
-                        <Input.Password autoComplete="new-password" />
-                    </Form.Item>
-                    <Form.Item name="role" label="角色">
-                        <Select
-                            options={[
-                                { value: "user", label: "普通用户" },
-                                { value: "admin", label: "管理员" },
-                            ]}
-                        />
-                    </Form.Item>
-                    <Form.Item name="quotaCents" label="初始额度（分）" extra="100 分 = ¥1.00">
-                        <InputNumber min={0} precision={0} style={{ width: "100%" }} />
-                    </Form.Item>
-                </Form>
+                <FormRenderer<CreateValues> form={createForm} fields={CREATE_FIELDS} onFinish={(v) => void onCreate(v)} />
             </Modal>
 
             <Modal
@@ -250,22 +244,13 @@ export default function UsersPage() {
                 confirmLoading={busy}
                 destroyOnHidden
             >
-                <Form<{ amount: number; reason: string }> form={pointsForm} layout="vertical" onFinish={onPoints}>
-                    <Form.Item label="当前积分">
-                        <Typography.Text strong>{pointsTarget?.points ?? 0}</Typography.Text>
-                    </Form.Item>
-                    <Form.Item
-                        name="amount"
-                        label="变动积分（正数发放 / 负数扣减）"
-                        rules={[{ required: true, message: "请输入积分" }]}
-                        extra="虚拟点数，按流水记账；扣减不能超过当前积分。"
-                    >
-                        <InputNumber precision={0} style={{ width: "100%" }} />
-                    </Form.Item>
-                    <Form.Item name="reason" label="原因" rules={[{ required: true, message: "请填写原因" }]} extra="会写进积分流水，用户也能看到。">
-                        <Input maxLength={100} placeholder="例如：11 月活动奖励 / 兑换素材包" />
-                    </Form.Item>
-                </Form>
+                <Typography.Text type="secondary">当前积分：</Typography.Text>
+                <Typography.Text strong>{pointsTarget?.points ?? 0}</Typography.Text>
+                <FormRenderer<AdjustValues>
+                    form={pointsForm}
+                    fields={ADJUST_FIELDS("变动积分（正数发放 / 负数扣减）", "虚拟点数，按流水记账；扣减不能超过当前积分。", "例如：11 月活动奖励")}
+                    onFinish={(v) => void onPoints(v)}
+                />
             </Modal>
 
             <Modal
@@ -278,22 +263,13 @@ export default function UsersPage() {
                 confirmLoading={busy}
                 destroyOnHidden
             >
-                <Form<{ amount: number; reason: string }> form={quotaForm} layout="vertical" onFinish={onQuota}>
-                    <Form.Item label="当前余额">
-                        <Typography.Text strong>{quotaTarget ? money(quotaTarget.quotaCents) : "—"}</Typography.Text>
-                    </Form.Item>
-                    <Form.Item
-                        name="amount"
-                        label="变动金额（分，正数入账 / 负数扣减）"
-                        rules={[{ required: true, message: "请输入金额" }]}
-                        extra="按流水记账，不能直接覆盖余额；正数代表充值或赠送。"
-                    >
-                        <InputNumber precision={0} style={{ width: "100%" }} />
-                    </Form.Item>
-                    <Form.Item name="reason" label="原因" rules={[{ required: true, message: "请填写原因" }]} extra="会写进额度流水，用户也能看到。">
-                        <Input maxLength={100} placeholder="例如：2026-11 充值 / 补偿生成失败" />
-                    </Form.Item>
-                </Form>
+                <Typography.Text type="secondary">当前余额：</Typography.Text>
+                <Typography.Text strong>{quotaTarget ? money(quotaTarget.quotaCents) : "—"}</Typography.Text>
+                <FormRenderer<AdjustValues>
+                    form={quotaForm}
+                    fields={ADJUST_FIELDS("变动金额（分，正数入账 / 负数扣减）", "按流水记账，不能直接覆盖余额；正数代表充值或赠送。", "例如：2026-11 充值")}
+                    onFinish={(v) => void onQuota(v)}
+                />
             </Modal>
         </>
     );

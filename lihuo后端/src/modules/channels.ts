@@ -2,8 +2,9 @@ import { randomBytes } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 
 import { now } from "../db.ts";
-import { execute, insertReturningId, queryAll, queryOne } from "../dal/index.ts";
+import { execute, insertReturningId, queryAll, queryOne, transaction } from "../dal/index.ts";
 import { env } from "../env.ts";
+import { liveAdminSession } from "../core/admin-login-factor.ts";
 import { audit } from "../core/audit.ts";
 import { ApiError, asInt, asObject, asString, ok, requireAdmin } from "../http/context.ts";
 import { assertSafeChannelUrl, fetchUpstream } from "../core/channel/channel-fetch.ts";
@@ -362,21 +363,26 @@ export default async function channelRoutes(app: FastifyInstance): Promise<void>
 
   app.put("/api/admin/channels/:id/key", { preHandler: requireAdmin }, async (req, reply) => {
     const { id } = req.params as { id: string };
-    const channel = await queryOne<ChannelRecord>(`SELECT * FROM channels WHERE id = ?`, [id]);
-    if (!channel) throw new ApiError(404, "channel_not_found", "渠道不存在");
     const body = asObject(req.body);
     const apiKey = asString(body.apiKey, "apiKey", { max: 500 }).trim();
     if (apiKey.length < 8) throw new ApiError(400, "invalid_api_key", "API Key 至少 8 位");
 
-    // 版本 +1 并重新加密：旧密文被覆盖，旧密钥立即不可用
-    const nextVersion = channel.api_key_version + 1;
-    const cipher = encryptChannelSecret(apiKey, channelAad(id, nextVersion));
-    await execute(
-      `UPDATE channels SET api_key_cipher = ?, api_key_hint = ?, api_key_version = ?, api_key_updated_at = ?, health_status = 'unknown', consecutive_failures = 0, last_error = NULL, updated_at = ?
-       WHERE id = ?`,
-      [cipher, secretHint(apiKey), nextVersion, now(), now(), id],
-    );
-    await audit(req, "channel.key.rotate", `channel:${id}`, { keyVersion: nextVersion, hint: secretHint(apiKey) });
+    const nextVersion = await transaction(async db => {
+      await liveAdminSession(db, req);
+      const channel = await db.queryOne<{ api_key_version: number }>(
+        "SELECT api_key_version FROM channels WHERE id = ?", [id], { lock: "update" },
+      );
+      if (!channel) throw new ApiError(404, "channel_not_found", "渠道不存在");
+      const version = channel.api_key_version + 1;
+      const cipher = encryptChannelSecret(apiKey, channelAad(id, version));
+      await db.execute(
+        `UPDATE channels SET api_key_cipher = ?, api_key_hint = ?, api_key_version = ?, api_key_updated_at = ?, health_status = 'unknown', consecutive_failures = 0, last_error = NULL, updated_at = ?
+         WHERE id = ?`,
+        [cipher, secretHint(apiKey), version, now(), now(), id],
+      );
+      await audit(req, "channel.key.rotate", `channel:${id}`, { keyVersion: version, hint: secretHint(apiKey) });
+      return version;
+    });
     return ok(reply, { id, keyVersion: nextVersion, apiKeyHint: secretHint(apiKey) });
   });
 

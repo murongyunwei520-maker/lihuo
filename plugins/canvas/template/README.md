@@ -1,25 +1,5 @@
-# 插件模板(TypeScript + SDK)
+# 第三方节点模板
 
-复制本目录即可开始写一个新的画布节点插件。
+复制 `plugin.json`，设置自己的插件 ID、节点类型、名称和版本。将 JSON 文件托管在允许下载插件的来源，通过「节点插件」安装它的 URL。编辑器只显示文本，可编辑节点只读写当前节点的 content 字段。
 
-## 上手
-
-```bash
-cp -r plugins/canvas/template plugins/canvas/my-plugin
-cd plugins/canvas/my-plugin
-# 改 package.json 的 name;改 src/index.tsx 里的 id / name / type
-npm install
-npm run dev      # watch 构建,产物同步到 web/public/plugins/my-plugin.js
-npm run typecheck
-```
-
-然后启动画布 `web`,在「节点插件」管理器里启用(自动发现)即可看到你的节点。发布时把 `dist/<name>.js` 托管到任意静态地址,用户填 URL 安装。
-
-> 产物名取**目录名**(`my-plugin/` → `my-plugin.js`),所以复制后记得把目录改成你的插件名。
-
-## 你只需要关心
-
-- `src/index.tsx` 里 `Content({ ctx })` 的节点 UI 与逻辑;
-- `definePlugin({...})` 里的 `id` / `nodes[].type` / `defaultSize` 等元信息。
-
-类型、JSX、宿主 React、构建都由 `@infinite-canvas/plugin-sdk` 提供,写 TSX 全程有补全。`ctx` 的完整能力见 `plugins/canvas/README.md` 与 SDK 的类型定义。
+从历史 template:node 迁移时，保留 id、节点 type 和原来源 URL，更新 URL 提供的内容，预览后确认更新。原节点的 content 继续显示和编辑。旧版示例的跨节点读取、自动连线和衍生节点不属于本声明的授权范围。先核实项目是否依赖这些动作，再决定是否替换。目录中的 src 是旧版演示源代码，供核对原有行为。

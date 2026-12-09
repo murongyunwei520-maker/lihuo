@@ -4,7 +4,11 @@ import os from "node:os";
 import path from "node:path";
 
 export const DEFAULT_PORT = 17371;
-export const CONFIG_DIR = path.join(os.homedir(), ".infinite-canvas");
+import { loadBinding } from "./server/device-binding.js";
+const device = loadBinding();
+export const CONFIG_DIR = device
+    ? path.join(os.homedir(), ".movra-device-agents", crypto.createHash("sha256").update(JSON.stringify([device.issuer, device.userId, device.deviceId])).digest("hex"))
+    : path.join(os.homedir(), ".infinite-canvas");
 export const CONFIG_FILE = path.join(CONFIG_DIR, "canvas-agent.json");
 export const VERSION = readPackageVersion();
 export const AGENT_PROMPT = fs.readFileSync(new URL("../agent-instructions.md", import.meta.url), "utf8");

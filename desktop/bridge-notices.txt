@@ -1,0 +1,21 @@
+movra桌面端内置桥接组件
+
+doubao-brain（ops120）
+https://github.com/ops120/doubao-brain
+
+Playwright（Microsoft，Apache-2.0）
+https://github.com/microsoft/playwright
+许可证及第三方声明位于 bridge-deps/playwright-core。
+
+Chromium
+https://www.chromium.org/
+浏览器第三方许可可在 chrome://credits 查看。
+
+FFmpeg
+https://ffmpeg.org/
+movra使用项目既有的 Windows GPL 静态构建，用于视频转码和清晰度检查。
+公开分发前，打包方须按实际采用的 FFmpeg 构建提供对应源代码和许可证。
+
+Node.js（OpenJS Foundation）
+https://nodejs.org/
+运行 node-runtime/node.exe --license 可查看内置版本及其第三方许可。

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
     Alert,
     App as AntdApp,
@@ -16,10 +16,11 @@ import {
     Tag,
     Tooltip,
     Typography,
-    type TableProps,
 } from "antd";
 import { Activity, KeyRound, Plus, RefreshCw, Shuffle, Wallet } from "lucide-react";
 
+import { CrudPage, type CrudColumn, type CrudQuery } from "@/components/admin/crud";
+import { DictTag, FormRenderer, StatCard, TestConnectionButton, type FormField } from "@/components/admin";
 import {
     adminApi,
     type ChannelBinding,
@@ -30,15 +31,9 @@ import {
     type RegistryModel,
 } from "@/services/api/lihuo-server";
 
-import { LoadState, PageHead, money, time, useLoad, writeError } from "./shared";
+import { PageHead, money, time, writeError } from "./shared";
 
-/**
- * 渠道管理
- * ------------------------------------------------------------
- * 渠道 = 上游连接；模型 = 卖什么；绑定 = 两者之间的映射与成本。
- * 密钥只写不读，页面只展示末 4 位。
- */
-
+/** 渠道管理：接口全量返回，列表用 CrudPage + 前端分页；密钥只写不读。 */
 const PROVIDER_LABEL: Record<ChannelProvider, string> = {
     openai: "OpenAI",
     anthropic: "Anthropic",
@@ -48,11 +43,11 @@ const PROVIDER_LABEL: Record<ChannelProvider, string> = {
     mock: "Mock（本地）",
 };
 
-const HEALTH_META: Record<string, { color: string; label: string }> = {
-    healthy: { color: "success", label: "健康" },
-    degraded: { color: "warning", label: "降级" },
-    unhealthy: { color: "error", label: "不可用" },
-    unknown: { color: "default", label: "未探测" },
+const HEALTH_DICT: Record<string, { label: string; color?: string }> = {
+    healthy: { label: "健康", color: "success" },
+    degraded: { label: "降级", color: "warning" },
+    unhealthy: { label: "不可用", color: "error" },
+    unknown: { label: "未探测", color: "default" },
 };
 
 /** 上游成本单位是「微分」：1 元 = 100,000,000 微分 */
@@ -106,13 +101,27 @@ interface BindingFormValues {
     callCostYuan: number;
 }
 
+interface ChannelMeta {
+    providers: ChannelProvider[];
+    mockAllowed: boolean;
+    models: RegistryModel[];
+}
+
+const KEY_FIELDS: FormField[] = [
+    {
+        name: "apiKey",
+        label: "新的 API Key",
+        type: "text",
+        password: true,
+        placeholder: "粘贴新密钥",
+        rules: [{ required: true, min: 8, message: "至少 8 位" }],
+    },
+];
+
 export default function ChannelsPage() {
     const { message } = AntdApp.useApp();
-    const load = useLoad(async () => {
-        const [channels, models] = await Promise.all([adminApi.channels(), adminApi.models()]);
-        return { channels: channels.items, providers: channels.providers, mockAllowed: channels.mockAllowed, models: models.items };
-    });
-
+    const [meta, setMeta] = useState<ChannelMeta | null>(null);
+    const [reloadKey, setReloadKey] = useState(0);
     const [createOpen, setCreateOpen] = useState(false);
     const [editTarget, setEditTarget] = useState<ChannelRow | null>(null);
     const [keyTarget, setKeyTarget] = useState<ChannelRow | null>(null);
@@ -129,13 +138,13 @@ export default function ChannelsPage() {
     const createProvider = Form.useWatch("providerType", createForm);
     const editProvider = editTarget?.providerType;
 
+    const changed = () => setReloadKey((n) => n + 1);
+
     const modelsById = useMemo(() => {
         const map = new Map<string, RegistryModel>();
-        for (const model of load.data?.models ?? []) map.set(model.modelId, model);
+        for (const model of meta?.models ?? []) map.set(model.modelId, model);
         return map;
-    }, [load.data?.models]);
-
-    const reload = () => load.reload();
+    }, [meta?.models]);
 
     const toWrite = (values: ChannelFormValues): ChannelWrite => ({
         name: values.name.trim(),
@@ -151,6 +160,71 @@ export default function ChannelsPage() {
         providerOptions: parseJsonObject(values.providerOptions, "Provider 选项"),
     });
 
+    const createFields: FormField[] = [
+        { name: "name", label: "渠道名称", type: "text", placeholder: "例如：OpenAI 主渠道", maxLength: 60, rules: [{ required: true, message: "请输入名称" }] },
+        {
+            name: "providerType",
+            label: "Provider 类型",
+            type: "select",
+            defaultValue: "openai",
+            options: (meta?.providers ?? []).map((provider) => ({
+                value: provider,
+                label: PROVIDER_LABEL[provider] ?? provider,
+                disabled: provider === "mock" && !meta?.mockAllowed,
+            })),
+            rules: [{ required: true }],
+        },
+        ...(createProvider !== "mock"
+            ? [
+                  {
+                      name: "baseUrl",
+                      label: "API Base URL",
+                      type: "text" as const,
+                      placeholder: "https://api.openai.com",
+                      extra: "只填到域名/版本前缀，例如 https://api.openai.com；内网地址需要服务端显式放行",
+                      rules: [{ required: true, message: "请输入 Base URL" }],
+                  },
+                  {
+                      name: "apiKey",
+                      label: "API Key",
+                      type: "text" as const,
+                      password: true,
+                      placeholder: "sk-...",
+                      extra: "加密存储，保存后不可回读，只能更换",
+                      rules: [{ required: true, message: "请输入 API Key" }],
+                  },
+              ]
+            : []),
+        { name: "priority", label: "优先级", type: "number", span: 8, defaultValue: 100, min: 0, max: 10000 },
+        { name: "weight", label: "权重", type: "number", span: 8, defaultValue: 100, min: 0, max: 10000 },
+        { name: "maxConcurrency", label: "最大并发（0=不限）", type: "number", span: 8, defaultValue: 16, min: 0, max: 1000 },
+        { name: "timeoutMs", label: "请求超时(ms)", type: "number", span: 12, defaultValue: 120000, min: 1000, max: 600000, step: 1000 },
+        { name: "connectTimeoutMs", label: "建连超时(ms)", type: "number", span: 12, defaultValue: 10000, min: 500, max: 120000, step: 500 },
+        {
+            name: "extraHeaders",
+            label: "自定义请求头（JSON）",
+            type: "json",
+            objectOnly: true,
+            defaultValue: "{}",
+            extra: "Authorization / Host / Content-Type 由系统管理，不允许覆盖",
+        },
+        { name: "providerOptions", label: "Provider 选项（JSON）", type: "json", objectOnly: true, defaultValue: "{}", extra: "适配器私有参数，例如自定义鉴权头、apiRoot" },
+    ];
+
+    const editFields: FormField[] = [
+        { name: "name", label: "渠道名称", type: "text", maxLength: 60, rules: [{ required: true }] },
+        ...(editProvider !== "mock"
+            ? [{ name: "baseUrl", label: "API Base URL", type: "text" as const, rules: [{ required: true }] }]
+            : []),
+        { name: "priority", label: "优先级", type: "number" as const, span: 8, min: 0, max: 10000 },
+        { name: "weight", label: "权重", type: "number" as const, span: 8, min: 0, max: 10000 },
+        { name: "maxConcurrency", label: "最大并发（0=不限）", type: "number" as const, span: 8, min: 0, max: 1000 },
+        { name: "timeoutMs", label: "请求超时(ms)", type: "number" as const, span: 12, min: 1000, max: 600000, step: 1000 },
+        { name: "connectTimeoutMs", label: "建连超时(ms)", type: "number" as const, span: 12, min: 500, max: 120000, step: 500 },
+        { name: "extraHeaders", label: "自定义请求头（JSON）", type: "json" as const, objectOnly: true },
+        { name: "providerOptions", label: "Provider 选项（JSON）", type: "json" as const, objectOnly: true },
+    ];
+
     const onCreate = async (values: ChannelFormValues) => {
         setBusy(true);
         try {
@@ -158,7 +232,7 @@ export default function ChannelsPage() {
             message.success("渠道已创建");
             setCreateOpen(false);
             createForm.resetFields();
-            reload();
+            changed();
         } catch (err) {
             message.error(writeError(err));
         } finally {
@@ -177,7 +251,7 @@ export default function ChannelsPage() {
             await adminApi.updateChannel(editTarget.id, payload);
             message.success("渠道已更新");
             setEditTarget(null);
-            reload();
+            changed();
         } catch (err) {
             message.error(writeError(err));
         } finally {
@@ -193,7 +267,7 @@ export default function ChannelsPage() {
             message.success(`密钥已更新到 v${result.keyVersion}（${result.apiKeyHint}），旧密钥立即失效`);
             setKeyTarget(null);
             keyForm.resetFields();
-            reload();
+            changed();
         } catch (err) {
             message.error(writeError(err));
         } finally {
@@ -205,26 +279,9 @@ export default function ChannelsPage() {
         try {
             await adminApi.updateChannel(channel.id, { status: enabled ? "enabled" : "disabled" });
             message.success(enabled ? "渠道已启用" : "渠道已禁用");
-            reload();
+            changed();
         } catch (err) {
             message.error(writeError(err));
-        }
-    };
-
-    const onTest = async (channel: ChannelRow) => {
-        setBusy(true);
-        try {
-            const result = await adminApi.testChannel(channel.id);
-            if (result.ok) {
-                message.success(`连通正常 · ${result.latencyMs}ms${result.billable ? "（本次为真实调用）" : "（未产生调用费用）"}`);
-            } else {
-                message.error(`测试失败：${result.error ?? `HTTP ${result.status}`}`);
-            }
-            reload();
-        } catch (err) {
-            message.error(writeError(err));
-        } finally {
-            setBusy(false);
         }
     };
 
@@ -234,7 +291,7 @@ export default function ChannelsPage() {
             const result = await adminApi.healthCheckChannel(channel.id, true);
             if (result.ok) message.success(`探活成功 · ${result.latencyMs}ms`);
             else message.warning(`探活失败：${result.error ?? `HTTP ${result.status}`}`);
-            reload();
+            changed();
         } catch (err) {
             message.error(writeError(err));
         } finally {
@@ -246,7 +303,7 @@ export default function ChannelsPage() {
         try {
             await adminApi.deleteChannel(channel.id);
             message.success("渠道已删除");
-            reload();
+            changed();
         } catch (err) {
             message.error(writeError(err));
         }
@@ -268,11 +325,11 @@ export default function ChannelsPage() {
         });
     };
 
-    const columns: TableProps<ChannelRow>["columns"] = [
+    const columns: CrudColumn<ChannelRow>[] = [
         {
+            key: "name",
             title: "渠道",
-            dataIndex: "name",
-            render: (_, row) => (
+            render: (row) => (
                 <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
                     <Space size={6}>
                         <Typography.Text strong>{row.name}</Typography.Text>
@@ -286,54 +343,66 @@ export default function ChannelsPage() {
             ),
         },
         {
+            key: "baseUrl",
             title: "接入地址",
-            dataIndex: "baseUrl",
             width: 240,
-            render: (value: string, row) => (
-                <Typography.Text style={{ fontSize: 12 }} copyable={{ text: value || row.id }}>
-                    {row.providerType === "mock" ? "（进程内 mock）" : value}
+            render: (row) => (
+                <Typography.Text style={{ fontSize: 12 }} copyable={{ text: row.baseUrl || row.id }}>
+                    {row.providerType === "mock" ? "（进程内 mock）" : row.baseUrl}
                 </Typography.Text>
             ),
         },
         {
+            key: "status",
             title: "状态",
             width: 150,
-            render: (_, row) => {
-                const meta = HEALTH_META[row.healthStatus] ?? HEALTH_META.unknown;
-                return (
-                    <Space direction="vertical" size={2}>
-                        <Switch
-                            size="small"
-                            checked={row.status === "enabled"}
-                            checkedChildren="启用"
-                            unCheckedChildren="停用"
-                            onChange={(checked) => void onToggle(row, checked)}
-                        />
-                        <Tooltip title={row.lastError ?? "最近一次探活结果"}>
-                            <Tag color={meta.color} style={{ marginInlineEnd: 0 }}>
-                                {meta.label}
-                                {row.consecutiveFailures > 0 ? ` ×${row.consecutiveFailures}` : ""}
-                            </Tag>
-                        </Tooltip>
-                    </Space>
-                );
-            },
+            render: (row) => (
+                <Space direction="vertical" size={2}>
+                    <Switch
+                        size="small"
+                        checked={row.status === "enabled"}
+                        checkedChildren="启用"
+                        unCheckedChildren="停用"
+                        onChange={(checked) => void onToggle(row, checked)}
+                    />
+                    <Tooltip
+                        title={
+                            <div style={{ fontSize: 12 }}>
+                                <div>最后探活：{row.lastHealthCheckAt ? time(row.lastHealthCheckAt) : "未探测"}</div>
+                                <div>超时 {row.timeoutMs}ms / 建连 {row.connectTimeoutMs}ms</div>
+                                <div>创建 {time(row.createdAt)}</div>
+                                <div>最近错误：{row.lastError ?? "无"}</div>
+                            </div>
+                        }
+                    >
+                        <Space size={2}>
+                            <DictTag value={row.healthStatus} dict={HEALTH_DICT} />
+                            {row.consecutiveFailures > 0 ? (
+                                <Typography.Text type="secondary">×{row.consecutiveFailures}</Typography.Text>
+                            ) : null}
+                        </Space>
+                    </Tooltip>
+                </Space>
+            ),
         },
         {
+            key: "schedule",
             title: "调度",
             width: 150,
-            render: (_, row) => (
+            render: (row) => (
                 <div style={{ fontSize: 12, lineHeight: 1.7 }}>
                     <div>优先级 {row.priority}</div>
                     <div>权重 {row.weight}</div>
                     <div>并发 {row.maxConcurrency === 0 ? "不限" : row.maxConcurrency}</div>
+                    <div>超时 {row.timeoutMs}ms / 建连 {row.connectTimeoutMs}ms</div>
                 </div>
             ),
         },
         {
+            key: "today",
             title: "今日",
             width: 170,
-            render: (_, row) => {
+            render: (row) => {
                 const today = row.today;
                 const rate = today.requests ? Math.round((today.success / today.requests) * 100) : 0;
                 return (
@@ -343,7 +412,7 @@ export default function ChannelsPage() {
                         </div>
                         <div>
                             成本 {yuan(today.upstreamCostMicros)}
-                            <span style={{ color: "var(--ant-color-text-tertiary, #999)" }}> / 收入 {money(today.salesCents)}</span>
+                            <Typography.Text type="secondary"> / 收入 {money(today.salesCents)}</Typography.Text>
                         </div>
                         <div>平均 {today.avgLatencyMs}ms</div>
                     </div>
@@ -351,23 +420,25 @@ export default function ChannelsPage() {
             },
         },
         {
+            key: "key",
             title: "Key",
             width: 110,
-            render: (_, row) => (
+            render: (row) => (
                 <div style={{ fontSize: 12 }}>
                     <div>{row.hasApiKey ? row.apiKeyHint : "未配置"}</div>
-                    <Typography.Text type="secondary" style={{ fontSize: 11 }}>v{row.apiKeyVersion}</Typography.Text>
+                    <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                        v{row.apiKeyVersion}
+                    </Typography.Text>
                 </div>
             ),
         },
         {
+            key: "actions",
             title: "操作",
             width: 300,
-            render: (_, row) => (
+            render: (row) => (
                 <Space size={4} wrap>
-                    <Button size="small" onClick={() => void onTest(row)} loading={busy}>
-                        测试
-                    </Button>
+                    <TestConnectionButton channelId={row.id} onTested={changed} />
                     <Button size="small" onClick={() => void onHealth(row)} loading={busy}>
                         探活
                     </Button>
@@ -393,6 +464,19 @@ export default function ChannelsPage() {
         },
     ];
 
+    const fetchChannels = useCallback(
+        async (q: CrudQuery) => {
+            const [result, models] = await Promise.all([adminApi.channels(), adminApi.models()]);
+            setMeta({ providers: result.providers, mockAllowed: result.mockAllowed, models: models.items });
+            const keyword = q.keyword.trim().toLowerCase();
+            const filtered = keyword
+                ? result.items.filter((c) => [c.name, c.id, c.baseUrl, c.providerType].some((v) => v.toLowerCase().includes(keyword)))
+                : result.items;
+            return { items: filtered.slice((q.page - 1) * q.limit, q.page * q.limit), total: filtered.length };
+        },
+        [reloadKey],
+    );
+
     return (
         <>
             <PageHead
@@ -403,7 +487,7 @@ export default function ChannelsPage() {
                         <Button icon={<Activity size={14} />} onClick={() => setRouteOpen(true)}>
                             路由决策
                         </Button>
-                        <Button icon={<RefreshCw size={14} />} onClick={reload}>
+                        <Button icon={<RefreshCw size={14} />} onClick={changed}>
                             刷新
                         </Button>
                         <Button type="primary" icon={<Plus size={14} />} onClick={() => setCreateOpen(true)}>
@@ -412,7 +496,6 @@ export default function ChannelsPage() {
                     </>
                 }
             />
-
             <Alert
                 type="info"
                 showIcon
@@ -420,109 +503,17 @@ export default function ChannelsPage() {
                 message="渠道 ≠ 模型"
                 description="一个模型可以绑定多个渠道，一个渠道也能提供多个模型。用户侧模型列表只展示能力由渠道计算后的结果；未绑定渠道的模型继续走旧网关。"
             />
+            <CrudPage<ChannelRow>
+                columns={columns}
+                fetch={fetchChannels}
+                rowKey={(row) => row.id}
+                searchPlaceholder="搜索渠道名称 / ID / 地址"
+            />
 
-            <LoadState loading={load.loading} error={load.error} onRetry={reload}>
-                <Table<ChannelRow>
-                    rowKey="id"
-                    size="middle"
-                    dataSource={load.data?.channels ?? []}
-                    columns={columns}
-                    pagination={false}
-                    scroll={{ x: 1180 }}
-                    expandable={{
-                        expandedRowRender: (row) => (
-                            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                                最后探活：{row.lastHealthCheckAt ? time(row.lastHealthCheckAt) : "未探测"} ·
-                                超时 {row.timeoutMs}ms / 建连 {row.connectTimeoutMs}ms ·
-                                创建 {time(row.createdAt)}
-                                {row.lastError ? ` · 最近错误：${row.lastError}` : ""}
-                            </Typography.Text>
-                        ),
-                    }}
-                />
-            </LoadState>
-
-            {/* 新建 */}
-            <Modal
-                title="新建渠道"
-                open={createOpen}
-                onCancel={() => setCreateOpen(false)}
-                onOk={() => createForm.submit()}
-                confirmLoading={busy}
-                width={640}
-                destroyOnClose
-            >
-                <Form
-                    form={createForm}
-                    layout="vertical"
-                    initialValues={{
-                        providerType: "openai",
-                        priority: 100,
-                        weight: 100,
-                        maxConcurrency: 16,
-                        timeoutMs: 120000,
-                        connectTimeoutMs: 10000,
-                        extraHeaders: "{}",
-                        providerOptions: "{}",
-                    }}
-                    onFinish={(values) => void onCreate(values)}
-                >
-                    <Form.Item name="name" label="渠道名称" rules={[{ required: true, message: "请输入名称" }]}>
-                        <Input placeholder="例如：OpenAI 主渠道" maxLength={60} />
-                    </Form.Item>
-                    <Form.Item name="providerType" label="Provider 类型" rules={[{ required: true }]}>
-                        <Select
-                            options={(load.data?.providers ?? []).map((provider) => ({
-                                value: provider,
-                                label: PROVIDER_LABEL[provider] ?? provider,
-                                disabled: provider === "mock" && !load.data?.mockAllowed,
-                            }))}
-                        />
-                    </Form.Item>
-                    {createProvider !== "mock" && (
-                        <>
-                            <Form.Item
-                                name="baseUrl"
-                                label="API Base URL"
-                                rules={[{ required: true, message: "请输入 Base URL" }]}
-                                extra="只填到域名/版本前缀，例如 https://api.openai.com；内网地址需要服务端显式放行"
-                            >
-                                <Input placeholder="https://api.openai.com" />
-                            </Form.Item>
-                            <Form.Item name="apiKey" label="API Key" rules={[{ required: true, message: "请输入 API Key" }]} extra="加密存储，保存后不可回读，只能更换">
-                                <Input.Password placeholder="sk-..." autoComplete="new-password" />
-                            </Form.Item>
-                        </>
-                    )}
-                    <Space size={12} style={{ display: "flex" }}>
-                        <Form.Item name="priority" label="优先级" style={{ flex: 1 }}>
-                            <InputNumber min={0} max={10000} style={{ width: "100%" }} />
-                        </Form.Item>
-                        <Form.Item name="weight" label="权重" style={{ flex: 1 }}>
-                            <InputNumber min={0} max={10000} style={{ width: "100%" }} />
-                        </Form.Item>
-                        <Form.Item name="maxConcurrency" label="最大并发（0=不限）" style={{ flex: 1 }}>
-                            <InputNumber min={0} max={1000} style={{ width: "100%" }} />
-                        </Form.Item>
-                    </Space>
-                    <Space size={12} style={{ display: "flex" }}>
-                        <Form.Item name="timeoutMs" label="请求超时(ms)" style={{ flex: 1 }}>
-                            <InputNumber min={1000} max={600000} step={1000} style={{ width: "100%" }} />
-                        </Form.Item>
-                        <Form.Item name="connectTimeoutMs" label="建连超时(ms)" style={{ flex: 1 }}>
-                            <InputNumber min={500} max={120000} step={500} style={{ width: "100%" }} />
-                        </Form.Item>
-                    </Space>
-                    <Form.Item name="extraHeaders" label="自定义请求头（JSON）" extra="Authorization / Host / Content-Type 由系统管理，不允许覆盖">
-                        <Input.TextArea rows={2} spellCheck={false} />
-                    </Form.Item>
-                    <Form.Item name="providerOptions" label="Provider 选项（JSON）" extra="适配器私有参数，例如自定义鉴权头、apiRoot">
-                        <Input.TextArea rows={2} spellCheck={false} />
-                    </Form.Item>
-                </Form>
+            <Modal title="新建渠道" open={createOpen} onCancel={() => setCreateOpen(false)} onOk={() => createForm.submit()} confirmLoading={busy} width={640} destroyOnClose>
+                <FormRenderer<ChannelFormValues> form={createForm} fields={createFields} onFinish={(values) => void onCreate(values)} />
             </Modal>
 
-            {/* 编辑 */}
             <Modal
                 title={`编辑渠道 · ${editTarget?.name ?? ""}`}
                 open={Boolean(editTarget)}
@@ -532,44 +523,9 @@ export default function ChannelsPage() {
                 width={640}
                 destroyOnClose
             >
-                <Form form={editForm} layout="vertical" onFinish={(values) => void onEdit(values)}>
-                    <Form.Item name="name" label="渠道名称" rules={[{ required: true }]}>
-                        <Input maxLength={60} />
-                    </Form.Item>
-                    {editProvider !== "mock" && (
-                        <Form.Item name="baseUrl" label="API Base URL" rules={[{ required: true }]}>
-                            <Input />
-                        </Form.Item>
-                    )}
-                    <Space size={12} style={{ display: "flex" }}>
-                        <Form.Item name="priority" label="优先级" style={{ flex: 1 }}>
-                            <InputNumber min={0} max={10000} style={{ width: "100%" }} />
-                        </Form.Item>
-                        <Form.Item name="weight" label="权重" style={{ flex: 1 }}>
-                            <InputNumber min={0} max={10000} style={{ width: "100%" }} />
-                        </Form.Item>
-                        <Form.Item name="maxConcurrency" label="最大并发（0=不限）" style={{ flex: 1 }}>
-                            <InputNumber min={0} max={1000} style={{ width: "100%" }} />
-                        </Form.Item>
-                    </Space>
-                    <Space size={12} style={{ display: "flex" }}>
-                        <Form.Item name="timeoutMs" label="请求超时(ms)" style={{ flex: 1 }}>
-                            <InputNumber min={1000} max={600000} step={1000} style={{ width: "100%" }} />
-                        </Form.Item>
-                        <Form.Item name="connectTimeoutMs" label="建连超时(ms)" style={{ flex: 1 }}>
-                            <InputNumber min={500} max={120000} step={500} style={{ width: "100%" }} />
-                        </Form.Item>
-                    </Space>
-                    <Form.Item name="extraHeaders" label="自定义请求头（JSON）">
-                        <Input.TextArea rows={2} spellCheck={false} />
-                    </Form.Item>
-                    <Form.Item name="providerOptions" label="Provider 选项（JSON）">
-                        <Input.TextArea rows={2} spellCheck={false} />
-                    </Form.Item>
-                </Form>
+                <FormRenderer<ChannelFormValues> form={editForm} fields={editFields} onFinish={(values) => void onEdit(values)} />
             </Modal>
 
-            {/* 换钥 */}
             <Modal
                 title={`更换 API Key · ${keyTarget?.name ?? ""}`}
                 open={Boolean(keyTarget)}
@@ -585,25 +541,21 @@ export default function ChannelsPage() {
                     message="旧密钥会立即失效"
                     description="保存后密文会被覆盖、密钥版本 +1，进行中的请求不受影响，新请求只用新密钥。"
                 />
-                <Form form={keyForm} layout="vertical" onFinish={(values) => void onRotateKey(values)}>
-                    <Form.Item name="apiKey" label="新的 API Key" rules={[{ required: true, min: 8, message: "至少 8 位" }]}>
-                        <Input.Password autoComplete="new-password" placeholder="粘贴新密钥" />
-                    </Form.Item>
-                </Form>
+                <FormRenderer<{ apiKey: string }> form={keyForm} fields={KEY_FIELDS} onFinish={(values) => void onRotateKey(values)} />
             </Modal>
 
-            {bindingTarget && (
+            {bindingTarget ? (
                 <BindingsDrawer
                     channel={bindingTarget}
-                    models={load.data?.models ?? []}
+                    models={meta?.models ?? []}
                     modelsById={modelsById}
                     form={bindingForm}
                     onClose={() => setBindingTarget(null)}
-                    onChanged={reload}
+                    onChanged={changed}
                 />
-            )}
+            ) : null}
 
-            {usageTarget && <UsageDrawer channel={usageTarget} onClose={() => setUsageTarget(null)} />}
+            {usageTarget ? <UsageDrawer channel={usageTarget} onClose={() => setUsageTarget(null)} /> : null}
 
             <RouteDecisionModal open={routeOpen} onClose={() => setRouteOpen(false)} />
         </>
@@ -628,8 +580,13 @@ function BindingsDrawer({
     onChanged: () => void;
 }) {
     const { message } = AntdApp.useApp();
-    const load = useLoad(async () => adminApi.channel(channel.id));
+    const [reloadKey, setReloadKey] = useState(0);
     const [busy, setBusy] = useState(false);
+
+    const changed = () => {
+        setReloadKey((n) => n + 1);
+        onChanged();
+    };
 
     const bind = async (values: BindingFormValues) => {
         setBusy(true);
@@ -649,8 +606,7 @@ function BindingsDrawer({
             await adminApi.bindChannelModel(channel.id, payload);
             message.success("已绑定");
             form.resetFields(["providerModel", "contextLength", "inCostYuan", "outCostYuan", "callCostYuan"]);
-            load.reload();
-            onChanged();
+            changed();
         } catch (err) {
             message.error(writeError(err));
         } finally {
@@ -662,8 +618,7 @@ function BindingsDrawer({
         try {
             await adminApi.updateChannelBinding(binding.id, payload);
             message.success("已更新");
-            load.reload();
-            onChanged();
+            changed();
         } catch (err) {
             message.error(writeError(err));
         }
@@ -673,27 +628,30 @@ function BindingsDrawer({
         try {
             await adminApi.deleteChannelBinding(binding.id);
             message.success("已解绑");
-            load.reload();
-            onChanged();
+            changed();
         } catch (err) {
             message.error(writeError(err));
         }
     };
 
-    const columns: TableProps<ChannelBinding>["columns"] = [
+    const columns: CrudColumn<ChannelBinding>[] = [
         {
+            key: "model",
             title: "逻辑模型 / 上游模型",
-            render: (_, row) => (
+            render: (row) => (
                 <div style={{ fontSize: 12 }}>
                     <div style={{ fontWeight: 500 }}>{modelsById.get(row.modelId)?.displayName ?? row.modelId}</div>
-                    <Typography.Text type="secondary" style={{ fontSize: 11 }}>{row.providerModel}</Typography.Text>
+                    <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                        {row.providerModel}
+                    </Typography.Text>
                 </div>
             ),
         },
         {
+            key: "features",
             title: "能力",
             width: 210,
-            render: (_, row) => (
+            render: (row) => (
                 <Space size={4} wrap>
                     {row.supportsStreaming && <Tag color="blue">流式</Tag>}
                     {row.supportsVision && <Tag color="purple">图片输入</Tag>}
@@ -704,9 +662,10 @@ function BindingsDrawer({
             ),
         },
         {
+            key: "cost",
             title: "上游成本",
             width: 180,
-            render: (_, row) => (
+            render: (row) => (
                 <div style={{ fontSize: 12, lineHeight: 1.7 }}>
                     <div>入 {costPer1M(row.upstreamInMicrosPer1k)} 元/1M</div>
                     <div>出 {costPer1M(row.upstreamOutMicrosPer1k)} 元/1M</div>
@@ -715,16 +674,16 @@ function BindingsDrawer({
             ),
         },
         {
+            key: "enabled",
             title: "启用",
             width: 70,
-            render: (_, row) => (
-                <Switch size="small" checked={row.enabled} onChange={(checked) => void patch(row, { enabled: checked })} />
-            ),
+            render: (row) => <Switch size="small" checked={row.enabled} onChange={(checked) => void patch(row, { enabled: checked })} />,
         },
         {
+            key: "actions",
             title: "",
             width: 70,
-            render: (_, row) => (
+            render: (row) => (
                 <Popconfirm title="解除绑定？" onConfirm={() => void remove(row)}>
                     <Button size="small" danger type="text">
                         解绑
@@ -734,18 +693,18 @@ function BindingsDrawer({
         },
     ];
 
+    const fetchBindings = useCallback(
+        async (q: CrudQuery) => {
+            const detail = await adminApi.channel(channel.id);
+            const items = detail.bindings ?? [];
+            return { items: items.slice((q.page - 1) * q.limit, q.page * q.limit), total: items.length };
+        },
+        [channel.id, reloadKey],
+    );
+
     return (
         <Drawer title={`模型映射 · ${channel.name}`} open onClose={onClose} width={820} destroyOnClose>
-            <LoadState loading={load.loading} error={load.error} onRetry={load.reload}>
-                <Table<ChannelBinding>
-                    rowKey="id"
-                    size="small"
-                    pagination={false}
-                    dataSource={load.data?.bindings ?? []}
-                    columns={columns}
-                />
-            </LoadState>
-
+            <CrudPage<ChannelBinding> columns={columns} fetch={fetchBindings} rowKey={(row) => String(row.id)} searchPlaceholder="搜索绑定" />
             <Typography.Title level={5} style={{ marginTop: 24 }}>
                 新增绑定
             </Typography.Title>
@@ -820,25 +779,47 @@ function BindingsDrawer({
 /* ------------------------------ 用量 ------------------------------ */
 
 function UsageDrawer({ channel, onClose }: { channel: ChannelRow; onClose: () => void }) {
-    const load = useLoad(async () => adminApi.channelUsage(channel.id, 7));
-    const summary = load.data?.summary;
+    const [summary, setSummary] = useState<Awaited<ReturnType<typeof adminApi.channelUsage>> | null>(null);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState<string | null>(null);
+
+    const loadUsage = useCallback(async () => {
+        setLoading(true);
+        setError(null);
+        try {
+            setSummary(await adminApi.channelUsage(channel.id, 7));
+        } catch (e) {
+            setError(writeError(e));
+        } finally {
+            setLoading(false);
+        }
+    }, [channel.id]);
+
+    useEffect(() => {
+        void loadUsage();
+    }, [loadUsage]);
 
     return (
         <Drawer title={`渠道用量 · ${channel.name}`} open onClose={onClose} width={720} destroyOnClose>
-            <LoadState loading={load.loading} error={load.error} onRetry={load.reload}>
-                <Space size={24} style={{ marginBottom: 20, flexWrap: "wrap" }}>
-                    <Stat label="请求数" value={String(summary?.requests ?? 0)} />
-                    <Stat label="成功率" value={`${summary?.requests ? Math.round(((summary.success ?? 0) / summary.requests) * 100) : 0}%`} />
-                    <Stat label="上游成本" value={yuan(summary?.upstreamCostMicros ?? 0)} />
-                    <Stat label="用户消费" value={money(summary?.salesCents ?? 0)} />
-                    <Stat label="毛利" value={yuan(summary?.grossMarginMicros ?? 0)} />
-                    <Stat label="平均延迟" value={`${summary?.avgLatencyMs ?? 0}ms`} />
-                </Space>
+            <Space direction="vertical" size={16} style={{ width: "100%" }}>
+                <Button icon={<RefreshCw size={14} />} onClick={() => void loadUsage()} loading={loading}>
+                    刷新
+                </Button>
+                {error ? <Alert type="error" showIcon message={error} /> : null}
+                <div className="grid gap-3 sm:grid-cols-3">
+                    <StatCard label="请求数" value={summary?.summary.requests ?? 0} />
+                    <StatCard label="成功率" value={`${summary?.summary.requests ? Math.round(((summary.summary.success ?? 0) / summary.summary.requests) * 100) : 0}%`} />
+                    <StatCard label="上游成本" value={yuan(summary?.summary.upstreamCostMicros ?? 0)} />
+                    <StatCard label="用户消费" value={money(summary?.summary.salesCents ?? 0)} />
+                    <StatCard label="毛利" value={yuan(summary?.summary.grossMarginMicros ?? 0)} />
+                    <StatCard label="平均延迟" value={`${summary?.summary.avgLatencyMs ?? 0}ms`} />
+                </div>
                 <Table
                     rowKey="modelId"
                     size="small"
                     pagination={false}
-                    dataSource={load.data?.models ?? []}
+                    loading={loading}
+                    dataSource={summary?.models ?? []}
                     columns={[
                         { title: "模型", dataIndex: "modelId" },
                         { title: "请求", dataIndex: "requests" },
@@ -850,77 +831,69 @@ function UsageDrawer({ channel, onClose }: { channel: ChannelRow; onClose: () =>
                 <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginTop: 12 }}>
                     统计窗口：最近 7 天。上游成本按绑定时填写的单价与实际 token 计算，与售价分开累计。
                 </Typography.Paragraph>
-            </LoadState>
+            </Space>
         </Drawer>
-    );
-}
-
-function Stat({ label, value }: { label: string; value: string }) {
-    return (
-        <div>
-            <div style={{ fontSize: 12, opacity: 0.65 }}>{label}</div>
-            <div style={{ fontSize: 18, fontWeight: 500 }}>{value}</div>
-        </div>
     );
 }
 
 /* ------------------------------ 路由决策 ------------------------------ */
 
 function RouteDecisionModal({ open, onClose }: { open: boolean; onClose: () => void }) {
-    const load = useLoad(async () => adminApi.routeDecisions({ limit: 100 }));
+    const columns: CrudColumn<Record<string, unknown>>[] = [
+        { key: "created_at", title: "时间", width: 150, render: (row) => time(Number(row.created_at)) },
+        { key: "endpoint", title: "端点", width: 110, render: (row) => String(row.endpoint ?? "") },
+        { key: "model_id", title: "模型", width: 150, render: (row) => String(row.model_id ?? "") },
+        { key: "channel_id", title: "渠道", width: 150, render: (row) => String(row.channel_id ?? "—") },
+        { key: "attempt", title: "尝试", width: 56, render: (row) => Number(row.attempt ?? 0) },
+        { key: "reason", title: "原因", width: 110, render: (row) => String(row.reason ?? "") },
+        {
+            key: "key_source",
+            title: "来源",
+            width: 90,
+            render: (row) => (row.key_source === "byok" ? <Tag color="purple">BYOK</Tag> : <Tag>平台</Tag>),
+        },
+        {
+            key: "status",
+            title: "结果",
+            width: 80,
+            render: (row) => <Tag color={row.status === "success" ? "success" : "error"}>{String(row.status ?? "")}</Tag>,
+        },
+        { key: "latency_ms", title: "耗时", width: 70, render: (row) => `${Number(row.latency_ms ?? 0)}ms` },
+        {
+            key: "candidates",
+            title: "候选",
+            render: (row) => {
+                const candidates = (row.candidates ?? []) as Array<{ channelId: string; channelName: string; reason: string }>;
+                return (
+                    <Tooltip
+                        title={
+                            <div style={{ fontSize: 12 }}>
+                                {candidates.map((item) => (
+                                    <div key={`${item.channelId}-${item.reason}`}>
+                                        {item.channelName || item.channelId}：{item.reason}
+                                    </div>
+                                ))}
+                            </div>
+                        }
+                    >
+                        <Typography.Text style={{ fontSize: 12 }}>{candidates.length} 个</Typography.Text>
+                    </Tooltip>
+                );
+            },
+        },
+    ];
+    const fetchDecisions = useCallback(async (q: CrudQuery) => {
+        const result = await adminApi.routeDecisions({ limit: 100 });
+        const items = result.items as unknown as Array<Record<string, unknown>>;
+        return { items: items.slice((q.page - 1) * q.limit, q.page * q.limit), total: items.length };
+    }, []);
+
     return (
         <Modal title="最近路由决策" open={open} onCancel={onClose} footer={null} width={980}>
             <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
                 每次尝试一条记录：选中的渠道、原因（pinned / priority / weighted / failover / legacy_fallback），以及其它候选被淘汰的原因。
             </Typography.Paragraph>
-            <LoadState loading={load.loading} error={load.error} onRetry={load.reload}>
-                <Table
-                    rowKey="id"
-                    size="small"
-                    pagination={{ pageSize: 12 }}
-                    dataSource={load.data?.items ?? []}
-                    columns={[
-                        { title: "时间", dataIndex: "created_at", width: 150, render: (value: number) => time(value) },
-                        { title: "端点", dataIndex: "endpoint", width: 110 },
-                        { title: "模型", dataIndex: "model_id", width: 150, ellipsis: true },
-                        { title: "渠道", dataIndex: "channel_id", width: 150, ellipsis: true },
-                        { title: "尝试", dataIndex: "attempt", width: 56 },
-                        { title: "原因", dataIndex: "reason", width: 110 },
-                        {
-                            title: "来源",
-                            dataIndex: "key_source",
-                            width: 90,
-                            render: (value?: string) =>
-                                value === "byok" ? <Tag color="purple">BYOK</Tag> : <Tag>平台</Tag>,
-                        },
-                        {
-                            title: "结果",
-                            dataIndex: "status",
-                            width: 80,
-                            render: (value: string) => <Tag color={value === "success" ? "success" : "error"}>{value}</Tag>,
-                        },
-                        { title: "耗时", dataIndex: "latency_ms", width: 70, render: (value: number) => `${value}ms` },
-                        {
-                            title: "候选",
-                            render: (_, row) => (
-                                <Tooltip
-                                    title={
-                                        <div style={{ fontSize: 12 }}>
-                                            {(row.candidates ?? []).map((item) => (
-                                                <div key={`${item.channelId}-${item.reason}`}>
-                                                    {item.channelName || item.channelId}：{item.reason}
-                                                </div>
-                                            ))}
-                                        </div>
-                                    }
-                                >
-                                    <Typography.Text style={{ fontSize: 12 }}>{(row.candidates ?? []).length} 个</Typography.Text>
-                                </Tooltip>
-                            ),
-                        },
-                    ]}
-                />
-            </LoadState>
+            <CrudPage<Record<string, unknown>> columns={columns} fetch={fetchDecisions} rowKey={(row) => String(row.id)} pageSize={12} searchPlaceholder="搜索决策" />
         </Modal>
     );
 }

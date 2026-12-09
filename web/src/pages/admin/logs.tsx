@@ -26,7 +26,7 @@ function UsageTable() {
             key: "tokens",
             width: 140,
             align: "right",
-            render: (_, r) => `${r.promptTokens} / ${r.completionTokens}`,
+            render: (_, r) => `${r.promptTokens ?? "—"} / ${r.completionTokens ?? "—"}`,
         },
         {
             title: "实收",
@@ -79,27 +79,27 @@ function AuditTable() {
         { key: "username", title: "操作者", width: 110, render: (row) => row.username ?? "—" },
         { key: "action", title: "动作", width: 140, render: (row) => <Tag>{row.action}</Tag> },
         { key: "target", title: "目标", width: 180, render: (row) => row.target ?? "—" },
-        { key: "detail", title: "变更详情", render: (row) => (row.detail == null ? "—" : JSON.stringify(row.detail)) },
+        { key: "detail", title: "变更详情", render: (row) => (row.detail == null ? "—" : typeof row.detail === "string" ? row.detail : JSON.stringify(row.detail)) },
         { key: "ip", title: "IP", width: 130, render: (row) => row.ip ?? "—" },
     ];
     const fetchAudit = useCallback(async (query: CrudQuery) => {
         const result = await adminApi.auditPage(query.page, query.limit, { keyword: query.keyword });
         return { items: result.items, total: result.total };
     }, []);
-    return <CrudPage<AuditLog> title="操作审计" columns={auditColumns} fetch={fetchAudit} rowKey={(row) => String(row.id)} searchPlaceholder="搜索操作者 / 目标 / 详情" />;
+    return <CrudPage<AuditLog> title="操作日志" columns={auditColumns} fetch={fetchAudit} rowKey={(row) => String(row.id)} searchPlaceholder="搜索操作者 / 目标 / 详情" />;
 }
 
 export default function LogsPage() {
     return (
         <>
             <PageHead
-                title="运行日志"
-                desc="调用流水来自离火账单表；网关 Request ID 可与 New-API 日志逐条对账。审计记录管理员敏感操作。"
+                title="操作日志"
+                desc="调用流水来自平台账单表；网关 Request ID 可与 New-API 日志逐条对账。审计记录管理员敏感操作。"
             />
             <Tabs
                 items={[
                     { key: "usage", label: "调用流水", children: <UsageTable /> },
-                    { key: "audit", label: "操作审计", children: <AuditTable /> },
+                    { key: "audit", label: "操作日志", children: <AuditTable /> },
                 ]}
             />
         </>

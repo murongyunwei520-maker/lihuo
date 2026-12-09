@@ -1,3 +1,5 @@
+import type { DoubaoVideoReference } from "./doubao-video";
+
 export type Position = {
     x: number;
     y: number;
@@ -45,6 +47,8 @@ export type CanvasNodeText = {
 };
 
 export type CanvasNodeMetadata = {
+    doubaoVideoSource?: DoubaoVideoReference;
+    videoUpgrade?: { id: string; status: "running" | "paused" | "succeeded"; quality: string; error?: string };
     content?: string;
     composerContent?: string;
     prompt?: string;

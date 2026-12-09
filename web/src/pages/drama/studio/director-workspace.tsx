@@ -340,7 +340,7 @@ export function StudioDirectorWorkspace({ project, episode, onGoWorkspace }: { p
                                     <Button size="small" onClick={() => updateShot(project.id, episode.id, shot.id, { approved: !shot.approved })}>
                                         {shot.approved ? "取消确认" : "确认此镜"}
                                     </Button>
-                                    <span className="studio-muted">{shot.imageVersions.length} 图 / {shot.videoVersions.length} 视频</span>
+                                    <span className="studio-muted">{(shot.imageVersions ?? []).length} 图 / {(shot.videoVersions ?? []).length} 视频</span>
                                 </div>
                             </div>
                         </>

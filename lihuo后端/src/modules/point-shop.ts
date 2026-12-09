@@ -7,6 +7,10 @@ import { newId } from "../core/session.ts";
 import { ApiError, asInt, asObject, asString, ok, pageOf, requireAdmin, requireUser } from "../http/context.ts";
 import { credit } from "./billing.ts";
 import { awardPoints } from "./points.ts";
+import { alipayCheckout, queryAlipayTrade, type AlipayTrade } from "../core/alipay.ts";
+import { alipaySalesEnabled, assertAlipayMode } from "../core/alipay-state.ts";
+import { liveAdminSession } from "../core/admin-login-factor.ts";
+import { audit } from "../core/audit.ts";
 
 /**
  * 积分套餐与充值订单。
@@ -116,6 +120,7 @@ function readHighlights(value: unknown): string {
 
 /** 支付成功：改成 paid 并把套餐承诺的积分/生成额度原子入账。 */
 export async function settleOrder(order: OrderRow, input: { method: string; operatorId?: number | null; remark?: string | null }): Promise<OrderRow> {
+  if ((order.payment_method === "alipay") !== (input.method === "alipay")) throw new ApiError(409, "payment_method_mismatch", "订单与支付渠道不匹配");
   if (order.status === "paid") return order;
   if (order.status !== "pending") throw new ApiError(409, "order_not_payable", "订单当前状态不能支付");
 
@@ -164,22 +169,34 @@ export async function settleOrder(order: OrderRow, input: { method: string; oper
   });
 }
 
+export async function applyAlipayPointOrder(trade: AlipayTrade) {
+  const order = await queryOne<OrderRow>(`SELECT * FROM point_orders WHERE id = ? AND payment_method = 'alipay'`, [trade.orderId]);
+  if (!order) throw new ApiError(404, "order_not_found", "支付宝积分订单不存在");
+  if (Number(order.price_cents) !== trade.amountCents) throw new ApiError(400, "amount_mismatch", "回调金额与订单不一致");
+  await assertAlipayMode(order.id, true);
+  if (order.status === "refunded" || order.status === "refund_pending") return;
+  if (trade.status === "paid") await settleOrder(order, { method: "alipay", remark: `支付宝交易号：${trade.tradeNo}` });
+  if (trade.status === "closed") await execute(`UPDATE point_orders SET status = 'cancelled', updated_at = ? WHERE id = ? AND status = 'pending'`, [now(), order.id]);
+}
+
 /**
  * 订单退款核心：状态迁移（paid→refunded）与扣回积分在同一个事务里。
  * 并发退款时只有命中 paid 的那一次会扣积分，其余直接 409。
  */
 export async function refundPointOrder(
   orderId: string,
-  input: { reason: string; operatorId: number | null },
+  input: { reason: string; operatorId: number | null; prepareAlipay?: boolean },
 ): Promise<OrderRow> {
   const order = await queryOne<OrderRow>(`SELECT * FROM point_orders WHERE id = ?`, [orderId]);
   if (!order) throw new ApiError(404, "order_not_found", "订单不存在");
+  if ((order.payment_method === "alipay") !== Boolean(input.prepareAlipay)) throw new ApiError(409, "refund_channel_mismatch", "请在退款管理中处理支付宝订单");
   if (order.status !== "paid") throw new ApiError(409, "order_not_refundable", "只有已支付订单可以退款");
 
   await transaction(async (db) => {
+    await db.queryOne(`SELECT id FROM users WHERE id = ?`, [order.user_id], { lock: "update" });
     const moved = await db.execute(
-      `UPDATE point_orders SET status = 'refunded', updated_at = ? WHERE id = ? AND status = 'paid'`,
-      [now(), order.id],
+      `UPDATE point_orders SET status = ?, updated_at = ? WHERE id = ? AND status = 'paid'`,
+      [input.prepareAlipay ? "refund_pending" : "refunded", now(), order.id],
     );
     if (moved.affectedRows === 0) throw new ApiError(409, "order_not_refundable", "只有已支付订单可以退款");
     const reason = `退款 ${order.package_name}：${input.reason}`;
@@ -210,14 +227,14 @@ export async function refundPointOrder(
 export default async function pointShopRoutes(app: FastifyInstance): Promise<void> {
   /* ------------------------------ 用户侧 ------------------------------ */
 
-  app.get("/api/point-packages", { preHandler: requireUser }, async (_req, reply) => {
+  app.get("/api/point-packages", async (_req, reply) => {
     const rows = await queryAll<PackageRow>(
       `SELECT * FROM point_packages WHERE enabled = 1 ORDER BY sort_order ASC, price_cents ASC`,
     );
     return ok(reply, {
       items: rows.map(toPackage),
       // 前端据此决定是「点击立即到账」还是「下单后等确认」
-      paymentDriver: env.payment.driver,
+      paymentDriver: env.payment.driver === "alipay" && !await alipaySalesEnabled() ? "unavailable" : env.payment.driver,
     });
   });
 
@@ -227,15 +244,42 @@ export default async function pointShopRoutes(app: FastifyInstance): Promise<voi
     const pkg = await queryOne<PackageRow>(`SELECT * FROM point_packages WHERE id = ? AND enabled = 1`, [packageId]);
     if (!pkg) throw new ApiError(404, "package_not_found", "套餐不存在或已下架");
 
+    const provider = env.payment.driver === "alipay" ? "alipay" : null;
+    if (provider && !await alipaySalesEnabled()) throw new ApiError(503, "alipay_sales_paused", "支付宝暂停新支付");
+    if (provider && Number(pkg.price_cents) <= 0) throw new ApiError(409, "invalid_payment_amount", "该套餐未配置有效售价");
     const id = newId("po_");
     const ts = now();
-    await execute(
+    await transaction(async (db) => {
+      if (provider) await assertAlipayMode(id, true);
+      await db.execute(
       `INSERT INTO point_orders (id, user_id, package_id, package_name, price_cents, points, credit_cents, currency, status, payment_method, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'CNY', 'pending', NULL, ?, ?)`,
-      [id, req.user!.id, pkg.id, pkg.name, pkg.price_cents, pkg.points + pkg.bonus_points, pkg.credit_cents, ts, ts],
-    );
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'CNY', 'pending', ?, ?, ?)`,
+      [id, req.user!.id, pkg.id, pkg.name, pkg.price_cents, pkg.points + pkg.bonus_points, pkg.credit_cents, provider, ts, ts],
+      );
+    });
     const order = (await queryOne<OrderRow>(`SELECT * FROM point_orders WHERE id = ?`, [id]))!;
     return ok(reply, { order: toOrder(order), paymentDriver: env.payment.driver }, 201);
+  });
+
+  const ownedOrder = async (id: string, userId: number) => {
+    const order = await queryOne<OrderRow>(`SELECT * FROM point_orders WHERE id = ? AND user_id = ?`, [id, userId]);
+    if (!order) throw new ApiError(404, "order_not_found", "订单不存在");
+    return order;
+  };
+
+  app.post("/api/point-orders/:id/checkout", { preHandler: requireUser }, async (req, reply) => {
+    const order = await ownedOrder((req.params as { id: string }).id, req.user!.id);
+    if (order.payment_method !== "alipay" || order.status !== "pending") throw new ApiError(409, "order_not_payable", "订单当前状态不能发起支付宝支付");
+    return ok(reply, { checkoutUrl: await alipayCheckout(order.id, Number(order.price_cents), order.package_name, "/points", /Android|iPhone|iPad/i.test(req.headers["user-agent"] ?? "")) });
+  });
+
+  app.post("/api/point-orders/:id/check", { preHandler: requireUser }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const order = await ownedOrder(id, req.user!.id);
+    if (order.payment_method !== "alipay" || order.status !== "pending") return ok(reply, toOrder(order));
+    const trade = await queryAlipayTrade(id);
+    if (trade) await applyAlipayPointOrder(trade);
+    return ok(reply, toOrder(await ownedOrder(id, req.user!.id)));
   });
 
   app.post("/api/point-orders/:id/pay", { preHandler: requireUser }, async (req, reply) => {
@@ -262,7 +306,7 @@ export default async function pointShopRoutes(app: FastifyInstance): Promise<voi
     const ts = now();
     const result = await execute(
       `UPDATE point_orders SET status = 'cancelled', updated_at = ?
-       WHERE id = ? AND user_id = ? AND status = 'pending'`,
+       WHERE id = ? AND user_id = ? AND status = 'pending' AND (payment_method IS NULL OR payment_method <> 'alipay')`,
       [ts, id, req.user!.id],
     );
     if (result.affectedRows === 0) throw new ApiError(409, "order_not_cancellable", "订单不存在或已不能取消");
@@ -318,6 +362,7 @@ export default async function pointShopRoutes(app: FastifyInstance): Promise<voi
       ],
     );
     const row = (await queryOne<PackageRow>(`SELECT * FROM point_packages WHERE id = ?`, [id]))!;
+    await audit(req, "point_package.create", id, { priceCents, points, bonusPoints, creditCents });
     return ok(reply, toPackage(row), 201);
   });
 
@@ -359,6 +404,7 @@ export default async function pointShopRoutes(app: FastifyInstance): Promise<voi
     await execute(`UPDATE point_packages SET ${sets.join(", ")} WHERE id = ?`, values);
 
     const row = (await queryOne<PackageRow>(`SELECT * FROM point_packages WHERE id = ?`, [id]))!;
+    await audit(req, "point_package.update", id, { fields: Object.keys(body) });
     return ok(reply, toPackage(row));
   });
 
@@ -372,9 +418,11 @@ export default async function pointShopRoutes(app: FastifyInstance): Promise<voi
     const used = await queryOne<{ n: number }>(`SELECT COUNT(*) AS n FROM point_orders WHERE package_id = ?`, [id]);
     if (Number(used?.n ?? 0) > 0) {
       await execute(`UPDATE point_packages SET enabled = 0, updated_at = ? WHERE id = ?`, [now(), id]);
+      await audit(req, "point_package.disable", id, { reason: "has_orders" });
       return ok(reply, { disabled: id, reason: "该套餐已有订单，改为下架" });
     }
     await execute(`DELETE FROM point_packages WHERE id = ?`, [id]);
+    await audit(req, "point_package.delete", id, {});
     return ok(reply, { deleted: id });
   });
 
@@ -421,63 +469,69 @@ export default async function pointShopRoutes(app: FastifyInstance): Promise<voi
   app.post("/api/admin/point-orders/:id/confirm", { preHandler: requireAdmin }, async (req, reply) => {
     const params = req.params as Record<string, string>;
     const id = asString(params.id, "订单号", { max: 64 });
-    const order = await queryOne<OrderRow>(`SELECT * FROM point_orders WHERE id = ?`, [id]);
-    if (!order) throw new ApiError(404, "order_not_found", "订单不存在");
-    const body = asObject(req.body ?? {});
-    const remark = body.remark ? asString(body.remark, "备注", { max: 200 }) : null;
+    const updated = await transaction(async db => {
+      await liveAdminSession(db, req);
+      const order = await db.queryOne<OrderRow>(`SELECT * FROM point_orders WHERE id = ?`, [id]);
+      if (!order) throw new ApiError(404, "order_not_found", "订单不存在");
+      const body = asObject(req.body ?? {});
+      const remark = body.remark ? asString(body.remark, "备注", { max: 200 }) : null;
 
-    const paid = await settleOrder(order, { method: "manual", operatorId: req.user!.id, remark });
+      const paid = await settleOrder(order, { method: "manual", operatorId: req.user!.id, remark });
 
-    // 资金类操作必须留痕：谁、哪一单、多少钱、什么时候、为什么
-    await execute(
-      `INSERT INTO audit_logs (user_id, username, action, target, detail, ip, created_at) VALUES (?, ?, 'point_order.confirm', ?, ?, ?, ?)`,
-      [
-        req.user!.id,
-        req.user!.username,
-        `point_order:${order.id}`,
-        JSON.stringify({
-          orderId: order.id,
-          buyerId: order.user_id,
-          currency: "CNY",
-          originalCents: order.price_cents,
-          confirmedCents: order.price_cents,
-          points: order.points,
-          remark: remark ?? null,
-          confirmedAt: now(),
-        }).slice(0, 2000),
-        req.ip,
-        now(),
-      ],
-    );
-
-    return ok(reply, toOrder(paid));
+      // 资金类操作必须留痕：谁、哪一单、多少钱、什么时候、为什么
+      await db.execute(
+        `INSERT INTO audit_logs (user_id, username, action, target, detail, ip, created_at) VALUES (?, ?, 'point_order.confirm', ?, ?, ?, ?)`,
+        [
+          req.user!.id,
+          req.user!.username,
+          `point_order:${order.id}`,
+          JSON.stringify({
+            orderId: order.id,
+            buyerId: order.user_id,
+            currency: "CNY",
+            originalCents: order.price_cents,
+            confirmedCents: order.price_cents,
+            points: order.points,
+            remark: remark ?? null,
+            confirmedAt: now(),
+          }).slice(0, 2000),
+          req.ip,
+          now(),
+        ],
+      );
+      return paid;
+    });
+    return ok(reply, toOrder(updated));
   });
 
   /** 退款：回收已发放的积分；积分已被花掉时拒绝，避免负余额 */
   app.post("/api/admin/point-orders/:id/refund", { preHandler: requireAdmin }, async (req, reply) => {
     const params = req.params as Record<string, string>;
     const id = asString(params.id, "订单号", { max: 64 });
-    const order = await queryOne<OrderRow>(`SELECT * FROM point_orders WHERE id = ?`, [id]);
-    if (!order) throw new ApiError(404, "order_not_found", "订单不存在");
-    if (order.status !== "paid") throw new ApiError(409, "order_not_refundable", "只有已支付订单可以退款");
+    const updated = await transaction(async db => {
+      await liveAdminSession(db, req);
+      const order = await db.queryOne<OrderRow>(`SELECT * FROM point_orders WHERE id = ?`, [id]);
+      if (!order) throw new ApiError(404, "order_not_found", "订单不存在");
+      if (order.payment_method === "alipay") throw new ApiError(409, "alipay_refund_unavailable", "请在退款管理中处理支付宝订单");
+      if (order.status !== "paid") throw new ApiError(409, "order_not_refundable", "只有已支付订单可以退款");
 
-    const body = asObject(req.body ?? {});
-    const reason = body.reason ? asString(body.reason, "退款原因", { max: 200 }) : "订单退款";
+      const body = asObject(req.body ?? {});
+      const reason = body.reason ? asString(body.reason, "退款原因", { max: 200 }) : "订单退款";
 
-    await refundPointOrder(order.id, { reason, operatorId: req.user!.id });
-    await execute(
-      `INSERT INTO audit_logs (user_id, username, action, target, detail, ip, created_at) VALUES (?, ?, 'point_order.refund', ?, ?, ?, ?)`,
-      [
-        req.user!.id,
-        req.user!.username,
-        `point_order:${order.id}`,
-        JSON.stringify({ orderId: order.id, buyerId: order.user_id, amountCents: order.price_cents, points: order.points, reason }).slice(0, 2000),
-        req.ip,
-        now(),
-      ],
-    );
-
-    const fresh = (await queryOne<OrderRow>(`SELECT * FROM point_orders WHERE id = ?`, [order.id]))!;
-    return ok(reply, toOrder(fresh));
+      const refunded = await refundPointOrder(order.id, { reason, operatorId: req.user!.id });
+      await db.execute(
+        `INSERT INTO audit_logs (user_id, username, action, target, detail, ip, created_at) VALUES (?, ?, 'point_order.refund', ?, ?, ?, ?)`,
+        [
+          req.user!.id,
+          req.user!.username,
+          `point_order:${order.id}`,
+          JSON.stringify({ orderId: order.id, buyerId: order.user_id, amountCents: order.price_cents, points: order.points, reason }).slice(0, 2000),
+          req.ip,
+          now(),
+        ],
+      );
+      return refunded;
+    });
+    return ok(reply, toOrder(updated));
   });
 }

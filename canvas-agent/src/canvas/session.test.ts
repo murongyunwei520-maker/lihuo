@@ -1,5 +1,5 @@
-import { EventEmitter } from "node:events";
-import type { ServerResponse } from "node:http";
+import { EventEmitter, once } from "node:events";
+import { createServer, type ServerResponse } from "node:http";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -581,3 +581,38 @@ class FakeSseResponse extends EventEmitter {
         this.emit("close");
     }
 }
+
+test("受保护的 SSE 对每帧重新授权并按顺序交付", async () => {
+    const session = new CanvasSession();
+    let checks = 0;
+    const server = createServer((_req, res) => {
+        session.openEvents(new URL("http://localhost/events"), res, "", async () => {
+            checks++;
+            return true;
+        });
+        for (const index of [1, 2, 3]) session.emitAll("update", { index });
+    });
+    const controller = new AbortController();
+    server.listen(0, "127.0.0.1");
+    try {
+        await once(server, "listening");
+        const address = server.address();
+        assert(address && typeof address !== "string");
+        const response = await fetch(`http://127.0.0.1:${address.port}/events`, {
+            signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
+        });
+        const reader = response.body!.getReader();
+        let body = "";
+        while (!body.includes('{"index":3}')) {
+            const chunk = await reader.read();
+            assert(!chunk.done);
+            body += new TextDecoder().decode(chunk.value);
+        }
+        assert.deepEqual(body.match(/"index":\d/g), ['"index":1', '"index":2', '"index":3']);
+        assert.equal(checks, 4);
+    } finally {
+        controller.abort();
+        server.closeAllConnections();
+        await new Promise<void>(resolve => server.close(() => resolve()));
+    }
+});

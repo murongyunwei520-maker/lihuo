@@ -582,7 +582,7 @@ function record(section: string, name: string, detail: Record<string, unknown> =
     const store = createMemoryStore([p]);
     useStudioStore.setState({ projects: [p], hydrated: true } as never);
     const rawBefore = store.currentRaw();
-    const action = await applyStoryboardSnapshot(p.id, episode.id, snapshot.snapshotId, { expectedVersion: currentVersion, mode: "apply", store });
+    const action = await applyStoryboardSnapshot(p.id, episode.id, snapshot.snapshotId, { expectedVersion: currentVersion, mode: "apply", legacyTestOnly: true, store });
     if (!action.ok) console.log("C_ACTION_FAIL", action.error, snapshot.snapshotId);
     assert.equal(action.ok, true, "C: 生产 action 必须通过注入 store 成功");
     assert.equal(store.counters.transactions, 1, "C: 生产 action 必须真实进入 transact");
@@ -595,13 +595,13 @@ function record(section: string, name: string, detail: Record<string, unknown> =
 
     const failingStore = Object.assign(createMemoryStore([loadProjectAForAction()]), { transact: async () => { throw new Error("注入：读取失败"); } }) as never;
     useStudioStore.setState({ projects: [loadProjectAForAction()], hydrated: true } as never);
-    const failed = await applyStoryboardSnapshot(p.id, episode.id, snapshot.snapshotId, { expectedVersion: currentVersion, mode: "apply", store: failingStore });
+    const failed = await applyStoryboardSnapshot(p.id, episode.id, snapshot.snapshotId, { expectedVersion: currentVersion, mode: "apply", legacyTestOnly: true, store: failingStore });
     assert.equal(failed.ok, false, "C: store 读取失败必须被生产代码转换失败结果");
     matrix.push({ productionEntry: "applyStoryboardSnapshot", mockTarget: "StudioStateStore.transact", intercepted: true, params: { expectedVersion: currentVersion }, exceptionBranch: "transact throws", result: "fail" });
     record("C", "store 读取失败异常分支", { result: failed.error });
 
     useStudioStore.setState({ projects: [loadProjectAForAction()], hydrated: true } as never);
-    const missing = await applyStoryboardSnapshot(p.id, episode.id, "sbs-not-exist", { expectedVersion: currentVersion, mode: "apply", store: createMemoryStore([loadProjectAForAction()]) });
+    const missing = await applyStoryboardSnapshot(p.id, episode.id, "sbs-not-exist", { expectedVersion: currentVersion, mode: "apply", legacyTestOnly: true, store: createMemoryStore([loadProjectAForAction()]) });
     assert.equal(missing.ok, false, "C: 快照不存在必须在进入持久化前拒绝");
     matrix.push({ productionEntry: "applyStoryboardSnapshot", mockTarget: "无（前置校验）", intercepted: false, params: { snapshotId: "sbs-not-exist" }, exceptionBranch: "snapshot missing", result: "fail" });
     record("C", "快照不存在前置拒绝", { result: missing.error });
@@ -625,7 +625,7 @@ function record(section: string, name: string, detail: Record<string, unknown> =
     // 生产入口侧的版本冲突不能被 Mock 掩盖。
     const conflictStore = createMemoryStore([loadProjectAForAction()]);
     useStudioStore.setState({ projects: [loadProjectAForAction()], hydrated: true } as never);
-    const conflictAction = await applyStoryboardSnapshot(p.id, episode.id, snapshot.snapshotId, { expectedVersion: currentVersion - 1, mode: "apply", store: conflictStore });
+    const conflictAction = await applyStoryboardSnapshot(p.id, episode.id, snapshot.snapshotId, { expectedVersion: currentVersion - 1, mode: "apply", legacyTestOnly: true, store: conflictStore });
     assert.equal(conflictAction.ok, false, "C: 版本冲突必须由生产 action 返回失败");
     const conflictEpisode = committedProjects(conflictStore)[0].episodes.find((item) => item.id === episode.id)!;
     assert.equal(conflictEpisode.production!.storyboard!.storyboardVersion, currentVersion, "C: 冲突不得改正式版本");

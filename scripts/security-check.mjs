@@ -27,9 +27,9 @@ const GIT_BINARY = (() => {
 })();
 function gitIn(cwd, args) {
     try {
-        return execFileSync(GIT_BINARY, args, { cwd, encoding: "utf8" }).trim();
+        return execFileSync(GIT_BINARY, args, { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
     } catch {
-        return "";
+        throw new Error(`Git 检查失败 ${args[0]}，已阻止发布`);
     }
 }
 if (fs.existsSync(path.join(ROOT, ".git")) && !git(["rev-parse", "--is-inside-work-tree"])) {
@@ -37,15 +37,16 @@ if (fs.existsSync(path.join(ROOT, ".git")) && !git(["rev-parse", "--is-inside-wo
 }
 
 /* 1. Git 里不能出现账号态 / 环境变量 / 运行期数据 */
-const tracked = git(["ls-files"]).split("\n").filter(Boolean);
-const untracked = git(["ls-files", "--others", "--exclude-standard"]).split("\n").filter(Boolean);
-if (!tracked.length) warn("当前目录不是 Git 仓库或没有已跟踪文件，跳过 Git 敏感文件检查");
+const tracked = git(["ls-files", "-z"]).split("\0").filter(Boolean);
+const untracked = git(["ls-files", "-z", "--others", "--exclude-standard"]).split("\0").filter(Boolean);
+if (!tracked.length) fail("当前目录不是 Git 仓库或没有已跟踪文件，跳过 Git 敏感文件检查");
 const forbiddenTracked = [
     [/^\.doubao-accounts\//, "豆包账号 profile / 登录 Cookie"],
     [/^\.doubao-venv\//, "豆包 Python 运行环境"],
     [/^\.doubao-service\//, "豆包常驻服务数据"],
     [/^\.doubao-session\.json$/, "豆包会话文件"],
     [/^server\/data\//, "后端 SQLite / 引导凭据"],
+    [/^lihuo后端\/data\//, "业务后端 SQLite / 引导凭据"],
     [/^data\//, "运行期数据"],
     [/^\.backup\//, "本地备份快照"],
     [/(^|\/)\.env$/, "真实 .env"],
@@ -73,15 +74,12 @@ if (!fs.existsSync(gitignorePath)) {
 }
 
 /* 1c. 历史提交同样会随公开仓库一起泄露：敏感路径只要出现过一次就不能算干净 */
-const historyPaths = git(["log", "--all", "--pretty=format:", "--name-only"])
-    .split("\n")
-    .map((line) => line.trim())
+const historyPaths = git(["log", "--all", "--format=", "--name-only", "-z"])
+    .split("\0")
     .filter(Boolean);
-const historySensitive = [...new Set(historyPaths.filter((file) => /^(\.doubao-accounts\/|\.doubao-venv\/|\.doubao-service\/|\.doubao-session\.json$|server\/data\/|data\/|\.env($|\.))/.test(file) && !/\.env\.example$/.test(file)))].concat(
-    [...new Set(historyPaths.filter((file) => /(^|\/)\.env(\.docker|\.local|\.production|\.development)?$/.test(file) && !/\.env\.example$/.test(file)))],
-);
+const historySensitive = [...new Set(historyPaths.filter(file => !file.endsWith(".env.example") && forbiddenTracked.some(([pattern]) => pattern.test(file))))];
 if (historySensitive.length) fail(`Git 历史提交里出现过敏感路径（当前删掉也仍可从历史恢复）：${historySensitive.slice(0, 5).join("、")}${historySensitive.length > 5 ? " 等" : ""}`);
-if (historyPaths.some((file) => file.startsWith(".backup/"))) warn("Git 历史里提交过 .backup 备份目录；公开仓库前建议清理历史或换一个干净仓库发布");
+
 
 /* 2. 常见密钥 / 豆包 Cookie 不能出现在源码或前端产物里 */
 const TEXT_EXTENSIONS = new Set([".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".json", ".md", ".mdx", ".yml", ".yaml", ".sh", ".bat", ".ps1", ".html", ".css", ".toml", ".ini", ".diff", ".patch"]);
@@ -97,7 +95,8 @@ function scanFiles(files, scope) {
         let stat;
         try {
             stat = fs.statSync(full);
-        } catch {
+        } catch (error) {
+            if (error.code !== "ENOENT") fail(`无法读取文件属性：${file}`);
             continue;
         }
         if (!stat.isFile() || stat.size > 2 * 1024 * 1024) continue;
@@ -106,6 +105,7 @@ function scanFiles(files, scope) {
         try {
             text = fs.readFileSync(full, "utf8");
         } catch {
+            fail(`无法扫描文件内容：${file}`);
             continue;
         }
         for (const { label, re } of SECRET_PATTERNS) {
@@ -157,11 +157,11 @@ if (fs.existsSync(dockerfilePath)) {
 }
 
 /* 3b. 实际部署的后端工程（默认 ../lihuo后端）也不能把 .env / data 打进镜像 */
-const backendDir = path.resolve(ROOT, "../lihuo后端");
+const backendDir = path.join(ROOT, "lihuo后端");
 if (fs.existsSync(backendDir)) {
     for (const [name, required] of [
-        [".dockerignore", [".env", ".env.docker", "data", "node_modules"]],
-        [".gitignore", [".env", "data"]],
+        [".dockerignore", [".env*", "data", "node_modules"]],
+        [".gitignore", [".env*", "data"]],
     ]) {
         const file = path.join(backendDir, name);
         if (!fs.existsSync(file)) {
@@ -174,11 +174,10 @@ if (fs.existsSync(backendDir)) {
         }
     }
     // 历史提交比当前工作区更难发现：.env.docker 一旦进过 Git，里面的管理员密码和 STORAGE_SECRET 就视为泄露。
-    const backendHistory = gitIn(backendDir, ["log", "--all", "--pretty=format:", "--name-only"])
-        .split("\n")
-        .map((line) => line.trim())
+    const backendHistory = gitIn(backendDir, ["log", "--all", "--format=", "--name-only", "-z"])
+    .split("\0")
         .filter(Boolean);
-    const leakedEnvHistory = [...new Set(backendHistory.filter((file) => /^(\.env|\.env\.docker|data\/)/.test(file) && !/\.env\.example$/.test(file)))];
+    const leakedEnvHistory = [...new Set(backendHistory.filter((file) => /^(?:lihuo后端\/)?(?:\.env(?:\.|$)|data\/)/.test(file) && !/\.env\.example$/.test(file)))];
     if (leakedEnvHistory.length) {
         fail(`后端 Git 历史提交过 ${leakedEnvHistory.join("、")}：请轮换 LIHUO_ADMIN_PASSWORD / STORAGE_SECRET / LIHUO_INVITE_CODE，并清理该仓库历史后再公开`);
     }
@@ -200,6 +199,7 @@ if (fs.existsSync(path.join(ROOT, "web", "dist"))) {
         try {
             return /(?:passport_csrf_token|sessionid_ss?|sid_guard|odin_tt)=[A-Za-z0-9%._-]{12,}|\.doubao-accounts\/[A-Za-z0-9_-]+\/(?:state|uploads)/.test(fs.readFileSync(path.join(ROOT, file), "utf8"));
         } catch {
+            fail(`无法扫描前端产物：${file}`);
             return false;
         }
     });

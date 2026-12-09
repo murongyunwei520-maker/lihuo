@@ -266,7 +266,15 @@ export class CanvasSession {
     }
 
     /** 建立网页与 Canvas Agent 之间的 SSE 连接。 */
-    openEvents(url: URL, res: ServerResponse, activeThreadId = "") {
+    openEvents(url: URL, res: ServerResponse, activeThreadId = "", authorized?: () => Promise<boolean>) {
+        if (authorized) {
+            const guard = { authorized, pending: [] as string[], outstanding: 0, bytes: 0, draining: false };
+            guards.set(res, guard);
+            const timer = setInterval(async () => {
+                if (!await authorized()) res.destroy();
+            }, 5000);
+            res.once("close", () => { clearInterval(timer); guard.pending.length = 0; guards.delete(res); });
+        }
         const clientId = url.searchParams.get("clientId") || crypto.randomUUID();
         const statusOnly = url.searchParams.get("role") === "status";
         logger.info("SSE client connected", { clientId, statusOnly });
@@ -530,8 +538,36 @@ function recordValue(value: unknown) {
 }
 
 /** 向 SSE 连接写入一个事件。 */
+const guards = new WeakMap<ServerResponse, {authorized: () => Promise<boolean>; pending: string[]; outstanding: number; bytes: number; draining: boolean}>();
 function sendEvent(res: ServerResponse, type: string, payload: unknown) {
-    res.write(`event: ${type}\ndata: ${JSON.stringify(payload)}\n\n`);
+    const data = `event: ${type}\ndata: ${JSON.stringify(payload)}\n\n`;
+    const guard = guards.get(res);
+    if (!guard) { if (!res.destroyed) res.write(data); return; }
+    if (res.destroyed) return;
+    const bytes = Buffer.byteLength(data);
+    if (guard.outstanding >= 256 || bytes > 1024 * 1024 - guard.bytes) {
+        res.destroy();
+        return;
+    }
+    guard.bytes += bytes;
+    guard.outstanding++;
+    guard.pending.push(data);
+    if (guard.draining) return;
+    guard.draining = true;
+    void (async () => {
+        try {
+            while (!res.destroyed && guard.pending.length) {
+                const frame = guard.pending.shift()!;
+                if (!await guard.authorized()) { res.destroy(); break; }
+                if (res.destroyed) break;
+                await new Promise<void>((resolve, reject) => {
+                    res.write(frame, error => error ? reject(error) : resolve());
+                });
+                guard.outstanding--;
+                guard.bytes -= Buffer.byteLength(frame);
+            }
+        } finally { guard.draining = false; }
+    })().catch(() => res.destroy());
 }
 /** 将未知数值转换为正数，否则使用默认值。 */
 function positiveNumber(value: unknown, fallback: number) {

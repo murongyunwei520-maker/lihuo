@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { Alert, App, Button, Card, Descriptions, Form, Input, Modal, Popconfirm, Space, Table, Tag, Typography } from "antd";
 import { Monitor, ShieldCheck, Sparkles, Wallet } from "lucide-react";
 
-import { accountSummary, changePassword, deleteAccount, listLedger, listSessions, myPointLedger, myPoints, resendVerification, revokeOtherSessions, revokeSession, updateProfile, type AccountSummary, type LedgerItem, type LoginSession, type PointLedgerItem } from "@/services/api/lihuo-server";
+import { accountSummary, changePassword, deleteAccount, listLedger, listSessions, myMembership, myPointLedger, myPoints, resendVerification, revokeOtherSessions, revokeSession, updateProfile, type AccountSummary, type ActiveMembership, type LedgerItem, type LoginSession, type PointLedgerItem } from "@/services/api/lihuo-server";
 import { useAuthStore } from "@/stores/use-auth-store";
 
 /**
@@ -56,6 +56,7 @@ export default function AccountPage() {
     const [ledger, setLedger] = useState<{ items: LedgerItem[]; total: number }>({ items: [], total: 0 });
     const [ledgerPage, setLedgerPage] = useState(1);
     const [points, setPoints] = useState(0);
+    const [membership, setMembership] = useState<ActiveMembership | null>(null);
     const [pointLedger, setPointLedger] = useState<{ items: PointLedgerItem[]; total: number }>({ items: [], total: 0 });
     const [pointPage, setPointPage] = useState(1);
     const [sessions, setSessions] = useState<LoginSession[]>([]);
@@ -67,10 +68,11 @@ export default function AccountPage() {
     const reload = useCallback(async () => {
         setLoading(true);
         try {
-            const [nextSummary, nextSessions, nextPoints] = await Promise.all([accountSummary(), listSessions(), myPoints()]);
+            const [nextSummary, nextSessions, nextPoints, nextMembership] = await Promise.all([accountSummary(), listSessions(), myPoints(), myMembership()]);
             setSummary(nextSummary);
             setSessions(nextSessions.items);
             setPoints(nextPoints.balance);
+            setMembership(nextMembership.membership);
             // 顶栏菜单里的余额与积分也要跟着刷新，否则调整后仍显示旧值
             const current = useAuthStore.getState().user;
             if (current && (current.quotaCents !== nextSummary.balanceCents || current.points !== nextPoints.balance)) {
@@ -191,7 +193,7 @@ export default function AccountPage() {
             <div className="mx-auto flex max-w-4xl flex-col gap-4 px-6 py-8">
                 <header>
                     <h1 className="text-xl font-semibold text-stone-950 dark:text-stone-100">账户中心</h1>
-                    <p className="mt-1 text-sm text-stone-500">管理个人资料、登录设备与额度；充值请联系管理员。</p>
+                    <p className="mt-1 text-sm text-stone-500">管理个人资料、会员、登录设备与额度。</p>
                 </header>
 
                 <Card
@@ -234,6 +236,10 @@ export default function AccountPage() {
                             <div className="mt-1 text-2xl font-semibold text-stone-900 dark:text-stone-100">{points}</div>
                         </div>
                         <div className="flex max-w-md flex-col items-start gap-2">
+                            <div className="flex flex-wrap items-center gap-2 text-sm">
+                                <span>{loading ? "会员状态查询中" : membership ? `${membership.tier === "pro" ? "PRO" : "会员"} · 到期 ${new Date(membership.expiresAt * 1000).toLocaleDateString("zh-CN")}` : "暂无有效会员"}</span>
+                                <Link to="/membership">查看会员</Link>
+                            </div>
                             <p className="text-xs text-stone-500">
                                 积分是平台内部的虚拟点数，用于兑换权益与活动奖励，不能提现、不抵扣生成费用（生成按额度计费）。
                             </p>
@@ -291,7 +297,7 @@ export default function AccountPage() {
                                 user.emailVerified ? (
                                     <Tag color="green">邮箱已验证</Tag>
                                 ) : (
-                                    <Button
+                                    <><Link to="/verify-email">填写验证码</Link><Button
                                         onClick={async () => {
                                             try {
                                                 const result = await resendVerification();
@@ -302,7 +308,7 @@ export default function AccountPage() {
                                         }}
                                     >
                                         发送验证邮件
-                                    </Button>
+                                    </Button></>
                                 )
                             ) : (
                                 <Tag color="orange">未绑定邮箱</Tag>

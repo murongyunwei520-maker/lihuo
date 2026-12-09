@@ -104,9 +104,9 @@ export function AppTopBar() {
     const cloudMode = useConfigStore((state) => state.config.channelMode === "cloud");
 
     return (
-        <header className="studio-app-topbar z-10 flex h-14 shrink-0 items-center justify-end gap-3 px-4">
+        <header className="studio-app-topbar z-10 flex h-14 min-w-0 flex-1 items-center justify-end gap-3 px-2 sm:px-4">
             {cloudMode && authStatus !== "authenticated" ? (
-                <div className="studio-auth-notice mr-auto">
+                <div className="studio-auth-notice mr-auto hidden md:inline-flex">
                     <span>未登录：模型与生成由云端提供，登录后可用</span>
                     <Link to="/login">去登录</Link>
                 </div>

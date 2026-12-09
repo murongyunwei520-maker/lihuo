@@ -107,6 +107,7 @@ export interface ReserveInput {
   model: string;
   endpoint: string;
   idempotencyKey?: string | null;
+  concurrentEndpoints?: readonly string[];
 }
 
 /**
@@ -136,10 +137,23 @@ export async function reserve(input: ReserveInput): Promise<{ recordId: number; 
       const exists = await tx.queryOne<{ id: number }>(
         `SELECT id FROM users WHERE id = ? AND deleted_at IS NULL`,
         [input.userId],
+        input.concurrentEndpoints ? { lock: "update" } : undefined,
       );
       if (!exists) throw new ApiError(401, "unauthenticated", "用户不存在");
     }
 
+    // 在同一用户行锁下核对所有实例的同步生成预扣。已有结算、退款、孤儿对账负责释放。
+    if (input.concurrentEndpoints?.length) {
+      const group = input.concurrentEndpoints;
+      const active = await tx.queryOne<{ n: number }>(
+        `SELECT COUNT(*) AS n FROM usage_records WHERE user_id = ? AND status = 'reserved'
+         AND endpoint IN (${group.map(() => "?").join(",")})`,
+        [input.userId, ...group],
+      );
+      if (Number(active?.n ?? 0) >= env.limits.maxConcurrentPerUser) {
+        throw new ApiError(429, "too_many_concurrent", `同时进行的生成请求不能超过 ${env.limits.maxConcurrentPerUser} 个`);
+      }
+    }
     if (
       env.limits.dailyCostCapCents > 0 &&
       (await spentTodayCentsWith(tx, input.userId)) + input.cents > env.limits.dailyCostCapCents
@@ -522,13 +536,20 @@ export async function listUsage(
   userId: number | null,
   limit: number,
   offset: number,
+  keyword = "",
 ): Promise<{ items: UsageRecord[]; total: number }> {
-  const where = userId ? "WHERE user_id = ?" : "";
-  const params = userId ? [userId] : [];
+  const clauses: string[] = [];
+  const params: unknown[] = [];
+  if (userId) { clauses.push("user_id = ?"); params.push(userId); }
+  if (keyword) {
+    clauses.push("(LOWER(model) LIKE ? OR status LIKE ? OR LOWER(gateway_request_id) LIKE ?)");
+    params.push(...Array(3).fill(`%${keyword.toLowerCase()}%`));
+  }
+  const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
   return transaction(async (tx) => {
     const items = await tx.queryAll<UsageRecord>(
       `SELECT id, user_id, model, endpoint, status, reserved_cents, cost_cents, prompt_tokens, completion_tokens,
-              gateway_request_id, channel_id, provider_model, upstream_cost_micros, route_reason,
+              gateway_request_id, gateway_quota, channel_id, provider_model, upstream_cost_micros, route_reason,
               key_source, byok_key_id, idempotency_key, error, created_at, settled_at
        FROM usage_records ${where} ORDER BY id DESC LIMIT ? OFFSET ?`,
       [...params, limit, offset],

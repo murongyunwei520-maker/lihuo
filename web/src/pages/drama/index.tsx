@@ -1,14 +1,17 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { App, Alert, Button, Select, Spin, Tag, Tooltip } from "antd";
+import { useTranslation } from "react-i18next";
+import { App, Alert, Button, Dropdown, Select, Spin, Tag, Tooltip } from "antd";
 import {
+    ArrowRight,
     BookOpen,
     Clapperboard,
     Download,
     FolderKanban,
-    Image as ImageIcon,
     ListChecks,
+    Lock,
     Mic,
+    MoreHorizontal,
     PlayCircle,
     Plus,
     Settings2,
@@ -17,13 +20,16 @@ import {
 } from "lucide-react";
 
 import { exportStudioProject } from "@/lib/studio/export";
+import { bypassFlowForLegacyProject } from "@/lib/studio/flow-actions";
+import { resolveStudioFlow, STUDIO_FLOW_ACTION_LABEL } from "@/lib/studio/flow";
 import { defaultStepForProject, mapLegacyWorkspace, resolveStudioLocation, type DramaSubView } from "@/lib/studio/navigation";
+import { buildStoryboardHandoffGate } from "@/lib/studio/stage4f-handoff";
+import { isLegacyStudioEpisode, legacyContentSummary } from "@/lib/studio/legacy-content";
 import { openStudioWorkflow } from "@/lib/studio/workflow";
 import { ensureStudioMigrated, persistStudioStoreNow, refreshStudioStoreFromPersistence, useStudioStore } from "@/stores/use-studio-store";
 import { useStudioTasks } from "@/stores/use-studio-tasks";
 import {
     DRAMA_STEP_LABEL,
-    DRAMA_STEP_NUMBER,
     type DramaStep,
     type DramaStepStatus,
     type StudioEpisode,
@@ -46,16 +52,31 @@ import { StudioEmpty } from "./studio/ui";
 import { StudioVideoWorkspace } from "./studio/video-workspace";
 import "./studio.css";
 
-// Lihuo 短剧工作室：项目首页 + 五步生产工作流。
+// Lihuo 短剧工坊：以剧本为起点 —— 剧本 → AI 分析 → 资产确认 → 分集分镜与视频生产。
+// 左导航只保留项目 / 剧本 / 资产库 / 分镜与制作 / 任务中心；Workflow 画布等高级入口收进「更多」。
 // 旧六工作区组件全部保留，通过 URL 映射和内部页签继续服务旧项目；不删旧 store、不改画布核心。
 
-const STEPS: { step: DramaStep; icon: typeof BookOpen }[] = [
-    { step: "analysis", icon: BookOpen },
-    { step: "assets", icon: Users },
-    { step: "script", icon: Clapperboard },
-    { step: "review", icon: ImageIcon },
-    { step: "video", icon: PlayCircle },
+type StudioNavKey = "projects" | "script" | "assets" | "production";
+
+const NAV_ITEMS: { key: StudioNavKey; label: string; icon: typeof BookOpen; step?: DramaStep }[] = [
+    { key: "projects", label: "项目", icon: FolderKanban },
+    { key: "script", label: "剧本", icon: BookOpen, step: "analysis" },
+    { key: "assets", label: "资产库", icon: Users, step: "assets" },
+    { key: "production", label: "分镜与制作", icon: Clapperboard, step: "script" },
 ];
+
+const PRODUCTION_TABS: { key: string; label: string; step: DramaStep; view?: DramaSubView }[] = [
+    { key: "script", label: "分集与分镜", step: "script", view: "script" },
+    { key: "review", label: "分镜审核", step: "review" },
+    { key: "video", label: "视频与声音", step: "video", view: "video" },
+];
+
+function navKeyOf(location: "projects" | DramaStep): StudioNavKey {
+    if (location === "projects") return "projects";
+    if (location === "analysis") return "script";
+    if (location === "assets") return "assets";
+    return "production";
+}
 
 const STEP_STATUS_LABEL: Record<DramaStepStatus, string> = {
     idle: "未开始",
@@ -72,11 +93,12 @@ const SUBVIEW_LABEL: Partial<Record<DramaSubView, string>> = {
     script: "分集剧本",
     storyboard: "分镜设计",
     review: "审核",
-    video: "视频",
-    sound: "声音",
+    video: "视频生成",
+    sound: "声音生成",
 };
 
 export default function DramaStudioPage() {
+    const { t } = useTranslation();
     const { message } = App.useApp();
     const navigate = useNavigate();
     const [params, setParams] = useSearchParams();
@@ -141,6 +163,13 @@ export default function DramaStudioPage() {
     });
     const location = activeProject ? resolved.location : "projects";
     const subView = activeProject ? resolved.subView : undefined;
+    const unsavedReason = saveError ?? hydrationError ?? undefined;
+    const videoGate = useMemo(
+        () => activeProject && activeEpisode ? buildStoryboardHandoffGate({ project: activeProject, episode: activeEpisode, unsavedReason }) : undefined,
+        [activeProject, activeEpisode, unsavedReason],
+    );
+    const flow = useMemo(() => activeProject ? resolveStudioFlow(activeProject) : undefined, [activeProject]);
+    const navKey = navKeyOf(location);
 
     const patchParams = (patch: Record<string, string | undefined>, replace = true) => {
         const next = new URLSearchParams(params);
@@ -158,8 +187,9 @@ export default function DramaStudioPage() {
         patchParams({ project: projectId, episode: nextEpisodeId || undefined, step, view: step === "script" ? "script" : step === "video" ? "video" : undefined, workspace: undefined });
     };
 
-    const goStep = (step: DramaStep, nextView?: DramaSubView) => {
+    const goStep = (step: DramaStep, nextView?: DramaSubView, _options?: { afterHandoff?: boolean }) => {
         if (!activeProject) return;
+        // 第五步允许以配置视图进入；正式生成仍由工作区内的 4F 预检逐项阻断。
         patchParams({ step, view: nextView ?? (step === "script" ? "script" : step === "video" ? "video" : undefined), workspace: undefined });
     };
 
@@ -237,7 +267,7 @@ export default function DramaStudioPage() {
         );
     }
 
-    const locationLabel = location === "projects" ? "项目库" : `${DRAMA_STEP_NUMBER[location]} · ${DRAMA_STEP_LABEL[location]}`;
+    const locationLabel = location === "projects" ? "项目" : location === "analysis" ? "剧本" : location === "assets" ? "资产库" : DRAMA_STEP_LABEL[location];
 
     return (
         <div className="drama-studio">
@@ -245,7 +275,7 @@ export default function DramaStudioPage() {
                 <aside className="drama-studio-sidebar">
                     <div className="drama-studio-sidebar__brand" onClick={goHome} role="button" tabIndex={0}>
                         <span className="drama-studio-sidebar__mark"><Clapperboard className="size-5" /></span>
-                        <div><strong>Lihuo 短剧工作室</strong><small>五步工作流</small></div>
+                        <div><strong>{t("navigation.drama")}</strong><small>剧本 · 资产 · 分镜 · 成片</small></div>
                     </div>
 
                     {activeProject ? (
@@ -253,19 +283,21 @@ export default function DramaStudioPage() {
                             <div className="drama-studio-sidebar__project-title">
                                 <strong>{activeProject.title}</strong>
                                 {activeProject.archived ? <Tag bordered={false}>已归档</Tag> : null}
+                                {legacyContentSummary(activeProject).episodeCount ? <Tag color="warning" bordered={false}>旧遗留</Tag> : null}
                             </div>
                             <span>{activeProject.episodes.length} 集 · {activeProject.assets.length} 资产</span>
-                            {activeProject.episodes.length ? (
+                            {navKey === "production" && activeProject.episodes.length ? (
                                 <Select
                                     size="small"
                                     value={activeEpisode?.id}
-                                    options={activeProject.episodes.map((episode) => ({ value: episode.id, label: `第 ${episode.no} 集 · ${episode.title}` }))}
+                                    options={activeProject.episodes.map((episode) => ({ value: episode.id, label: `第 ${episode.no} 集 · ${episode.title}${isLegacyStudioEpisode(episode) ? "（旧项目遗留）" : ""}` }))}
                                     onChange={(value) => patchParams({ project: activeProject.id, episode: value })}
                                     popupMatchSelectWidth={false}
                                 />
-                            ) : (
-                                <small className="drama-studio-sidebar__empty-hint">尚无分集，等待第一步分析或手动补建</small>
-                            )}
+                            ) : null}
+                            {!activeProject.episodes.length ? (
+                                <small className="drama-studio-sidebar__empty-hint">分集由剧本分析与改编规划产生，无需先填集数</small>
+                            ) : null}
                         </div>
                     ) : (
                         <div className="drama-studio-sidebar__project drama-studio-sidebar__project--empty">
@@ -275,36 +307,27 @@ export default function DramaStudioPage() {
                     )}
 
                     <nav className="drama-studio-nav">
-                        <button type="button" className={`drama-studio-nav__item drama-studio-nav__home${location === "projects" ? " is-active" : ""}`} onClick={goHome}>
-                            <FolderKanban className="size-4" />
-                            <span>项目库</span>
-                            {projects.length ? <em>{projects.length}</em> : null}
-                        </button>
-                        <div className="drama-studio-nav__steps">
-                            {STEPS.map((item) => {
-                                const Icon = item.icon;
-                                const status = activeProject?.stepStates[item.step] ?? "idle";
-                                return (
-                                    <button
-                                        key={item.step}
-                                        type="button"
-                                        className={`drama-studio-nav__item drama-studio-nav__step${location === item.step ? " is-active" : ""}`}
-                                        disabled={!activeProject}
-                                        onClick={() => goStep(item.step)}
-                                    >
-                                        <span className="drama-studio-nav__no">{DRAMA_STEP_NUMBER[item.step]}</span>
-                                        <Icon className="size-4" />
-                                        <span>{DRAMA_STEP_LABEL[item.step]}</span>
-                                        {status !== "idle" ? <em>{STEP_STATUS_LABEL[status]}</em> : null}
-                                    </button>
-                                );
-                            })}
-                        </div>
-                        <button type="button" className="drama-studio-nav__item drama-studio-nav__advanced" disabled={!activeProject || !activeEpisode} onClick={() => openWorkflow()}>
-                            <Workflow className="size-4" />
-                            <span>Workflow 画布</span>
-                            {activeEpisode?.workflowProjectId ? <em>已建</em> : <Plus className="size-3.5" />}
-                        </button>
+                        {NAV_ITEMS.map((item) => {
+                            const Icon = item.icon;
+                            const status = item.key === "production"
+                                ? (["video", "review", "script"] as DramaStep[]).map((step) => activeProject?.stepStates[step] ?? "idle").find((value) => value !== "idle") ?? "idle"
+                                : item.step ? activeProject?.stepStates[item.step] ?? "idle" : "idle";
+                            const locked = item.key === "production" && Boolean(flow) && !flow!.productionAllowed;
+                            return (
+                                <button
+                                    key={item.key}
+                                    type="button"
+                                    className={`drama-studio-nav__item${navKey === item.key ? " is-active" : ""}`}
+                                    disabled={item.key !== "projects" && !activeProject}
+                                    onClick={() => (item.key === "projects" ? goHome() : goStep(item.step!))}
+                                >
+                                    <Icon className="size-4" />
+                                    <span>{item.label}</span>
+                                    {item.key === "projects" && projects.length ? <em>{projects.length}</em> : null}
+                                    {locked ? <Lock className="size-3.5" /> : status !== "idle" && item.key !== "projects" ? <em>{STEP_STATUS_LABEL[status]}</em> : null}
+                                </button>
+                            );
+                        })}
                     </nav>
 
                     <div className="drama-studio-sidebar__bottom">
@@ -313,7 +336,7 @@ export default function DramaStudioPage() {
                             <div><strong>任务中心</strong><span>{running ? `${running} 个运行中` : queued ? `${queued} 个排队中` : "暂无运行任务"}</span></div>
                             {running + queued ? <b>{running + queued}</b> : null}
                         </button>
-                        <p>项目与产物默认保存在本机；阶段 2A 只调用本项目选定的文本模型，不声明云端同步。</p>
+                        <p>项目与产物默认保存在本机；每个阶段都由你确认后才会发起模型调用。</p>
                     </div>
                 </aside>
 
@@ -321,15 +344,16 @@ export default function DramaStudioPage() {
                     <header className="drama-studio-topbar">
                         <div className="drama-studio-topbar__title">
                             {location === "projects" ? (
-                                <strong>Lihuo 短剧工作室 · 项目库</strong>
+                                <strong>{t("navigation.drama")} · 项目</strong>
                             ) : (
                                 <>
-                                    <button type="button" className="drama-studio-breadcrumb" onClick={goHome}>项目库</button>
+                                    <button type="button" className="drama-studio-breadcrumb" onClick={goHome}>项目</button>
                                     <span className="drama-studio-breadcrumb__sep">/</span>
                                     <strong>{activeProject?.title ?? "未打开项目"}</strong>
                                     <Tag bordered={false}>{locationLabel}</Tag>
                                     {subView && SUBVIEW_LABEL[subView] ? <Tag bordered={false}>{SUBVIEW_LABEL[subView]}</Tag> : null}
                                     {activeEpisode && location !== "analysis" && location !== "assets" ? <Tag bordered={false}>第 {activeEpisode.no} 集</Tag> : null}
+                                    {activeEpisode && isLegacyStudioEpisode(activeEpisode) ? <Tag color="warning" bordered={false}>旧项目遗留</Tag> : null}
                                     {activeEpisode ? <span className="drama-studio-topbar__status">{activeEpisode.shots.length} 镜 · 目标 {activeEpisode.targetSeconds}s</span> : null}
                                 </>
                             )}
@@ -338,28 +362,32 @@ export default function DramaStudioPage() {
                             {activeProject ? (
                                 <>
                                     <Button size="small" icon={<Settings2 className="size-3.5" />} onClick={() => setSettingsOpen(true)}>项目设置</Button>
-                                    <Button size="small" disabled={!activeEpisode} onClick={() => openWorkflow()}>Studio · Workflow</Button>
-                                    <Tooltip title="导出项目 JSON（剧本、分镜、资产与版本元数据；素材请在各自工作区下载）">
-                                        <Button size="small" icon={<Download className="size-3.5" />} onClick={() => {
-                                            exportStudioProject(activeProject);
-                                            message.success("项目 JSON 已导出");
-                                        }}>导出</Button>
-                                    </Tooltip>
-                                    <Button size="small" icon={<Plus className="size-3.5" />} onClick={addEpisode}>补建一集</Button>
-                                    <Tooltip title={activeProject.archived ? "恢复到项目库" : "归档后不在项目库首屏展示，数据保留"}>
-                                        <Button size="small" onClick={() => archiveProject(activeProject.id, !activeProject.archived)}>{activeProject.archived ? "恢复" : "归档"}</Button>
-                                    </Tooltip>
-                                    <Select
-                                        size="small"
-                                        variant="borderless"
-                                        value={activeProject.id}
-                                        options={projects.map((project) => ({ value: project.id, label: project.title }))}
-                                        onChange={(value) => {
-                                            const next = projects.find((project) => project.id === value);
-                                            if (next) openProject(value, next.episodes[0]?.id ?? "", defaultStepForProject(next));
+                                    <Dropdown
+                                        trigger={["click"]}
+                                        menu={{
+                                            items: [
+                                                { key: "workflow", icon: <Workflow className="size-3.5" />, label: "Workflow 画布", disabled: !activeEpisode },
+                                                { key: "export", icon: <Download className="size-3.5" />, label: "导出项目 JSON" },
+                                                { key: "episode", icon: <Plus className="size-3.5" />, label: "手动补建一集" },
+                                                { type: "divider" },
+                                                { key: "switch", label: "切换项目", children: projects.map((project) => ({ key: `open:${project.id}`, label: project.title })) },
+                                                { key: "archive", label: activeProject.archived ? "恢复到项目库" : "归档项目" },
+                                            ],
+                                            onClick: ({ key }) => {
+                                                if (key === "workflow") openWorkflow();
+                                                else if (key === "export") { exportStudioProject(activeProject); message.success("项目 JSON 已导出"); }
+                                                else if (key === "episode") addEpisode();
+                                                else if (key === "archive") archiveProject(activeProject.id, !activeProject.archived);
+                                                else if (key.startsWith("open:")) {
+                                                    const id = key.slice(5);
+                                                    const next = projects.find((project) => project.id === id);
+                                                    if (next) openProject(id, next.episodes[0]?.id ?? "", defaultStepForProject(next));
+                                                }
+                                            },
                                         }}
-                                        popupMatchSelectWidth={false}
-                                    />
+                                    >
+                                        <Button size="small" icon={<MoreHorizontal className="size-3.5" />}>更多</Button>
+                                    </Dropdown>
                                 </>
                             ) : null}
                             <Button size="small" icon={<ListChecks className="size-3.5" />} onClick={() => setTaskOpen(true)}>任务中心{running ? ` · ${running}` : ""}</Button>
@@ -385,13 +413,49 @@ export default function DramaStudioPage() {
                         />
                     ) : null}
 
+                    {activeProject && navKey === "production" ? (
+                        <div className="studio-production-bar">
+                            {PRODUCTION_TABS.map((tab) => (
+                                <button key={tab.key} type="button" className={location === tab.step ? "is-active" : ""} onClick={() => goStep(tab.step, tab.view)}>
+                                    {tab.label}
+                                </button>
+                            ))}
+                            {flow && !flow.productionAllowed ? <Tag bordered={false} color="warning">待资产确认</Tag> : null}
+                        </div>
+                    ) : null}
+
                     <div className="drama-studio-content">
                         {!activeProject || location === "projects" ? (
                             <StudioProjectManager projects={projects} activeId={activeProject?.id} onOpen={(projectId, nextEpisodeId, step) => openProject(projectId, nextEpisodeId, step)} onWorkflow={(projectId, episodeId) => openWorkflowFor(projectId, episodeId)} />
                         ) : location === "analysis" ? (
-                            <StudioAnalysisWorkspace project={activeProject} onOpenSettings={() => setSettingsOpen(true)} />
+                            <StudioAnalysisWorkspace project={activeProject} onOpenSettings={() => setSettingsOpen(true)} onGoAssets={() => goStep("assets")} />
                         ) : location === "assets" ? (
-                            <StudioAssetsWorkspace project={activeProject} onGoWorkspace={goLegacyWorkspace} />
+                            <StudioAssetsWorkspace project={activeProject} onGoWorkspace={goLegacyWorkspace} onGoProduction={() => goStep("script", "script")} />
+                        ) : flow && !flow.productionAllowed ? (
+                            <div className="studio-step-host">
+                                <div className="studio-flow-gate">
+                                    <Lock className="size-8" />
+                                    <h3>先完成资产确认，再进入分镜与制作</h3>
+                                    <p>短剧工坊以剧本为起点：剧本确认 → AI 分析 → 资产确认，之后才放行分集剧本、分镜与视频生产。</p>
+                                    <ul>
+                                        {flow.reasons.map((reason) => <li key={reason}>{reason}</li>)}
+                                    </ul>
+                                    <div className="studio-button-row">
+                                        <Button type="primary" icon={<ArrowRight className="size-4" />} onClick={() => goStep(flow.nextAction === "confirm_assets" || flow.nextAction === "generate_assets" || flow.nextAction === "apply_assets" ? "assets" : "analysis")}>
+                                            {STUDIO_FLOW_ACTION_LABEL[flow.nextAction]}
+                                        </Button>
+                                        {activeProject.episodes.length || activeProject.assets.length ? (
+                                            <Tooltip title="旧项目或已手动建过内容的项目可以沿用原有流程；只记录决定，不改任何既有内容。">
+                                                <Button onClick={() => {
+                                                    const result = bypassFlowForLegacyProject(activeProject.id);
+                                                    if (result.ok) message.success("已按旧流程放行；既有分集、资产与生产记录保持不变");
+                                                    else message.error(result.error ?? "操作失败");
+                                                }}>沿用原有流程</Button>
+                                            </Tooltip>
+                                        ) : null}
+                                    </div>
+                                </div>
+                            </div>
                         ) : location === "script" && activeProject.adaptation && !activeEpisode ? (
                             <div className="studio-step-host studio-step-host--stage3">
                                 <Stage3Workspace
@@ -413,7 +477,7 @@ export default function DramaStudioPage() {
                                     />
                                 ) : location === "video" ? (
                                     <SubViewBar
-                                        items={[{ key: "video", label: "视频", icon: <PlayCircle className="size-3.5" /> }, { key: "sound", label: "声音", icon: <Mic className="size-3.5" /> }]}
+                                        items={[{ key: "video", label: "视频生成", icon: <PlayCircle className="size-3.5" /> }, { key: "sound", label: "声音生成", icon: <Mic className="size-3.5" /> }]}
                                         active={subView === "sound" ? "sound" : "video"}
                                         onChange={(value) => goStep("video", value as DramaSubView)}
                                     />
@@ -422,7 +486,7 @@ export default function DramaStudioPage() {
                                     <StudioEmpty
                                         icon={<Clapperboard className="size-8" />}
                                         title="这个项目还没有分集"
-                                        description={activeProject.legacySequenceId ? "旧项目通常自带分集；如果确实为空，可以手动补建一集继续原有流程。" : "阶段 1 不再要求预填集数。第一步小说分析完成后会自动生成分集；当前也可以手动补建一集做基础检查。"}
+                                        description={activeProject.legacySequenceId ? "旧项目通常自带分集；如果确实为空，可以手动补建一集继续原有流程。" : "分集数量由 AI 依据完整剧本分析后规划，不需要先填集数。完成剧本改编规划后会自动生成分集；也可以手动补建一集做基础检查。"}
                                         action={<Button type="primary" onClick={addEpisode}>补建一集</Button>}
                                     />
                                 </div>
@@ -437,6 +501,8 @@ export default function DramaStudioPage() {
                             onGoStep: goStep,
                             onOpenSettings: () => setSettingsOpen(true),
                             onSendToWorkflow: (shotId) => openWorkflow([shotId]),
+                            videoGate,
+                            unsavedReason,
                         })}
                     </div>
                 </main>
@@ -459,6 +525,8 @@ export default function DramaStudioPage() {
         onGoStep,
         onOpenSettings,
         onSendToWorkflow,
+        videoGate,
+        unsavedReason,
     }: {
         location: DramaStep;
         subView?: DramaSubView;
@@ -466,9 +534,11 @@ export default function DramaStudioPage() {
         episode: StudioEpisode;
         onOpenEpisode: (episodeId: string) => void;
         onGoWorkspace: (workspace: StudioWorkspace) => void;
-        onGoStep: (step: DramaStep, view?: DramaSubView) => void;
+        onGoStep: (step: DramaStep, view?: DramaSubView, options?: { afterHandoff?: boolean }) => void;
         onOpenSettings: () => void;
         onSendToWorkflow: (shotId: string) => void;
+        videoGate?: ReturnType<typeof buildStoryboardHandoffGate>;
+        unsavedReason?: string;
     }) {
         if (location === "script") {
             if (project.adaptation) {
@@ -511,6 +581,8 @@ export default function DramaStudioPage() {
                             episode={episode}
                             onOpenEpisode={onOpenEpisode}
                             onGoStoryboard={() => onGoStep("script", "storyboard")}
+                            onGoVideo={() => onGoStep("video", "video", { afterHandoff: true })}
+                            unsavedReason={unsavedReason}
                         />
                     </div>
                 );
@@ -523,17 +595,64 @@ export default function DramaStudioPage() {
             );
         }
         if (location === "video") {
+            const gate = videoGate ?? buildStoryboardHandoffGate({ project, episode, unsavedReason });
             return (
                 <div className="studio-step-host">
                     <SubViewBar
-                        items={[{ key: "video", label: "视频", icon: <PlayCircle className="size-3.5" /> }, { key: "sound", label: "声音", icon: <Mic className="size-3.5" /> }]}
+                        items={[{ key: "video", label: "视频生成", icon: <PlayCircle className="size-3.5" /> }, { key: "sound", label: "声音生成", icon: <Mic className="size-3.5" /> }]}
                         active={subView === "sound" ? "sound" : "video"}
                         onChange={(value) => onGoStep("video", value as DramaSubView)}
                     />
+                    {gate.status === "legacy_readonly" ? (
+                        <Alert
+                            className="stage5-gate-alert"
+                            type="warning"
+                            showIcon
+                            message="旧项目只读 · 第五步以配置视图打开"
+                            description="这个项目没有正式分镜和正式交接。模型、账号、参数和范围可以查看与配置，但正式生成会被 4F 预检阻断；已有历史视频与声音记录仍可查看和导出。"
+                        />
+                    ) : null}
+                    {gate.status === "blocked" || gate.status === "stale" ? (
+                        <Alert
+                            className="stage5-gate-alert"
+                            type={gate.status === "stale" ? "warning" : "error"}
+                            showIcon
+                            message={gate.status === "stale" ? "正式交接已过期 · 第五步仅可配置" : "正式交接尚未完成 · 第五步仅可配置"}
+                            description={(
+                                <div className="stage5-gate-alert__body">
+                                    <p>{gate.status === "stale" ? "正式分镜、审核、连续性、资产或生成输入已经变化，旧交接不能创建新任务。配置仍可查看和保存，正式生成会被预检阻断。" : "第四步最终验收或显式交接尚未通过。配置仍可查看和保存，正式生成会被预检阻断。"}</p>
+                                    <div className="stage5-gate-alert__reasons">
+                                        {gate.reasons.slice(0, 5).map((reason) => <span key={reason}>{reason}</span>)}
+                                        {gate.reasons.length > 5 ? <small>另有 {gate.reasons.length - 5} 项阻塞</small> : null}
+                                    </div>
+                                    <div className="stage5-return-actions">
+                                        <Button size="small" icon={<ArrowRight className="size-3.5" />} onClick={() => onGoStep("review")}>去第四步完成交接</Button>
+                                        <Button size="small" onClick={() => onGoStep("script", "storyboard")}>返回分镜设计</Button>
+                                    </div>
+                                </div>
+                            )}
+                        />
+                    ) : null}
                     {subView === "sound" ? (
-                        <StudioSoundWorkspace project={project} episode={episode} onGoWorkspace={onGoWorkspace} />
+                        <StudioSoundWorkspace
+                            project={project}
+                            episode={episode}
+                            gate={gate}
+                            unsavedReason={unsavedReason}
+                            onGoWorkspace={onGoWorkspace}
+                            onGoReview={() => onGoStep("review")}
+                            onGoStoryboard={() => onGoStep("script", "storyboard")}
+                        />
                     ) : (
-                        <StudioVideoWorkspace project={project} episode={episode} onGoWorkspace={onGoWorkspace} onSendToWorkflow={onSendToWorkflow} />
+                        <StudioVideoWorkspace
+                            project={project}
+                            episode={episode}
+                            gate={gate}
+                            unsavedReason={unsavedReason}
+                            onGoWorkspace={onGoWorkspace}
+                            onGoReview={() => onGoStep("review")}
+                            onGoStoryboard={() => onGoStep("script", "storyboard")}
+                        />
                     )}
                 </div>
             );

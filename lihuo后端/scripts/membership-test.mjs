@@ -54,7 +54,7 @@ check("余额已入账", Number(db.prepare(`SELECT quota_cents FROM users WHERE 
 
 const membership = await getActiveMembership(1);
 check("会员已开通", Boolean(membership) && membership.tier === "member");
-check("到期时间按天数计算", membership ? Math.round((membership.expiresAt - membership.startedAt) / 86400000) === 30 : false);
+check("到期时间按 Unix 秒计算", membership ? membership.expiresAt - membership.startedAt === 30 * 86400 : false);
 check("权益已发放", (membership?.entitlements ?? []).some((item) => item.key === "drama_projects" && item.total === 3));
 check("member 档模型放行", await allowsTier(1, "user", "member"));
 check("free 档无需会员", await allowsTier(1, "user", "free"));

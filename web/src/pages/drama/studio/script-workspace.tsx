@@ -276,11 +276,11 @@ export function StudioScriptWorkspace({ project, episode, onOpenEpisode, onGoWor
                         <Input.TextArea className="studio-script-textarea" value={outlineDraft} onChange={(event) => setOutlineDraft(event.target.value)} placeholder="一句话故事 / 世界观 / 主要人物 / 故事主线 / 核心冲突 / 结局方向 / 分集大纲" autoSize={{ minRows: 18 }} />
                         <div className="studio-editor-foot">
                             <span>{outlineDraft.length} 字</span>
-                            <span>{episode.script.outlineVersions.length} 个历史版本</span>
+                            <span>{(episode.script.outlineVersions ?? []).length} 个历史版本</span>
                         </div>
                     </StudioPanel>
                     <StudioPanel title="大纲版本" bodyClassName="studio-panel__body--scroll">
-                        {!episode.script.outlineVersions.length ? <div className="studio-version-empty">保存一次版本后，可在这里恢复</div> : (
+                        {!(episode.script.outlineVersions ?? []).length ? <div className="studio-version-empty">保存一次版本后，可在这里恢复</div> : (
                             <ul className="studio-version-list">
                                 {episode.script.outlineVersions.map((version) => (
                                     <li key={version.id}>

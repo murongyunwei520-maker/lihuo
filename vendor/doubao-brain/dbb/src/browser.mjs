@@ -99,7 +99,7 @@ export function findBrowser() {
 }
 
 export function depsEntry() {
-  return path.join(dirs().deps, "node_modules", "playwright-core", "index.js");
+  return process.env.DBB_PLAYWRIGHT_ENTRY || path.join(dirs().deps, "node_modules", "playwright-core", "index.js");
 }
 
 export function depsInstalled() {

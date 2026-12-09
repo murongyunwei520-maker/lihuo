@@ -73,7 +73,7 @@ export function LihuoDramaContent({ ctx }: { ctx: CanvasNodeContext }) {
                 </>
             ) : (
                 <div className="text-[11px] leading-relaxed" style={{ color: theme.node.faint }}>
-                    没有找到绑定的项目。双击节点选择项目，或从短剧工坊重新进入 Workflow。
+                    没有找到绑定的项目。双击节点选择项目，或从短剧工坊重新进入工作流。
                 </div>
             )}
         </div>
@@ -150,7 +150,7 @@ export function LihuoDramaPanel({ ctx, onClose }: { ctx: CanvasNodeContext; onCl
     return (
         <div className="flex flex-col gap-3 p-4 text-xs" style={{ color: theme.node.text }}>
             <div className="flex items-center gap-2">
-                <span className="text-sm font-medium">短剧项目 · Workflow</span>
+                <span className="text-sm font-medium">短剧项目 · 工作流</span>
                 {project && episode ? (
                     <a href={studioPath(project, episode)} className="ml-auto inline-flex items-center gap-1 rounded-md px-2 py-1" style={{ border: `1px solid ${theme.node.stroke}`, color: theme.node.muted }}>
                         回 Studio 编辑

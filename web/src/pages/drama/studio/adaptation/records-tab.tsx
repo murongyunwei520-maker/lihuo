@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { buildHandoffSummary } from "@/lib/studio/adaptation-schema";
 import { adaptationHandoff, diffAgainstCurrent } from "@/lib/studio/adaptation-workspace";
+
 import type { StudioAdaptationProposal, StudioAdaptationWorkspace } from "@/types/studio-adaptation";
 import { StudioPanel } from "../ui";
 import { GenerationTag, OriginTag, OperationTag, ReviewTag, RiskTags, adaptationTime } from "./shared";
@@ -22,7 +23,8 @@ export function AdaptationRecordsTab({ workspace, currentWorkspace, pending, pre
     onResetChange: (id: string) => void;
 }) {
     const [reason, setReason] = useState("");
-    const handoff = adaptationHandoff(workspace, projectId, analysisVersion);
+    const persistedHandoff = currentWorkspace.handoff;
+    const handoff = preview ? adaptationHandoff(workspace, projectId, analysisVersion) : persistedHandoff;
     const pendingDiff = pending ? diffAgainstCurrent(currentWorkspace, pending) : null;
     return (
         <div className="adaptation-tab-layout">
@@ -59,11 +61,11 @@ export function AdaptationRecordsTab({ workspace, currentWorkspace, pending, pre
                 </StudioPanel>
             </div>
 
-            <StudioPanel title="阶段 3 交接数据" extra={<div className="adaptation-inline-actions"><Database className="size-4" /><Tag bordered={false}>{handoff ? "已可生成" : "尚不完整"}</Tag></div>}>
+            <StudioPanel title="阶段 3 交接数据" extra={<div className="adaptation-inline-actions"><Database className="size-4" /><Tag bordered={false} color={handoff ? "success" : "default"}>{preview ? (handoff ? "提案预览，尚未保存" : "尚不完整") : handoff ? "已持久化" : "尚未保存"}</Tag></div>}>
                 {handoff ? (
                     <div className="adaptation-handoff">
-                        <div className="adaptation-handoff-stats"><div><span>当前包版本</span><strong>v{handoff.packageVersion}</strong></div><div><span>分集规划</span><strong>{handoff.episodePlans.length} 集</strong></div><div><span>人物弧光</span><strong>{handoff.characterArcs.length}</strong></div><div><span>伏笔池</span><strong>{handoff.foreshadowings.length}</strong></div><div><span>锁定集</span><strong>{handoff.lockedEpisodeNumbers.length}</strong></div></div>
-                        <p>阶段 3 会读取全剧蓝图引用、当前有效分集版本、关键事件、人物/关系状态、场景引用、伏笔安排、因果依赖、原著证据引用、改编记录与用户锁定状态。</p>
+                        <div className="adaptation-handoff-stats"><div><span>交接 ID</span><strong>{handoff.handoffId}</strong></div><div><span>当前包版本</span><strong>v{handoff.packageVersion}</strong></div><div><span>分集规划</span><strong>{handoff.episodePlans.length} 集</strong></div><div><span>人物弧光</span><strong>{handoff.characterArcs.length}</strong></div><div><span>伏笔池</span><strong>{handoff.foreshadowings.length}</strong></div><div><span>锁定集</span><strong>{handoff.lockedEpisodeNumbers.length}</strong></div></div>
+                        <p>阶段 3 会读取这份已持久化交接的蓝图版本、分集规划版本、关键事件、人物/关系状态、场景引用、伏笔安排、因果依赖、原著证据引用、改编记录、审核状态与用户锁定状态。</p>
                         <Collapse ghost size="small" items={[{ key: "handoff", label: "查看交接摘要 JSON", children: <pre className="adaptation-json-preview">{JSON.stringify(buildHandoffSummary(handoff.episodePlans), null, 2)}</pre> }]} />
                         <div className="adaptation-inline-warning"><Sparkles className="size-4" /><span>这是阶段 2B 的终点。正式剧本对白、逐镜头分镜、角色/场景图与视频留给阶段 3；本阶段不会自动进入下一步。</span></div>
                     </div>

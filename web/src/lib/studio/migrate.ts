@@ -279,6 +279,7 @@ function migrateEpisode(sequence: DramaSequence): StudioEpisode {
         id: `legacy-ep-${sequence.id}`,
         no: 1,
         title: sequence.title || "第 1 集",
+        legacyOrigin: "v2",
         targetSeconds: sequence.targetSeconds || 60,
         coreEvent: "",
         mainConflict: "",

@@ -1,20 +1,37 @@
 import { useMemo, useRef, useState } from "react";
-import { App, Button, Input, InputNumber, Modal, Popconfirm, Segmented, Select, Tag, Tooltip } from "antd";
-import { ArrowRight, Download, ImagePlus, Mic, Palette, Save, Trash2, Upload, UserRound, Wand2 } from "lucide-react";
+import { App, Button, Checkbox, Input, InputNumber, Modal, Popconfirm, Segmented, Select, Tag, Tooltip } from "antd";
+import { ArrowRight, CheckCircle2, Download, ImagePlus, Layers, Mic, Palette, Plus, Save, Trash2, Upload, UserRound, Wand2 } from "lucide-react";
 
 import { audioVoiceOptions } from "@/lib/audio-generation";
 import { APERTURE_OPTIONS, ASSET_QUALITY_OPTIONS, FILL_LIGHT_OPTIONS, KEY_LIGHT_OPTIONS, LENS_OPTIONS, SHOT_DURATION_OPTIONS, STYLE_OPTIONS, VIDEO_QUALITY_OPTIONS } from "@/lib/drama/settings";
 import { affectedByAsset, affectedByVoice } from "@/lib/studio/deps";
 import { downloadStudioMedia } from "@/lib/studio/export";
-import { buildAssetPrompt } from "@/lib/studio/prompt";
-import { runAssetImage, uploadAssetReference } from "@/lib/studio/actions";
+import { confirmAssets } from "@/lib/studio/flow-actions";
+import { childAssetsOf, identityAssets, resolveStudioFlow } from "@/lib/studio/flow";
+import { buildAssetPrompt, assetRatioOf } from "@/lib/studio/prompt";
+import { runAssetImage, runAssetImageBatch, uploadAssetReference } from "@/lib/studio/actions";
 import { mediaRatioOptions, videoRatioOptions } from "@/lib/media-size";
 import { uploadMediaFile } from "@/services/file-storage";
 import { useConfigStore } from "@/stores/use-config-store";
 import { assetUsage, useStudioStore } from "@/stores/use-studio-store";
-import { STUDIO_ASSET_KIND_LABEL, type StudioAsset, type StudioAssetKind, type StudioProject, type StudioWorkspace } from "@/types/studio";
+import { useStudioTasks } from "@/stores/use-studio-tasks";
+import {
+    STUDIO_ASSET_KIND_LABEL,
+    STUDIO_ASSET_LAYER_HINT,
+    STUDIO_ASSET_LAYER_LABEL,
+    STUDIO_CHARACTER_FORMS,
+    STUDIO_CHARACTER_FORM_HINT,
+    STUDIO_CHARACTER_FORM_LABEL,
+    type StudioAsset,
+    type StudioAssetKind,
+    type StudioAssetLayer,
+    type StudioCharacterForm,
+    type StudioProject,
+    type StudioWorkspace,
+} from "@/types/studio";
 
-import { StudioEmpty, StudioField, StudioMediaPreview, StudioModelSelect, StudioPanel, StudioStat, StudioVersionStrip } from "./ui";
+import { StudioEmpty, StudioField, StudioMediaPreview, StudioModelSelect, StudioPanel, StudioStat, StudioVersionStrip, StudioZoomableImage } from "./ui";
+import { useMediaUrls } from "../use-media-urls";
 
 // 资产中心：人物 / 场景 / 服装 / 道具 + 视觉风格。正式参考图有版本，改动会标记引用镜头但不自动重生成。
 
@@ -25,8 +42,8 @@ const KINDS: { value: StudioAssetKind; label: string }[] = [
     { value: "prop", label: "道具" },
 ];
 
-export function StudioAssetsWorkspace({ project, onGoWorkspace }: { project: StudioProject; onGoWorkspace: (workspace: StudioWorkspace) => void }) {
-    const { message } = App.useApp();
+export function StudioAssetsWorkspace({ project, onGoWorkspace, onGoProduction }: { project: StudioProject; onGoWorkspace: (workspace: StudioWorkspace) => void; onGoProduction?: () => void }) {
+    const { message, modal } = App.useApp();
     const config = useConfigStore((state) => state.config);
     const createAsset = useStudioStore((state) => state.createAsset);
     const updateAsset = useStudioStore((state) => state.updateAsset);
@@ -44,6 +61,23 @@ export function StudioAssetsWorkspace({ project, onGoWorkspace }: { project: Stu
     const fileRef = useRef<HTMLInputElement>(null);
     const voiceFileRef = useRef<HTMLInputElement>(null);
     const [styleOpen, setStyleOpen] = useState(false);
+    const [newLayer, setNewLayer] = useState<StudioAssetLayer>("identity");
+    const [newOwnerId, setNewOwnerId] = useState("");
+    // 批量生成：勾选资产 → 选生成形式 → 一次性提交，任务按队列并发跑，产物写回各自资产。
+    const [picked, setPicked] = useState<string[]>([]);
+    const [batchOpen, setBatchOpen] = useState(false);
+    const [batchForm, setBatchForm] = useState<"keep" | StudioCharacterForm>("keep");
+    // 批量默认同账号并发提交，避免一张张排在同一账号的队列后面；需要稳一点可以自己关掉。
+    const [batchParallel, setBatchParallel] = useState(true);
+    const [batchRunning, setBatchRunning] = useState(false);
+    const activeAssetIds = useStudioTasks((state) => state.tasks
+        .filter((task) => task.kind === "image" && task.assetId && ["pending", "queued", "running", "submitting"].includes(task.status))
+        .map((task) => task.assetId)
+        .join(","));
+    const generating = useMemo(() => new Set(activeAssetIds ? activeAssetIds.split(",") : []), [activeAssetIds]);
+    const maxConcurrent = useStudioTasks((state) => state.maxConcurrent);
+    const flow = useMemo(() => resolveStudioFlow(project), [project]);
+    const owners = useMemo(() => identityAssets(project), [project]);
 
     const assets = useMemo(() => project.assets.filter((asset) => asset.kind === kind && (showArchived || !asset.archived)), [project.assets, kind, showArchived]);
     const asset = assets.find((item) => item.id === selectedId) ?? assets[0] ?? null;
@@ -55,25 +89,151 @@ export function StudioAssetsWorkspace({ project, onGoWorkspace }: { project: Stu
         if (asset) updateAsset(project.id, asset.id, value);
     };
 
+    const pickedAssets = useMemo(() => project.assets.filter((item) => picked.includes(item.id)), [project.assets, picked]);
+    const pickedCharacters = pickedAssets.filter((item) => item.kind === "character");
+    const togglePicked = (assetId: string) => setPicked((current) => (current.includes(assetId) ? current.filter((id) => id !== assetId) : [...current, assetId]));
+    const togglePickAll = () => setPicked((current) => (current.length === assets.length ? [] : assets.map((item) => item.id)));
+
+    const runBatch = async () => {
+        if (!picked.length) return;
+        const forms = batchForm === "keep"
+            ? undefined
+            : Object.fromEntries(pickedCharacters.map((item) => [item.id, batchForm])) as Record<string, StudioCharacterForm>;
+        setBatchRunning(true);
+        const result = await runAssetImageBatch(project.id, picked, { forms, executionMode: batchParallel ? "parallel" : "serial" });
+        setBatchRunning(false);
+        setBatchOpen(false);
+        setPicked([]);
+        const succeeded = result.results.filter((item) => item.ok).length;
+        const failed = result.results.filter((item) => !item.ok).length;
+        if (!result.started.length) {
+            message.error(result.error ?? "没有可生成的资产");
+            return;
+        }
+        if (result.ok) message.success(`已提交 ${result.started.length} 张资产图，出图后会自动写回对应资产`);
+        else message.warning(`已提交 ${result.started.length} 张：成功 ${succeeded}，失败 ${failed}${result.error ? `（${result.error}）` : ""}`);
+        if (result.blocked.length) message.warning(`${result.blocked.length} 个资产未提交：${result.blocked[0].reason}${result.blocked.length > 1 ? " 等" : ""}`);
+    };
+
+    // 出图比例：留空跟随项目；选了就严格按这个比例出图，提示词构图与请求参数用同一个值。
+    const ratioField = asset ? (
+        <StudioField label="出图比例" hint="严格按这个比例出图；角色版会按该画幅决定面部特写与三视图怎么排">
+            <Select
+                value={asset.imageRatio ?? ""}
+                options={[
+                    { value: "", label: `跟随项目（${project.settings.imageRatio || "自动"}）` },
+                    { value: "自动", label: "自动（由模型决定）" },
+                    ...mediaRatioOptions.filter((item) => item.value !== "auto").map((item) => ({ value: item.value, label: item.value })),
+                ]}
+                onChange={(value) => patch({ imageRatio: value || undefined })}
+            />
+        </StudioField>
+    ) : null;
+
     const create = () => {
         if (!name.trim()) {
             message.warning("先填写资产名称");
             return;
         }
+        if (kind === "character" && newLayer !== "identity" && !newOwnerId) {
+            message.warning("造型与状态资产必须先选择所属人物本体");
+            return;
+        }
         const id = createAsset(project.id, kind, name);
+        if (id && kind === "character") {
+            updateAsset(project.id, id, {
+                layer: newLayer,
+                ownerAssetId: newLayer === "identity" ? undefined : newOwnerId,
+                origin: "manual",
+                generationForm: "portrait",
+            });
+        }
         setCreating(false);
         setName("");
         if (id) setSelectedId(id);
-        message.success("资产已创建，补充设定后生成正式参考图");
+        message.success("资产已创建，补充设定后选择生成形式出图");
     };
 
     const generate = async () => {
         if (!asset) return;
+        const form = asset.generationForm ?? "portrait";
+        if (asset.kind === "character" && !asset.generationForm) {
+            message.warning("先选择人物生成形式");
+            return;
+        }
+        if (asset.kind === "character" && (asset.layer ?? "identity") !== "identity") {
+            const owner = project.assets.find((item) => item.id === asset.ownerAssetId);
+            if (!owner?.officialRef) {
+                message.warning("先生成所属人物本体的正式参考图，造型与状态才能保持同一张脸");
+                return;
+            }
+        }
+        const ok = await new Promise<boolean>((resolve) => {
+            modal.confirm({
+                title: "生成这张资产参考图？",
+                content: (
+                    <div>
+                        <p>资产：{asset.name}{asset.kind === "character" ? ` · ${STUDIO_CHARACTER_FORM_LABEL[form]}` : ""}</p>
+                        <p>图片模型：{project.settings.imageModel || "项目默认图片模型"}。这是一次真实图片调用，会消耗额度。</p>
+                        <p>{asset.officialRef ? "已有正式参考图，本次结果只进候选版，需要你手动设为正式。" : "首次生成会自动设为正式参考图。"}</p>
+                    </div>
+                ),
+                okText: "确认生成",
+                cancelText: "取消",
+                onOk: () => resolve(true),
+                onCancel: () => resolve(false),
+            });
+        });
+        if (!ok) return;
         setBusy(asset.id);
         const result = await runAssetImage(project.id, asset.id);
         setBusy("");
         if (result.ok) message.success(asset.officialRef ? "已生成候选参考图：到版本区设为正式" : "正式参考图已生成");
         else message.error(result.error ?? "生成失败");
+    };
+
+    const addChild = (layer: StudioAssetLayer) => {
+        if (!asset) return;
+        const id = createAsset(project.id, "character", `${asset.name} · ${layer === "look" ? "新造型" : "新状态"}`);
+        if (!id) return;
+        updateAsset(project.id, id, {
+            layer,
+            ownerAssetId: asset.id,
+            role: asset.role,
+            age: asset.age,
+            face: asset.face,
+            hair: asset.hair,
+            body: asset.body,
+            costume: layer === "look" ? asset.costume : "",
+            generationForm: asset.generationForm ?? "portrait",
+            origin: "manual",
+        });
+        setSelectedId(id);
+        message.success(layer === "look" ? "已新建服装造型，填写剧情阶段与服装后出图" : "已新建特殊状态，填写状态外观后出图");
+    };
+
+    const confirmAll = async () => {
+        const missing = project.assets.filter((item) => !item.archived && !item.officialRef);
+        const ok = await new Promise<boolean>((resolve) => {
+            modal.confirm({
+                title: "确认资产，放行分集与分镜生产？",
+                content: missing.length
+                    ? `还有 ${missing.length} 个资产没有正式参考图，确认后这些资产在镜头里会缺少一致性参考。确认本身不消耗额度。`
+                    : "确认后进入分集剧本、分镜与视频生产。确认本身不消耗额度，后续生成仍会逐次提示。",
+                okText: "确认资产",
+                cancelText: "取消",
+                onOk: () => resolve(true),
+                onCancel: () => resolve(false),
+            });
+        });
+        if (!ok) return;
+        const result = confirmAssets(project.id);
+        if (!result.ok) {
+            message.error(result.error ?? "确认失败");
+            return;
+        }
+        if (result.warning) message.warning(result.warning);
+        message.success("资产已确认，可以进入分镜与制作");
     };
 
     const uploadRef = async (file: File) => {
@@ -100,16 +260,30 @@ export function StudioAssetsWorkspace({ project, onGoWorkspace }: { project: Stu
         <div className="studio-assets">
             <div className="studio-workspace-head">
                 <div>
-                    <h2>资产中心</h2>
-                    <p>项目级人物、场景、服装与道具，全部集共享。正式参考图决定下游画面的一致性。</p>
+                    <h2>资产库</h2>
+                    <p>项目级人物、场景、服装与道具，全部集共享。人物按本体 / 造型 / 状态分层，正式参考图决定下游画面的一致性。</p>
                 </div>
                 <div className="studio-button-row">
-                    <Segmented value={kind} onChange={(value) => { setKind(value as StudioAssetKind); setSelectedId(null); }} options={KINDS} />
+                    <Segmented value={kind} onChange={(value) => { setKind(value as StudioAssetKind); setSelectedId(null); setPicked([]); }} options={KINDS} />
+                    <Button icon={<Layers className="size-4" />} disabled={!assets.length} onClick={() => { setBatchForm("keep"); setBatchOpen(true); }}>
+                        批量生成{picked.length ? `（${picked.length}）` : ""}
+                    </Button>
                     <Button icon={<Palette className="size-4" />} onClick={() => setStyleOpen((open) => !open)}>
                         视觉风格与默认
                     </Button>
+                    {flow.assetsConfirmed ? (
+                        <Button type="primary" ghost icon={<ArrowRight className="size-4" />} onClick={() => onGoProduction?.()}>进入分镜与制作</Button>
+                    ) : (
+                        <Button type="primary" icon={<CheckCircle2 className="size-4" />} disabled={!project.assets.length} onClick={() => void confirmAll()}>确认资产，放行生产</Button>
+                    )}
                 </div>
             </div>
+
+            {!flow.assetsConfirmed && project.assets.length ? (
+                <div className="studio-flow-note">
+                    <span>资产未确认：分集剧本、分镜与视频生产尚未放行。先选生成形式出图，再确认资产。</span>
+                </div>
+            ) : null}
 
             {styleOpen ? (
                 <div className="studio-style-grid">
@@ -222,22 +396,39 @@ export function StudioAssetsWorkspace({ project, onGoWorkspace }: { project: Stu
                 <aside className="studio-asset-list">
                     <div className="studio-asset-list__head">
                         <strong>{STUDIO_ASSET_KIND_LABEL[kind]}资产 · {assets.length}</strong>
-                        <Button size="small" type="primary" icon={<ImagePlus className="size-3.5" />} onClick={() => setCreating(true)}>
-                            新建
-                        </Button>
+                        <div className="studio-asset-list__actions">
+                            <Button size="small" type="text" disabled={!assets.length} onClick={togglePickAll}>
+                                {picked.length === assets.length && assets.length ? "取消全选" : "全选"}
+                            </Button>
+                            <Button
+                                size="small"
+                                type="text"
+                                icon={<Layers className="size-3.5" />}
+                                disabled={!assets.length}
+                                onClick={() => { setBatchForm("keep"); setBatchOpen(true); }}
+                            >
+                                批量{picked.length ? `（${picked.length}）` : ""}
+                            </Button>
+                            <Button size="small" type="primary" icon={<ImagePlus className="size-3.5" />} onClick={() => setCreating(true)}>
+                                新建
+                            </Button>
+                        </div>
                     </div>
                     <div className="studio-asset-list__scroll">
                         {assets.map((item) => (
-                            <button key={item.id} type="button" className={`studio-asset-item${asset?.id === item.id ? " is-active" : ""}`} onClick={() => setSelectedId(item.id)}>
-                                <span className="studio-asset-item__thumb">
-                                    <StudioMediaPreview storageKey={item.officialRef} kind="image" />
-                                </span>
-                                <span className="studio-asset-item__meta">
-                                    <strong>{item.name}</strong>
-                                    <small>{item.kind === "character" ? item.role || "未填身份" : item.description || "未填设定"}</small>
-                                    <em>{assetUsage(project, item.id)} 镜使用</em>
-                                </span>
-                            </button>
+                            <div key={item.id} className={`studio-asset-row${picked.includes(item.id) ? " is-picked" : ""}`}>
+                                <Checkbox checked={picked.includes(item.id)} onChange={() => togglePicked(item.id)} aria-label={`选择 ${item.name}`} />
+                                <button type="button" className={`studio-asset-item${asset?.id === item.id ? " is-active" : ""}`} onClick={() => setSelectedId(item.id)}>
+                                    <span className="studio-asset-item__thumb">
+                                        <StudioMediaPreview storageKey={item.officialRef} kind="image" />
+                                    </span>
+                                    <span className="studio-asset-item__meta">
+                                        <strong>{item.name}</strong>
+                                        <small>{item.kind === "character" ? `${STUDIO_ASSET_LAYER_LABEL[item.layer ?? "identity"]}${item.stageLabel ? ` · ${item.stageLabel}` : ""}` : item.description || "未填设定"}</small>
+                                        {generating.has(item.id) ? <em className="studio-asset-item__running">生成中…</em> : <em>{assetUsage(project, item.id)} 镜使用</em>}
+                                    </span>
+                                </button>
+                            </div>
                         ))}
                         {!assets.length ? <StudioEmpty title={`还没有${STUDIO_ASSET_KIND_LABEL[kind]}资产`} description="从资产库新建，或在导演中心拆镜时自动提取。" action={<Button onClick={() => setCreating(true)}>新建{STUDIO_ASSET_KIND_LABEL[kind]}</Button>} /> : null}
                     </div>
@@ -252,13 +443,14 @@ export function StudioAssetsWorkspace({ project, onGoWorkspace }: { project: Stu
                     <div className="studio-asset-detail">
                         <div className="studio-asset-hero">
                             <div className="studio-asset-hero__media">
-                                <StudioMediaPreview storageKey={asset.officialRef} kind="image" />
-                                {busy === asset.id ? <div className="studio-asset-hero__mask">生成中…</div> : null}
+                                <StudioZoomableImage storageKey={asset.officialRef} label={`${asset.name} · 正式参考图`} />
+                                {busy === asset.id || generating.has(asset.id) ? <div className="studio-asset-hero__mask">生成中…</div> : null}
                             </div>
                             <div className="studio-asset-hero__info">
                                 <div className="studio-asset-hero__title">
                                     <Input value={asset.name} onChange={(event) => patch({ name: event.target.value })} variant="borderless" className="studio-asset-name" />
                                     <Tag bordered={false}>{STUDIO_ASSET_KIND_LABEL[asset.kind]}</Tag>
+                                    {asset.kind === "character" ? <Tooltip title={STUDIO_ASSET_LAYER_HINT[asset.layer ?? "identity"]}><Tag bordered={false} color="blue">{STUDIO_ASSET_LAYER_LABEL[asset.layer ?? "identity"]}</Tag></Tooltip> : null}
                                     {impacts.length ? <Tag color="warning" bordered={false}>{impacts.length} 个镜头受影响</Tag> : null}
                                 </div>
                                 <div className="studio-asset-stats">
@@ -299,11 +491,59 @@ export function StudioAssetsWorkspace({ project, onGoWorkspace }: { project: Stu
                         </div>
 
                         <div className="studio-asset-editor">
+                            {asset.kind === "character" ? (
+                                <StudioPanel title="生成形式" extra={<span className="studio-muted">先选形式再出图；也可勾选左侧多个资产批量生成</span>}>
+                                    <div className="studio-form-choices">
+                                        {STUDIO_CHARACTER_FORMS.map((form) => (
+                                            <button
+                                                key={form}
+                                                type="button"
+                                                className={`studio-form-choice${(asset.generationForm ?? "") === form ? " is-active" : ""}`}
+                                                onClick={() => patch({ generationForm: form })}
+                                            >
+                                                <strong>{STUDIO_CHARACTER_FORM_LABEL[form]}</strong>
+                                                <small>{STUDIO_CHARACTER_FORM_HINT[form]}</small>
+                                            </button>
+                                        ))}
+                                    </div>
+                                    {!asset.generationForm ? <p className="studio-form-hint">还没有选择生成形式，未选择前不会发起图片生成。</p> : null}
+                                    {ratioField}
+                                    {(asset.layer ?? "identity") === "identity" ? (
+                                        <div className="studio-button-row">
+                                            <Button size="small" icon={<Plus className="size-3.5" />} onClick={() => addChild("look")}>新增服装造型</Button>
+                                            <Button size="small" icon={<Plus className="size-3.5" />} onClick={() => addChild("state")}>新增特殊状态</Button>
+                                            <span className="studio-muted">已有 {childAssetsOf(project, asset.id).length} 个造型 / 状态</span>
+                                        </div>
+                                    ) : (
+                                        <div className="studio-form-row">
+                                            <StudioField label="所属人物本体">
+                                                <Select
+                                                    value={asset.ownerAssetId ?? ""}
+                                                    options={[{ value: "", label: "未绑定" }, ...owners.map((owner) => ({ value: owner.id, label: owner.name }))]}
+                                                    onChange={(value) => patch({ ownerAssetId: value || undefined })}
+                                                />
+                                            </StudioField>
+                                            <StudioField label="剧情阶段">
+                                                <Input value={asset.stageLabel ?? ""} onChange={(event) => patch({ stageLabel: event.target.value })} placeholder="第 5 集 · 黑衣" />
+                                            </StudioField>
+                                        </div>
+                                    )}
+                                    {(asset.layer ?? "identity") !== "identity" ? (
+                                        <StudioField label="适用集数" hint="用逗号分隔；镜头会按集号自动带上对应造型">
+                                            <Input
+                                                value={(asset.episodeNos ?? []).join(",")}
+                                                onChange={(event) => patch({ episodeNos: event.target.value.split(/[,，\s]+/).map((part) => Number(part)).filter((no) => Number.isInteger(no) && no > 0) })}
+                                            />
+                                        </StudioField>
+                                    ) : null}
+                                </StudioPanel>
+                            ) : null}
                             <StudioPanel
                                 title="设定"
                                 extra={<Button size="small" icon={<Save className="size-3.5" />} onClick={() => message.success("设定会实时保存")}>已自动保存</Button>}
                             >
                                 <div className="studio-form-grid">
+                                    {asset.kind === "character" ? null : ratioField}
                                     {asset.kind === "character" ? (
                                         <>
                                             <div className="studio-form-row">
@@ -422,9 +662,91 @@ export function StudioAssetsWorkspace({ project, onGoWorkspace }: { project: Stu
                 )}
             </div>
 
-            <Modal title={`新建${STUDIO_ASSET_KIND_LABEL[kind]}`} open={creating} onCancel={() => setCreating(false)} onOk={create} okText="创建" width={420}>
+            <Modal title={`新建${STUDIO_ASSET_KIND_LABEL[kind]}`} open={creating} onCancel={() => setCreating(false)} onOk={create} okText="创建" width={460}>
                 <Input value={name} onChange={(event) => setName(event.target.value)} placeholder={kind === "character" ? "角色名，例如：沈青梧" : kind === "scene" ? "场景名，例如：青云宗山门" : "名称"} autoFocus onPressEnter={create} />
-                <p className="studio-form-hint">创建后补充设定，再生成正式参考图；同一项目所有集共享这个资产。</p>
+                {kind === "character" ? (
+                    <div className="studio-form-grid" style={{ marginTop: 12 }}>
+                        <StudioField label="资产分层" hint={STUDIO_ASSET_LAYER_HINT[newLayer]}>
+                            <Segmented
+                                value={newLayer}
+                                onChange={(value) => setNewLayer(value as StudioAssetLayer)}
+                                options={(["identity", "look", "state"] as StudioAssetLayer[]).map((layer) => ({ value: layer, label: STUDIO_ASSET_LAYER_LABEL[layer] }))}
+                            />
+                        </StudioField>
+                        {newLayer !== "identity" ? (
+                            <StudioField label="所属人物本体">
+                                <Select value={newOwnerId || undefined} placeholder="选择人物本体" options={owners.map((owner) => ({ value: owner.id, label: owner.name }))} onChange={setNewOwnerId} />
+                            </StudioField>
+                        ) : null}
+                    </div>
+                ) : null}
+                <p className="studio-form-hint">创建后补充设定，再选择生成形式出图；同一项目所有集共享这个资产。</p>
+            </Modal>
+
+            <Modal
+                title={picked.length ? `批量生成 ${picked.length} 个资产参考图` : "批量生成资产参考图"}
+                open={batchOpen}
+                onCancel={() => setBatchOpen(false)}
+                width={640}
+                okText={picked.length ? `批量生成（${picked.length}）` : "批量生成"}
+                cancelText="取消"
+                confirmLoading={batchRunning}
+                okButtonProps={{ disabled: !picked.length }}
+                onOk={() => void runBatch()}
+            >
+                {picked.length ? (
+                    <>
+                        <div className="studio-batch-list">
+                            {pickedAssets.map((item) => (
+                                <div key={item.id} className="studio-batch-row">
+                                    <span className="studio-batch-row__name">{item.name}</span>
+                                    <Tag bordered={false}>{STUDIO_ASSET_KIND_LABEL[item.kind]}</Tag>
+                                    <span className="studio-muted">
+                                        {item.kind === "character"
+                                            ? STUDIO_CHARACTER_FORM_LABEL[(batchForm === "keep" ? item.generationForm : batchForm) ?? "portrait"]
+                                            : "单图"}
+                                        {" · "}{assetRatioOf(project, item)}
+                                        {item.officialRef ? " · 进候选" : " · 自动设正式"}
+                                    </span>
+                                </div>
+                            ))}
+                        </div>
+                        {pickedCharacters.length ? (
+                            <div className="studio-batch-forms">
+                                <div className="studio-batch-forms__head">
+                                    <strong>人物生成形式</strong>
+                                    <span className="studio-muted">对勾选的 {pickedCharacters.length} 个人物统一应用</span>
+                                </div>
+                                <div className="studio-form-choices">
+                                    {(["keep", ...STUDIO_CHARACTER_FORMS] as const).map((form) => (
+                                        <button
+                                            key={form}
+                                            type="button"
+                                            className={`studio-form-choice${batchForm === form ? " is-active" : ""}`}
+                                            onClick={() => setBatchForm(form)}
+                                        >
+                                            <strong>{form === "keep" ? "沿用各自已选形式" : STUDIO_CHARACTER_FORM_LABEL[form]}</strong>
+                                            <small>{form === "keep" ? "没选过形式的人物会被拦下并提示，不会默认出图。" : STUDIO_CHARACTER_FORM_HINT[form]}</small>
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+                        ) : null}
+                        <label className="studio-batch-parallel">
+                            <Checkbox checked={batchParallel} onChange={(event) => setBatchParallel(event.target.checked)} />
+                            <span>
+                                <strong>同账号并发（不排队）</strong>
+                                <small className="studio-muted">每个任务各开一个豆包标签页同时跑；关掉则逐个串行，遇到产物混在一起时用这个。</small>
+                            </span>
+                        </label>
+                        <p className="studio-form-hint">
+                            一次提交全部任务，{batchParallel ? `同账号同时跑 ${picked.length} 个` : `最多同时生成 ${maxConcurrent} 张`}
+                            ，不再一张一张等；每张产物按资产 ID 写回自己的素材库并成为该资产的候选/正式参考图。这是一次真实图片调用，会消耗额度。
+                        </p>
+                    </>
+                ) : (
+                    <p className="studio-form-hint">先在左侧勾选要生成的资产，再选择生成形式。</p>
+                )}
             </Modal>
         </div>
     );

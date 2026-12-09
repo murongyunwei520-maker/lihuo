@@ -7,13 +7,28 @@ import { useConfigStore } from "@/stores/use-config-store";
 import { usePromptSourceScheduler } from "@/hooks/use-prompt-source-scheduler";
 
 export function ClientRootInit({ children }: { children: ReactNode }) {
-    const { message } = App.useApp();
+    const { message, modal } = App.useApp();
     const { t } = useTranslation();
     const handledConfigParams = useRef(false);
     const importChannelCredentials = useConfigStore((state) => state.importChannelCredentials);
     const openConfigDialog = useConfigStore((state) => state.openConfigDialog);
 
     usePromptSourceScheduler();
+
+    useEffect(() => {
+        function notify() {
+            if (!document.documentElement.dataset.legacyAgentLink) return;
+            delete document.documentElement.dataset.legacyAgentLink;
+            modal.info({
+                title: "本地 Agent 需要重新配对",
+                content: "请从受信任的安装来源更新本地 Agent，登录业务账号后，联系管理员核对本机设备公钥并完成一次性设备登记。请勿转发旧连接令牌。云端 Agent 可继续使用。",
+                okText: "知道了",
+            });
+        }
+        notify();
+        window.addEventListener("movra-legacy-agent-link", notify);
+        return () => window.removeEventListener("movra-legacy-agent-link", notify);
+    }, [modal]);
 
     useEffect(() => {
         if (handledConfigParams.current) return;

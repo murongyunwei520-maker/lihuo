@@ -1,11 +1,11 @@
-import { Clapperboard, ExternalLink, Film, LayoutGrid, Palette, Sparkles, StickyNote, Wand2 } from "lucide-react";
+import { StoryboardContent, VideoMergeContent } from "./media-tools";
+import { Clapperboard, ExternalLink, Film, LayoutGrid, Sparkles, Wand2 } from "lucide-react";
 
 import { registerNodeDefinitions } from "@/lib/canvas/node-registry";
 import type { CanvasNodeDefinition } from "@/types/canvas-plugin";
 
 import { PromptLabContent, PromptLabPanel, promptResource, LIHUO_PROMPT_TYPE } from "./prompt-lab";
-import { directorDeskSrc, LihuoDirectorContent, LIHUO_DIRECTOR_TYPE } from "./director-node";
-import { nextNoteColor, noteResource, LihuoNoteContent, LIHUO_NOTE_DEFAULT_COLOR, LIHUO_NOTE_TYPE } from "./lihuo-note";
+import { directorDeskSrc, DirectorAssetsPanel, LihuoDirectorContent, LIHUO_DIRECTOR_TYPE } from "./director-node";
 import { LihuoDramaContent, LihuoDramaPanel, LIHUO_DRAMA_TYPE } from "./drama-node";
 import { DramaShotContent, DramaShotPanel, generateShotImage, LIHUO_DRAMA_SHOT_TYPE } from "./drama-shot";
 
@@ -17,28 +17,8 @@ const iconClass = "size-4";
 // 新增自研节点只需要往这个数组里加一项，创建菜单、小地图、下游资源引用都会自动生效。
 // 注意：豆包不在这里注册专属节点——豆包模型已并入「生图 / 视频」卡片的统一模型下拉（见 constants/doubao-builtin.ts）。
 export const LIHUO_NODE_DEFINITIONS: CanvasNodeDefinition[] = [
-    {
-        type: LIHUO_NOTE_TYPE,
-        title: "朱笺",
-        icon: <StickyNote className={iconClass} />,
-        description: "双击编辑的彩色便签",
-        defaultSize: { width: 280, height: 200 },
-        defaultMetadata: { content: "", noteColor: LIHUO_NOTE_DEFAULT_COLOR },
-        minimapColor: "#f59e0b",
-        // 纯记事节点不需要下方生成面板。
-        hidePanel: true,
-        resource: noteResource,
-        toolbar: (ctx) => [
-            {
-                id: "lihuo-note-color",
-                title: "切换便签颜色",
-                label: "换色",
-                icon: <Palette className={iconClass} />,
-                onClick: () => ctx.updateMetadata({ noteColor: nextNoteColor(ctx.node) }),
-            },
-        ],
-        Content: LihuoNoteContent,
-    },
+    { type: "lihuo:storyboard", title: "故事板", icon: <LayoutGrid className={iconClass} />, defaultSize: { width: 420, height: 320 }, defaultMetadata: { layout: "3x3", captions: [] }, useBuiltinPanel: { mode: "image", writeBackToSelf: true, promptPrefix: (node) => { const [rows, cols] = String(node.metadata?.layout || "3x3").split("x"); const captions = (node.metadata?.captions || []) as string[]; return `请生成一张完整的故事板图片，严格按 ${rows} 行 × ${cols} 列排列，共 ${Number(rows) * Number(cols)} 格。各格按阅读顺序呈现连续剧情，保持人物与场景一致。${captions.filter(Boolean).length ? "分镜要求：" + captions.map((text, i) => text ? `${i + 1}. ${text}` : "").filter(Boolean).join("；") : ""}\n故事内容：`; } }, resource: (node) => node.metadata?.content ? { kind: "image", url: node.metadata.content } : null, Content: StoryboardContent },
+    { type: "lihuo:video-merge", title: "视频合并", icon: <Film className={iconClass} />, defaultSize: { width: 380, height: 280 }, hidePanel: true, Content: VideoMergeContent },
     {
         type: LIHUO_PROMPT_TYPE,
         title: "提示词工坊",
@@ -64,19 +44,19 @@ export const LIHUO_NODE_DEFINITIONS: CanvasNodeDefinition[] = [
     },
     {
         type: LIHUO_DIRECTOR_TYPE,
-        title: "导演台",
+        title: "导演预演",
         icon: <Film className={iconClass} />,
         description: "3D 白模调度与机位预演，截图可直接落到画布",
         defaultSize: { width: 760, height: 520 },
         // content 只用来启用「移动 / 交互」开关；默认不可交互，避免 iframe 吞掉节点拖动。
         defaultMetadata: { content: "director", status: "idle" },
         minimapColor: "#9b8ad0",
-        hidePanel: true,
+        Panel: DirectorAssetsPanel,
         interactionToggle: true,
         toolbar: (ctx) => [
             {
                 id: "lihuo-director-open",
-                title: "在新窗口打开导演台",
+                title: "在新窗口打开导演预演",
                 label: "打开",
                 icon: <ExternalLink className={iconClass} />,
                 onClick: () => window.open(directorDeskSrc(ctx.node.id), "_blank", "noopener,noreferrer"),

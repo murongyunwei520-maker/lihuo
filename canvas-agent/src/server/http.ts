@@ -1,5 +1,8 @@
+import { loadBinding, checkBinding } from "./device-binding.js";
+import { createHash, randomBytes } from "node:crypto";
+import { createInterface } from "node:readline/promises";
 import { spawn } from "node:child_process";
-import { readFile, stat } from "node:fs/promises";
+import { readFile, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import express, { type NextFunction, type Request, type Response } from "express";
 
@@ -17,11 +20,23 @@ import { SkillStore, SkillStoreError } from "../skills/store.js";
 /** 启动仅监听本机的 Canvas Agent HTTP 服务。 */
 export function startHttpServer() {
     const config = loadConfig(true);
+    const binding = loadBinding();
+    const permissionCeiling = permissionMode(process.env.CANVAS_AGENT_MAX_PERMISSION);
     const port = Number(process.env.PORT) || Number(new URL(config.url).port) || DEFAULT_PORT;
     config.url = `http://127.0.0.1:${port}`;
     saveConfig(config);
 
     const initialWorkspace = ensureSiteWorkspace(config);
+    async function workspaceFile(input: string) {
+        if (!path.isAbsolute(input)) throw new Error("文件路径必须是绝对路径");
+        const root = await realpath(ensureSiteWorkspace(config).workspacePath);
+        const target = await realpath(input);
+        const relative = path.relative(root, target);
+        if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+            throw new Error("只能访问当前工作区内的文件");
+        }
+        return target;
+    }
     const session = new CanvasSession(initialWorkspace.activeThreadId || "");
     const skillStore = new SkillStore(initialWorkspace.workspacePath);
     /** 将 Agent 事件广播到所属线程或全部网页。 */
@@ -103,7 +118,13 @@ export function startHttpServer() {
     };
     const app = express();
     app.disable("x-powered-by");
-    app.use(express.json({ limit: "30mb" }));
+    app.use((req, res, next) => {
+        const host = req.headers.host;
+        if (host !== new URL(config.url).host && host !== (port === 80 ? "localhost" : `localhost:${port}`)) {
+            return void res.status(403).json({ ok: false, error: "invalid local host" });
+        }
+        next();
+    });
     app.use((req, res, next) => {
         if (!logger.enabled) return next();
         const startedAt = Date.now();
@@ -120,14 +141,66 @@ export function startHttpServer() {
         if (req.method === "OPTIONS") return void res.json({});
         next();
     });
-    app.get("/health", (_req, res) => res.json(session.health()));
-    app.get("/config", (_req, res) => res.json({ ok: true, protocolVersion: AGENT_PROTOCOL_VERSION, url: config.url, hasToken: true }));
-    app.use((req, res, next) => {
-        if (validToken(req, requestUrl(req, config), config.token)) return next();
+    app.get("/health", async (req, res) => {
+        res.setHeader("Cache-Control", "no-store");
+        res.vary("x-canvas-agent-token");
+        res.vary("Origin");
+        const origin = req.get("Origin");
+        if (config.token && req.get("x-canvas-agent-token") === config.token && (!origin || config.origins?.includes(origin)) && (!binding || await checkAction(req))) {
+            return res.json(session.health());
+        }
+        return res.json({ ok: true, protocolVersion: AGENT_PROTOCOL_VERSION });
+    });
+    app.get("/config", (_req, res) => res.json({ ok: true, protocolVersion: AGENT_PROTOCOL_VERSION, url: config.url, hasToken: true, deviceId: binding?.deviceId }));
+    type Ticket = { origin: string; clientId: string; resource: string; expires: number };
+    const tickets = new Map<string, Ticket>();
+    const assetPath = /^\/agent\/message-assets\/[a-f0-9]{64}\/[a-f0-9]{64}\.(?:gif|jpe?g|png|webp)$/;
+    app.use(async (req, res, next) => {
+        const protectedRead = /^\/events\/?$|^\/agent\/message-assets\//i.test(req.path);
+        if (validToken(req, config.token) && !(binding && protectedRead)) return next();
+        const url = requestUrl(req, config);
+        const key = url.searchParams.get("ticket") || "";
+        const ticket = tickets.get(key);
+        if (req.method === "GET" && ticket && ticket.expires > Date.now() &&
+            ticket.origin === (req.get("origin") || "") && ticket.clientId === url.searchParams.get("clientId") &&
+            ticket.resource === url.pathname) {
+            if (ticket.resource === "/events") tickets.delete(key);
+            if (binding && !await checkBinding(binding)) return void res.status(403).end();
+            res.locals.authorizedRead = true;
+            return next();
+        }
         res.status(401).json({ ok: false, error: "invalid token" });
     });
+    app.use(express.json({ limit: "30mb" }));
+    async function checkAction(req: Request) {
+        if (!binding) return true;
+        const resource = "http:" + createHash("sha256")
+            .update(JSON.stringify([req.method, req.originalUrl, req.body ?? null])).digest("hex");
+        return checkBinding(binding, { grant: req.get("x-agent-grant"), clientId: req.get("x-agent-client"),
+            origin: req.get("origin") || "", resource });
+    }
+    app.use(async (req, res, next) => {
+        if (!binding || res.locals.authorizedRead || (req.method === "POST" && req.path === "/agent/read-ticket")) return next();
+        if (!await checkAction(req)) return void res.status(403).end();
+        next();
+    });
+    app.post("/agent/read-ticket", async (req, res) => {
+        const { clientId, resource } = req.body || {};
+        if (typeof clientId !== "string" || !clientId || typeof resource !== "string" ||
+            (resource !== "/events" && !assetPath.test(resource))) return void res.status(400).json({ ok: false, error: "invalid read scope" });
+        const now = Date.now();
+        const origin = req.get("origin") || "";
+        if (binding && !await checkBinding(binding, { grant: req.body.grant, clientId, resource, origin })) return void res.status(403).end();
+        for (const [key, old] of tickets) {
+            if (old.expires <= now || (resource === "/events" && old.origin === origin && old.clientId === clientId && old.resource === resource)) tickets.delete(key);
+        }
+        const key = randomBytes(32).toString("base64url");
+        tickets.set(key, { origin, clientId, resource, expires: now + (resource === "/events" ? 60_000 : 300_000) });
+        res.setHeader("Cache-Control", "no-store");
+        res.json({ ticket: key });
+    });
     app.get("/events", (req, res) => {
-        session.openEvents(requestUrl(req, config), res, ensureSiteWorkspace(config).activeThreadId || "");
+        session.openEvents(requestUrl(req, config), res, ensureSiteWorkspace(config).activeThreadId || "", binding && (() => checkBinding(binding)));
     });
     app.post("/canvas/state", (req, res) => {
         session.updateState(req.body, String(req.query.clientId || "") || undefined);
@@ -151,19 +224,30 @@ export function startHttpServer() {
     app.get("/agent/message-assets/:messageKey/:assetFile", route(async (req, res) => {
         const asset = await messageMetadataStore.readAsset(routeParam(req.params.messageKey), routeParam(req.params.assetFile));
         if (!asset) return void res.status(404).json({ ok: false, error: "message asset not found" });
-        res.setHeader("Cache-Control", "private, max-age=31536000, immutable");
-        res.type(asset.contentType).send(asset.data);
+        res.setHeader("Cache-Control", "private, no-store");
+        res.type(asset.contentType);
+        res.setHeader("Accept-Ranges", "bytes");
+        const ranges = req.range(asset.data.length);
+        if (ranges === -1) {
+            res.setHeader("Content-Range", `bytes */${asset.data.length}`);
+            return void res.status(416).end();
+        }
+        if (Array.isArray(ranges) && ranges.type === "bytes" && ranges.length === 1) {
+            const { start, end } = ranges[0];
+            res.setHeader("Content-Range", `bytes ${start}-${end}/${asset.data.length}`);
+            return void res.status(206).send(asset.data.subarray(start, end + 1));
+        }
+        res.send(asset.data);
     }));
     app.post("/agent/local-file/reveal", route(async (req, res) => {
-        const filePath = String(req.body?.path || "");
-        if (!path.isAbsolute(filePath)) return res.status(400).json({ ok: false, error: "文件路径必须是绝对路径" });
+        const filePath = await workspaceFile(String(req.body?.path || ""));
         const file = await stat(filePath);
         await revealLocalFile(filePath, file.isDirectory());
         res.json({ ok: true });
     }));
     app.post("/agent/local-image", route(async (req, res) => {
-        const filePath = String(req.body?.path || "");
-        if (!path.isAbsolute(filePath) || !/\.(?:avif|gif|jpe?g|png|webp)$/i.test(filePath)) return res.status(400).json({ ok: false, error: "图片路径无效" });
+        const filePath = await workspaceFile(String(req.body?.path || ""));
+        if (!/\.(?:avif|gif|jpe?g|png|webp)$/i.test(filePath)) return res.status(400).json({ ok: false, error: "图片路径无效" });
         const file = await stat(filePath);
         if (!file.isFile()) return res.status(400).json({ ok: false, error: "图片文件无效" });
         res.setHeader("Cache-Control", "no-store");
@@ -402,8 +486,15 @@ export function startHttpServer() {
     /** 将 Codex 写操作串行化，避免多窗口在异步请求期间交叉修改会话。 */
     function codexMutation(handler: (req: Request, res: Response) => unknown | Promise<unknown>) {
         return route(async (req, res) => {
+            const requested = permissionMode(req.body?.permissionMode);
+            if (requested !== "request" && requested !== permissionCeiling && permissionCeiling !== "full") {
+                return res.status(403).json({ ok: false, code: "PERMISSION_LIMIT", error: "请求权限超过本机 Agent 启动时授权的上限" });
+            }
             if (!session.beginCodexMutation()) return res.status(409).json({ ok: false, code: "CONVERSATION_BUSY", error: "Codex 正在运行或正在切换会话，请稍后重试", state: session.conversationStateSnapshot });
             try {
+                if (requested === "full" && !await confirmFullAccess(req, res)) {
+                    return res.status(403).json({ ok: false, code: "LOCAL_APPROVAL_REQUIRED", error: "完全访问需要本机终端单次确认" });
+                }
                 return await handler(req, res);
             } finally {
                 session.endCodexMutation();
@@ -461,6 +552,24 @@ function route(handler: (req: Request, res: Response) => Promise<unknown>) {
 /** 从 Express 路由参数中读取单个字符串。 */
 function routeParam(value: string | string[]) {
     return Array.isArray(value) ? value[0] || "" : value;
+}
+
+async function confirmFullAccess(req: Request, res: Response) {
+    if (!process.stdin.isTTY || !process.stdout.isTTY || res.destroyed) return false;
+    const input = createInterface({ input: process.stdin, output: process.stdout });
+    const cancel = new AbortController();
+    const abort = () => cancel.abort();
+    res.once("close", abort);
+    input.once("close", abort);
+    try {
+        const answer = await input.question(`允许本次 ${req.route.path} 完全访问本机（无沙箱）？输入 FULL 确认，其余输入拒绝：`, { signal: cancel.signal });
+        return answer === "FULL" && !res.destroyed;
+    } catch {
+        return false;
+    } finally {
+        res.off("close", abort);
+        input.close();
+    }
 }
 
 function permissionMode(value: unknown): AgentPermissionMode {
@@ -521,12 +630,12 @@ function requestUrl(req: Request, config: CanvasAgentConfig) {
 function setCors(req: Request, res: Response, url: URL, config: CanvasAgentConfig) {
     const origin = req.headers.origin;
     res.setHeader("Access-Control-Allow-Origin", origin || "*");
-    res.setHeader("Access-Control-Allow-Headers", "content-type,x-canvas-agent-token");
+    res.setHeader("Access-Control-Allow-Headers", "content-type,x-canvas-agent-token,x-agent-grant,x-agent-client");
     res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
     res.setHeader("Access-Control-Allow-Private-Network", "true");
-    if (!origin || req.method === "OPTIONS" || url.pathname === "/health" || url.pathname === "/config") return true;
+    if (!origin || req.method === "OPTIONS" || /^\/health\/?$/i.test(url.pathname) || url.pathname === "/config") return true;
     config.origins ||= [];
-    if (validToken(req, url, config.token) && !config.origins.includes(origin)) {
+    if (config.origins.length === 0 && origin !== "null" && validToken(req, config.token)) {
         config.origins.push(origin);
         saveConfig(config);
     }
@@ -534,10 +643,8 @@ function setCors(req: Request, res: Response, url: URL, config: CanvasAgentConfi
     return config.origins.includes(origin);
 }
 
-/** 校验请求查询参数或请求头中的连接 token。 */
-function validToken(req: Request, url: URL, token: string) {
-    const header = req.headers["x-canvas-agent-token"];
-    return url.searchParams.get("token") === token || header === token || (Array.isArray(header) && header.includes(token));
+function validToken(req: Request, token: string) {
+    return Boolean(token) && req.get("x-canvas-agent-token") === token;
 }
 
 /** 向 Agent 提示词追加本轮图片附件引用说明。 */

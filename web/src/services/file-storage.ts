@@ -10,12 +10,24 @@ export type UploadedFile = { url: string; storageKey: string; bytes: number; mim
 const store = localforage.createInstance({ name: STORAGE_NAMESPACE, storeName: "media_files" });
 const objectUrls = new Map<string, string>();
 
-export async function uploadMediaFile(input: string | Blob, prefix = "file"): Promise<UploadedFile> {
-    const blob = typeof input === "string" ? await (await fetch(withLocalProxy(input))).blob() : input;
+async function fetchMediaBlob(input: string): Promise<Blob> {
+    const response = await fetch(withLocalProxy(input));
+    if (!response.ok) throw new Error(`媒体下载失败（${response.status}）`);
+    const blob = await response.blob();
+    if (!blob.size) throw new Error("媒体文件为空");
+    return blob;
+}
+
+export async function uploadMediaFile(input: string | Blob, prefix = "file", options?: { keepLocalOnCloudFailure?: boolean }): Promise<UploadedFile> {
+    const blob = typeof input === "string" ? await fetchMediaBlob(input) : input;
     if (cloudMediaActive()) {
-        const uploaded = await uploadBlob(blob);
-        const meta = blob.type.startsWith("video/") ? await readVideoMeta(uploaded.url) : blob.type.startsWith("audio/") ? await readAudioMeta(uploaded.url) : {};
-        return { url: uploaded.url, storageKey: uploaded.key, bytes: blob.size, mimeType: blob.type || "application/octet-stream", ...meta };
+        try {
+            const uploaded = await uploadBlob(blob);
+            const meta = blob.type.startsWith("video/") ? await readVideoMeta(uploaded.url) : blob.type.startsWith("audio/") ? await readAudioMeta(uploaded.url) : {};
+            return { url: uploaded.url, storageKey: uploaded.key, bytes: blob.size, mimeType: blob.type || "application/octet-stream", ...meta };
+        } catch (error) {
+            if (!options?.keepLocalOnCloudFailure) throw error;
+        }
     }
     const storageKey = `${prefix}:${nanoid()}`;
     await store.setItem(storageKey, blob);
@@ -29,6 +41,12 @@ export async function resolveMediaUrl(storageKey?: string, fallback = "") {
     if (!storageKey) return fallback;
     const cached = objectUrls.get(storageKey);
     if (cached) return cached;
+    const local = await store.getItem<Blob>(storageKey);
+    if (local) {
+        const url = URL.createObjectURL(local);
+        objectUrls.set(storageKey, url);
+        return url;
+    }
     if (cloudMediaConfigured()) {
         const remote = await resolveCloudUrl(storageKey);
         if (remote) {
@@ -44,6 +62,8 @@ export async function resolveMediaUrl(storageKey?: string, fallback = "") {
 }
 
 export async function getMediaBlob(storageKey: string) {
+    const local = await store.getItem<Blob>(storageKey);
+    if (local) return local;
     if (cloudMediaConfigured()) {
         const remote = await getCloudBlob(storageKey);
         if (remote) return remote;

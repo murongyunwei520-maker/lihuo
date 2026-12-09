@@ -36,9 +36,11 @@ export function cloudMediaConfigured(): boolean {
 export async function uploadBlob(blob: Blob, fallbackMime = "application/octet-stream"): Promise<{ key: string; url: string }> {
     const mime = blob.type || fallbackMime;
     const signed = await signMediaUpload({ mime, bytes: blob.size });
+    const headers = new Headers(signed.headers);
+    if (!headers.has("content-type")) headers.set("content-type", mime);
     const res = await fetch(signed.uploadUrl, {
         method: signed.method || "PUT",
-        headers: { "content-type": mime, ...(signed.headers || {}) },
+        headers,
         body: blob,
     });
     if (!res.ok) throw new Error(`媒体上传失败（${res.status}）`);
@@ -46,8 +48,10 @@ export async function uploadBlob(blob: Blob, fallbackMime = "application/octet-s
     await commitMediaUpload({ key: signed.key, bytes: blob.size, mime });
     const url = URL.createObjectURL(blob);
     objectUrls.set(signed.key, url);
+    // 记入映射表，避免后续 prepareForCloud 把刚上传过的云端 key 当作本地 key 再传一遍
+    await rememberKey(signed.key, signed.key);
     // 本地留一份缓存：断网时还能显示，也便于缩略图复用
-    await legacyImages.setItem(signed.key, blob).catch(() => undefined);
+    await (mime.startsWith("image/") ? legacyImages : legacyMedia).setItem(signed.key, blob).catch(() => undefined);
     return { key: signed.key, url };
 }
 
@@ -132,13 +136,19 @@ export async function prepareForCloud<T>(input: T): Promise<T> {
         if (value && typeof value === "object") {
             const record = value as Record<string, unknown>;
 
-            // 内联图片：上传后只留 key
+            // 内联图片/媒体：dataUrl 或未落盘的 content data: 先上传换成 storageKey，再清理内联串
             const dataUrl = typeof record.dataUrl === "string" ? record.dataUrl : "";
-            if (dataUrl.startsWith("data:") && dataUrl.length > 256) {
+            const inlineContent = typeof record.content === "string" ? record.content : "";
+            const inlineData = dataUrl.startsWith("data:") && dataUrl.length > 256
+                ? { field: "dataUrl" as const, value: dataUrl }
+                : !record.storageKey && inlineContent.startsWith("data:") && inlineContent.length > 256
+                  ? { field: "content" as const, value: inlineContent }
+                  : null;
+            if (inlineData) {
                 try {
-                    const blob = await (await fetch(dataUrl)).blob();
+                    const blob = await (await fetch(inlineData.value)).blob();
                     const uploaded = await uploadBlob(blob);
-                    const next: Record<string, unknown> = { ...record, storageKey: uploaded.key, dataUrl: "" };
+                    const next: Record<string, unknown> = { ...record, storageKey: uploaded.key, [inlineData.field]: "" };
                     for (const [key, item] of Object.entries(next)) next[key] = await walk(item);
                     return next;
                 } catch {

@@ -15,6 +15,7 @@ export function NovelImportPanel({
     onPaste,
     onDelete,
     onDismiss,
+    subject = "小说",
 }: {
     novel?: StudioNovel;
     importing: boolean;
@@ -24,11 +25,13 @@ export function NovelImportPanel({
     onPaste: () => void;
     onDelete: () => void;
     onDismiss?: () => void;
+    /** 新流程以剧本为起点；文案主体可切换，解析能力完全一致。 */
+    subject?: string;
 }) {
     const ready = novel?.status === "ready" && novel.chapterCount > 0;
     return (
         <StudioPanel
-            title="小说原文"
+            title={`${subject}原文`}
             extra={novel ? <Tag bordered={false} color={ready ? "success" : novel.status === "failed" ? "error" : "processing"}>{ready ? "原文就绪" : novel.status === "failed" ? "解析失败" : "解析中"}</Tag> : "支持 TXT / DOCX / PDF / 粘贴"}
         >
             {novel ? (
@@ -80,7 +83,7 @@ export function NovelImportPanel({
                     className="novel-drop"
                 >
                     <p className="novel-drop__icon"><UploadCloud className="size-7" /></p>
-                    <p className="novel-drop__title">拖入小说文件，或点击选择</p>
+                    <p className="novel-drop__title">拖入{subject}文件，或点击选择</p>
                     <p className="novel-drop__hint">TXT / DOCX / PDF，单文件不超过 {NOVEL_IMPORT_MAX_BYTES / 1024 / 1024} MB；也可以直接粘贴正文。</p>
                 </Upload.Dragger>
             )}
@@ -92,7 +95,7 @@ export function NovelImportPanel({
             ) : null}
             {error ? <Alert type="error" showIcon message="导入未完成" description={error} closable onClose={onDismiss} /> : null}
             <div className="novel-import-foot">
-                <Button disabled={importing} onClick={onPaste}>粘贴小说正文</Button>
+                <Button disabled={importing} onClick={onPaste}>粘贴{subject}正文</Button>
                 <span>原文只保存一份；AI 分析不会覆盖或改写原文。</span>
             </div>
         </StudioPanel>

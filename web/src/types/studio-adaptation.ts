@@ -500,6 +500,8 @@ export type StudioAdaptationWorkspace = {
     history: StudioAdaptationHistoryEntry[];
     generations: StudioAdaptationGeneration[];
     activeGenerationId?: string;
+    /** 正式交给 Stage 3 的持久化快照；不存在时 Stage 3 必须阻止进入，不能临时拼装。 */
+    handoff?: StudioAdaptationHandoff;
     versionNumber: number;
     createdAt: string;
     updatedAt: string;
@@ -507,12 +509,16 @@ export type StudioAdaptationWorkspace = {
 
 /** 阶段 3 只读取当前有效版本与锁定状态，不消费 2B 的提案草稿。 */
 export type StudioAdaptationHandoff = {
+    handoffId: string;
     projectId: string;
     analysisVersion: number;
+    analysisHash: string;
     blueprintId: string;
     blueprintVersion: number;
     blueprint: StudioSeriesBlueprint;
     packageVersion: number;
+    /** 当前全部分集规划内容的稳定签名，用于发现未升版本的内容漂移。 */
+    planVersion: string;
     episodePlans: StudioEpisodePlan[];
     characterArcs: StudioCharacterArc[];
     foreshadowings: StudioForeshadowingPoolItem[];
@@ -524,5 +530,8 @@ export type StudioAdaptationHandoff = {
     lockedEpisodeNumbers: number[];
     lockedBlueprint: boolean;
     snapshotId: string;
+    status: "ready" | "stale";
     createdAt: string;
+    savedAt: string;
+    sourceUpdatedAt: string;
 };

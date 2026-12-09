@@ -111,8 +111,6 @@ function readPgSsl(): { mode: "off" | "verify" | "no-verify"; raw: string; inval
   return { mode: "off", raw, invalid: true };
 }
 
-/** 生产环境放开 no-verify 的唯一开关（必须显式打开，且只在确实无法校验证书时使用） */
-const pgSslAllowInsecure = readBool("PGSSL_ALLOW_INSECURE", false);
 
 /**
  * PGPORT 单独解析：readNum 在非法值时静默回退默认值，
@@ -182,7 +180,7 @@ export const env = {
       database: readEnv("PGDATABASE", "lihuo"),
       user: readEnv("PGUSER", "lihuo"),
       password: readEnv("PGPASSWORD", ""),
-      ssl: { ...readPgSsl(), allowInsecure: pgSslAllowInsecure },
+      ssl: readPgSsl(),
       max: readNum("PGPOOL_MAX", 10),
       idleTimeoutMs: readNum("PGPOOL_IDLE_TIMEOUT_MS", 10_000),
       connectionTimeoutMs: readNum("PGPOOL_CONNECTION_TIMEOUT_MS", 5_000),
@@ -230,8 +228,6 @@ export const env = {
     timeoutMs: gatewayTimeoutMs,
     /** 本地联调用：返回假数据，不访问任何上游 */
     mock: readBool("LIHUO_MOCK_GATEWAY", false),
-    /** 允许 http:// 网关（仅内网/本地；生产必须 https） */
-    allowInsecure: readBool("NEW_API_ALLOW_INSECURE", false),
   },
 
   /**
@@ -423,7 +419,15 @@ export const env = {
 
   /** 积分套餐支付：mock 前端直付（本地验收）、manual 下单后管理员确认 */
   payment: {
-    driver: readEnv("PAYMENT_DRIVER", "mock").toLowerCase() === "manual" ? "manual" : "mock",
+    driver: readEnv("PAYMENT_DRIVER", "mock").toLowerCase(),
+    alipay: {
+      appId: readEnv("ALIPAY_APP_ID"),
+      sellerId: readEnv("ALIPAY_SELLER_ID"),
+      privateKey: readEnv("ALIPAY_PRIVATE_KEY").replace(/\\n/g, "\n"),
+      publicKey: readEnv("ALIPAY_PUBLIC_KEY").replace(/\\n/g, "\n"),
+      notifyUrl: readEnv("ALIPAY_NOTIFY_URL", `${readEnv("LIHUO_PUBLIC_ORIGIN").replace(/\/+$/, "")}/api/payments/alipay/notify`),
+      sandbox: readBool("ALIPAY_SANDBOX", false),
+    },
   },
 
   mail: {
@@ -459,6 +463,14 @@ export function prepareDirs(): void {
 export function assertCriticalConfig(): string[] {
   const problems: string[] = [];
 
+  if (!["mock", "manual", "alipay"].includes(env.payment.driver)) problems.push("PAYMENT_DRIVER 必须为 mock、manual 或 alipay");
+  if (env.payment.driver === "alipay") {
+    const { appId, sellerId, privateKey, publicKey, notifyUrl, sandbox } = env.payment.alipay;
+    if (!appId || !sellerId || !privateKey || !publicKey) problems.push("支付宝支付需要配置应用 ID、商户 PID、应用私钥及支付宝公钥");
+    if (!URL.canParse(notifyUrl) || new URL(notifyUrl).protocol !== "https:") problems.push("ALIPAY_NOTIFY_URL 必须是可以公网访问的 HTTPS 通知地址");
+    if (isProduction && sandbox) problems.push("生产环境禁止使用支付宝沙箱");
+  }
+
   if (env.db.driverInvalid) {
     problems.push(
       `LIHUO_DB_DRIVER=${JSON.stringify(env.db.driverRaw)} 不支持，只能是 sqlite 或 postgres（不会自动回退 SQLite）`,
@@ -475,9 +487,10 @@ export function assertCriticalConfig(): string[] {
       problems.push(`PGPORT=${JSON.stringify(env.db.postgres.portRaw)} 不是合法端口（1-65535）`);
     }
   }
-  if (env.nodeEnv === "production" && env.db.postgres.ssl.mode === "no-verify" && !env.db.postgres.ssl.allowInsecure) {
-    problems.push("生产环境禁止 PGSSL=no-verify（不校验证书）；确需如此请显式设置 PGSSL_ALLOW_INSECURE=true");
+  if (env.nodeEnv === "production" && env.db.postgres.ssl.mode === "no-verify") {
+    problems.push("生产环境禁止 PGSSL=no-verify（不校验证书）");
   }
+  if (env.nodeEnv === "production" && env.db.driver === "postgres" && env.db.postgres.ssl.mode === "off") problems.push("生产 PostgreSQL 必须设置 PGSSL=verify-full");
   if (env.video.admissionGraceInvalid) {
     problems.push(
       `VIDEO_ADMISSION_GRACE_SECONDS=${JSON.stringify(env.video.admissionGraceRaw)} 非法：必须是 120-3600 之间的整数（不会静默回退默认值）`,
@@ -520,6 +533,8 @@ export function assertConfig(): string[] {
 
   /* ---------------- 生产环境硬性约束 ---------------- */
   if (!isHttps) problems.push("生产环境 LIHUO_PUBLIC_ORIGIN 必须是 https:// 地址");
+  if (process.env.NODE_TLS_REJECT_UNAUTHORIZED === "0") problems.push("生产环境必须验证出站 TLS 证书");
+  if (!env.csrf.enforce) problems.push("生产环境必须启用 CSRF 校验");
   if (!env.cookieSecure) problems.push("生产环境必须设置 LIHUO_COOKIE_SECURE=true");
   if (env.cookieSameSite === "none" && !env.cookieSecure) problems.push("SameSite=None 必须同时启用 Secure");
   if (env.publicOrigin.includes("localhost") || env.publicOrigin.includes("127.0.0.1")) {
@@ -553,9 +568,9 @@ export function assertConfig(): string[] {
     problems.push("开放注册时 LIHUO_INVITE_CODE 至少 6 位");
   }
 
-  if (!env.gateway.mock) {
-    if (!env.gateway.baseUrl.startsWith("https://") && !env.gateway.allowInsecure) {
-      problems.push("生产环境上游网关必须是 https://（内网自建可显式设置 NEW_API_ALLOW_INSECURE=true）");
+  if (!env.gateway.mock && env.gateway.apiKey) {
+    if (!env.gateway.baseUrl.startsWith("https://")) {
+      problems.push("生产环境上游网关必须是 https://");
     }
   }
 

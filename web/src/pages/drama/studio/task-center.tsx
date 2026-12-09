@@ -1,14 +1,15 @@
 import { useMemo, useState } from "react";
-import { App, Button, Drawer, Empty, Popconfirm, Segmented, Select, Tag, Tooltip } from "antd";
-import { ListChecks, RefreshCcw, Square, Trash2 } from "lucide-react";
+import { App, Button, Checkbox, Drawer, Empty, Input, Modal, Popconfirm, Segmented, Select, Tag, Tooltip } from "antd";
+import { ListChecks, RefreshCcw, Search, ShieldCheck, Square, Trash2 } from "lucide-react";
 
-import { rerunStudioTask } from "@/lib/studio/actions";
+import { checkRemoteStudioTask, regenerateStudioTask, releaseUnknownVideoReservation, resumeRemoteStudioTask } from "@/lib/studio/actions";
 import { useStudioTasks } from "@/stores/use-studio-tasks";
 import type { StudioTask, StudioTaskKind } from "@/types/studio";
 
 import { StudioMediaPreview, StudioStatus } from "./ui";
 
-// 全局任务中心：图片/视频/声音/文本任务统一列表，支持取消等待、重试、看参数与产物。
+// 全局任务中心：图片/视频/声音/文本任务统一列表。
+// 三个视频操作严格分离：核对远端只查原任务；续查任务继续等待原远端；重新生成才创建新任务。
 // 取消只停止前端等待；视频远端任务可能仍在运行，界面会明确提示。
 
 const KIND_LABEL: Record<StudioTaskKind, string> = {
@@ -32,6 +33,10 @@ export function StudioTaskCenter({ open, onClose, projectId }: { open: boolean; 
     const [scope, setScope] = useState<"all" | "project">("all");
     const [kind, setKind] = useState<"all" | StudioTaskKind>("all");
     const [expanded, setExpanded] = useState<string | null>(null);
+    const [busyAction, setBusyAction] = useState<string | null>(null);
+    const [releaseTarget, setReleaseTarget] = useState<StudioTask | null>(null);
+    const [releaseEvidence, setReleaseEvidence] = useState("");
+    const [releaseConfirmed, setReleaseConfirmed] = useState(false);
 
     const visible = useMemo(
         () =>
@@ -41,11 +46,63 @@ export function StudioTaskCenter({ open, onClose, projectId }: { open: boolean; 
     const running = tasks.filter((task) => task.status === "running" || task.status === "submitting" || task.status === "cancelling").length;
     const queued = tasks.filter((task) => task.status === "queued").length;
 
-    const retry = async (task: StudioTask) => {
-        message.loading({ content: "正在重新执行…", key: `task-${task.id}` });
-        const result = await rerunStudioTask(task);
-        if (result.ok) message.success({ content: result.taskId ? "已提交新任务" : "已重新执行", key: `task-${task.id}` });
-        else message.error({ content: result.error ?? "重新执行失败", key: `task-${task.id}` });
+    const checkRemote = async (task: StudioTask) => {
+        setBusyAction(`${task.id}:check`);
+        message.loading({ content: "正在查询原远端任务…", key: `task-${task.id}` });
+        const result = await checkRemoteStudioTask(task.id);
+        if (result.status === "running") message.info({ content: result.outcome?.message ?? "远端仍在运行，已更新为 running", key: `task-${task.id}` });
+        else if (result.status === "failed") message.warning({ content: result.error ?? "远端任务明确失败，已更新为 failed", key: `task-${task.id}` });
+        else if (result.ok) message.success({ content: result.outcome?.message ?? "核对完成，原任务已更新", key: `task-${task.id}` });
+        else message.warning({ content: result.error ?? "无法确认，保持 unknown", key: `task-${task.id}` });
+        setBusyAction(null);
+    };
+
+    const resumeRemote = async (task: StudioTask) => {
+        setBusyAction(`${task.id}:resume`);
+        message.loading({ content: "正在续查原远端任务，不会创建新任务…", key: `task-${task.id}` });
+        const result = await resumeRemoteStudioTask(task.id);
+        if (result.ok) message.success({ content: "续查完成，已按原任务身份处理", key: `task-${task.id}` });
+        else if (result.status === "failed") message.warning({ content: result.error ?? "远端任务失败，已更新", key: `task-${task.id}` });
+        else message.warning({ content: result.error ?? "仍未确认远端结果，保持 unknown", key: `task-${task.id}` });
+        setBusyAction(null);
+    };
+
+    const regenerate = async (task: StudioTask, confirmUnknown = false) => {
+        setBusyAction(`${task.id}:regenerate`);
+        message.loading({ content: "正在创建全新任务…", key: `task-${task.id}` });
+        const result = await regenerateStudioTask(task, { confirmUnknown });
+        if (result.ok) message.success({ content: result.taskId ? "已创建新任务" : "已重新执行", key: `task-${task.id}` });
+        else message.error({ content: result.error ?? "重新生成失败", key: `task-${task.id}` });
+        setBusyAction(null);
+    };
+
+    const videoHasRemote = (task: StudioTask) => task.kind === "video" && Boolean(task.remote?.taskId) && task.remote?.provider === "doubao";
+    const canCheck = (task: StudioTask) => videoHasRemote(task) && task.status === "unknown";
+    const canResume = (task: StudioTask) => videoHasRemote(task) && task.status !== "succeeded";
+    const canReleaseUnknown = (task: StudioTask) => task.kind === "video" && task.status === "unknown";
+
+    const releaseUnknown = async () => {
+        if (!releaseTarget) return;
+        if (!releaseConfirmed) {
+            message.warning("请先勾选确认：已按原远端 taskId 核对，远端确实不存在");
+            return;
+        }
+        if (releaseEvidence.trim().length < (releaseTarget.remote?.taskId ? 8 : 16)) {
+            message.warning("请填写足够的核对依据：有远端 taskId 至少 8 字；没有 taskId 至少 16 字");
+            return;
+        }
+        setBusyAction(`${releaseTarget.id}:release`);
+        message.loading({ content: "正在按核对依据释放占位…", key: `task-${releaseTarget.id}` });
+        const result = await releaseUnknownVideoReservation(releaseTarget.id, releaseEvidence);
+        if (result.ok) {
+            message.success({ content: "已记录核对依据并释放占位；刷新后不会阻止重新提交", key: `task-${releaseTarget.id}` });
+            setReleaseTarget(null);
+            setReleaseEvidence("");
+            setReleaseConfirmed(false);
+        } else {
+            message.error({ content: result.error ?? "释放失败，占位保持不变", key: `task-${releaseTarget.id}` });
+        }
+        setBusyAction(null);
     };
 
     return (
@@ -150,21 +207,70 @@ export function StudioTaskCenter({ open, onClose, projectId }: { open: boolean; 
                                             </Button>
                                         </Tooltip>
                                     ) : task.status === "unknown" ? (
-                                        <Popconfirm
-                                            title="远端结果未知，确认重新执行？"
-                                            description="当前后端没有任务查询接口，无法确认远端是否已接受或已扣费；重新执行可能产生重复提交。请先在远端核对，再明确决定。"
-                                            okText="确认有重复风险，重试"
-                                            cancelText="取消"
-                                            onConfirm={() => void retry(task)}
-                                        >
-                                            <Button size="small" danger icon={<RefreshCcw className="size-3.5" />}>
-                                                确认重试
-                                            </Button>
-                                        </Popconfirm>
+                                        <>
+                                            {canCheck(task) ? (
+                                                <Tooltip title="只查询原远端任务；不会创建新任务、不会生成新 ID、不会消耗额度">
+                                                    <Button size="small" icon={<Search className="size-3.5" />} loading={busyAction === `${task.id}:check`} onClick={() => void checkRemote(task)}>
+                                                        核对远端
+                                                    </Button>
+                                                </Tooltip>
+                                            ) : null}
+                                            {canResume(task) ? (
+                                                <Tooltip title="继续等待原远端任务；不会创建新任务">
+                                                    <Button size="small" loading={busyAction === `${task.id}:resume`} onClick={() => void resumeRemote(task)}>
+                                                        续查任务
+                                                    </Button>
+                                                </Tooltip>
+                                            ) : null}
+                                            {canReleaseUnknown(task) ? (
+                                                <Tooltip title="必须先按原远端 taskId 核对；释放会记录操作者、原 taskId、依据和时间">
+                                                    <Button
+                                                        size="small"
+                                                        icon={<ShieldCheck className="size-3.5" />}
+                                                        onClick={() => {
+                                                            setReleaseTarget(task);
+                                                            setReleaseEvidence("");
+                                                            setReleaseConfirmed(false);
+                                                        }}
+                                                    >
+                                                        核对后释放占位
+                                                    </Button>
+                                                </Tooltip>
+                                            ) : null}
+                                            {!videoHasRemote(task) ? <span className="studio-task-row__note">远端提交结果未知，且没有远端任务 ID；需要人工确认后才能决定下一步，不会自动重试。</span> : null}
+                                            <Popconfirm
+                                                title="创建全新任务？"
+                                                description={videoHasRemote(task) ? "重新生成会创建新的远端任务并可能再次消耗额度；它不会复用原远端 ID，也不等于核对或续查。" : "这条任务没有远端 ID；重新生成会创建全新任务，请先人工确认。"}
+                                                okText="确认，创建新任务"
+                                                cancelText="取消"
+                                                onConfirm={() => void regenerate(task, true)}
+                                            >
+                                                <Button size="small" danger icon={<RefreshCcw className="size-3.5" />} loading={busyAction === `${task.id}:regenerate`}>
+                                                    重新生成
+                                                </Button>
+                                            </Popconfirm>
+                                        </>
                                     ) : (
-                                        <Button size="small" icon={<RefreshCcw className="size-3.5" />} onClick={() => void retry(task)}>
-                                            重新执行
-                                        </Button>
+                                        <>
+                                            {canResume(task) && task.status === "failed" ? (
+                                                <Tooltip title="继续等待原远端任务；不会创建新任务">
+                                                    <Button size="small" loading={busyAction === `${task.id}:resume`} onClick={() => void resumeRemote(task)}>
+                                                        续查任务
+                                                    </Button>
+                                                </Tooltip>
+                                            ) : null}
+                                            <Popconfirm
+                                                title={task.kind === "video" ? "创建全新视频任务？" : "重新执行这个任务？"}
+                                                description={task.kind === "video" ? "重新生成会创建新的远端任务并可能再次消耗额度，不会复用原远端 ID。" : undefined}
+                                                okText="确认"
+                                                cancelText="取消"
+                                                onConfirm={() => void regenerate(task)}
+                                            >
+                                                <Button size="small" icon={<RefreshCcw className="size-3.5" />} loading={busyAction === `${task.id}:regenerate`}>
+                                                    {task.kind === "video" ? "重新生成" : "重新执行"}
+                                                </Button>
+                                            </Popconfirm>
+                                        </>
                                     )}
                                     <Button size="small" type="text" onClick={() => setExpanded(active ? null : task.id)}>
                                         {active ? "收起" : "详情"}
@@ -199,6 +305,25 @@ export function StudioTaskCenter({ open, onClose, projectId }: { open: boolean; 
                                                 <pre>{`${task.remote.provider} · ${task.remote.taskId}\n模型：${task.remote.model}`}</pre>
                                             </label>
                                         ) : null}
+                                        {task.remoteCheck ? (
+                                            <label>
+                                                <span>最近核对</span>
+                                                <pre>{`${task.remoteCheck.action === "check" ? "核对远端" : "续查任务"} · ${task.remoteCheck.checkedAt}\n远端状态：${task.remoteCheck.jobStatus}\n${task.remoteCheck.message}`}</pre>
+                                            </label>
+                                        ) : null}
+                                        {task.reservationRelease ? (
+                                            <label>
+                                                <span>人工释放占位</span>
+                                                <pre>{JSON.stringify({
+                                                    释放时间: task.reservationRelease.releasedAt,
+                                                    操作者: task.reservationRelease.releasedBy,
+                                                    原任务: task.reservationRelease.originalTaskId,
+                                                    远端任务: task.reservationRelease.remoteTaskId,
+                                                    核对依据: task.reservationRelease.evidence,
+                                                    来源: "人工核对",
+                                                }, null, 2)}</pre>
+                                            </label>
+                                        ) : null}
                                         {task.cancelRequest ? (
                                             <label>
                                                 <span>取消核验</span>
@@ -227,6 +352,45 @@ export function StudioTaskCenter({ open, onClose, projectId }: { open: boolean; 
                     })}
                 </div>
             )}
+            <Modal
+                title="核对后释放 unknown 占位"
+                open={Boolean(releaseTarget)}
+                okText="确认释放占位"
+                cancelText="取消"
+                okButtonProps={{
+                    danger: true,
+                    disabled: !releaseConfirmed || releaseEvidence.trim().length < (releaseTarget?.remote?.taskId ? 8 : 16) || busyAction === `${releaseTarget?.id}:release`,
+                    loading: busyAction === `${releaseTarget?.id}:release`,
+                }}
+                onOk={() => void releaseUnknown()}
+                onCancel={() => {
+                    setReleaseTarget(null);
+                    setReleaseEvidence("");
+                    setReleaseConfirmed(false);
+                }}
+            >
+                <div className="space-y-3">
+                    <p className="text-sm opacity-80">
+                        这不是“一键清理”。只有在你已按原远端 taskId 查询、确认远端确实不存在时才释放；释放后同一签名可以重新提交，可能再次消耗额度。
+                    </p>
+                    <label className="block text-sm">
+                        <span className="mb-1 block opacity-70">原远端 taskId</span>
+                        <Input value={releaseTarget?.remote?.taskId ?? "未记录（必须在依据中证明远端没有创建）"} readOnly />
+                    </label>
+                    <label className="block text-sm">
+                        <span className="mb-1 block opacity-70">核对依据（有 taskId 至少 8 字；没有 taskId 至少 16 字，会写入任务审计）</span>
+                        <Input.TextArea
+                            value={releaseEvidence}
+                            onChange={(event) => setReleaseEvidence(event.target.value)}
+                            rows={3}
+                            placeholder="例如：2026-11-29 按 taskId 调用 getJob，返回 404 / 无记录；Bridge 日志无该 job"
+                        />
+                    </label>
+                    <Checkbox checked={releaseConfirmed} onChange={(event) => setReleaseConfirmed(event.target.checked)}>
+                        我已核对原远端 taskId，确认远端没有该任务；理解释放后重新提交可能再次消耗额度
+                    </Checkbox>
+                </div>
+            </Modal>
         </Drawer>
     );
 }

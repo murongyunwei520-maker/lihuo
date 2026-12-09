@@ -61,11 +61,12 @@ function configureTypes(): void {
   typesConfigured = true;
 }
 
-function sslOption(): false | { rejectUnauthorized: boolean } {
+function sslOption(): false | { rejectUnauthorized: boolean; minVersion: "TLSv1.2" } {
   const mode = env.db.postgres.ssl.mode;
+  if (env.nodeEnv === "production" && mode !== "verify") throw new PostgresConfigError("生产 PostgreSQL 必须验证服务端证书");
   if (mode === "off") return false;
-  if (mode === "no-verify") return { rejectUnauthorized: false };
-  return { rejectUnauthorized: true };
+  if (mode === "no-verify") return { rejectUnauthorized: false, minVersion: "TLSv1.2" };
+  return { rejectUnauthorized: true, minVersion: "TLSv1.2" };
 }
 
 function getPool(): Pool {

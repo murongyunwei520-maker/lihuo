@@ -1,3 +1,5 @@
+import deviceRoutes from "./agent-device.ts";
+import { adminLoginFactor } from "../core/admin-login-factor.ts";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 
 import { env } from "../env.ts";
@@ -75,30 +77,32 @@ function emailLooksValid(email: string): boolean {
  * 同一账号一小时最多 3 封，超量返回 sent=false（接口仍然成功，避免被刷）。
  */
 async function issueEmailVerification(input: { userId: number; email: string; username: string }): Promise<{ sent: boolean }> {
-  const recent = await queryOne<{ n: number }>(
-    `SELECT COUNT(*) AS n FROM email_verifications WHERE user_id = ? AND created_at >= ?`,
-    [input.userId, now() - 3600],
-  );
-  if (Number(recent?.n ?? 0) >= 3) return { sent: false };
-
   const token = newToken();
-  await execute(`DELETE FROM email_verifications WHERE user_id = ? AND used_at IS NULL`, [input.userId]);
-  await execute(
-    `INSERT INTO email_verifications (user_id, email, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)`,
-    [input.userId, input.email, sha256(token), now() + env.mail.verifyTtlHours * 3600, now()],
-  );
+  const issued = await transaction(async (db) => {
+    const account = await db.queryOne<{ email: string | null }>(`SELECT email FROM users WHERE id = ?`, [input.userId], { lock: "update" });
+    if (account?.email !== input.email) return false;
+    const ts = now();
+    const recent = await db.queryOne<{ n: number }>(`SELECT COUNT(*) AS n FROM email_verifications WHERE user_id = ? AND created_at >= ?`, [input.userId, ts - 3600]);
+    if (Number(recent?.n ?? 0) >= 3) return false;
+    await db.execute(`UPDATE email_verifications SET used_at = ? WHERE user_id = ? AND used_at IS NULL`, [ts, input.userId]);
+    await db.execute(`INSERT INTO email_verifications (user_id, email, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)`, [input.userId, input.email, sha256(token), ts + env.mail.verifyTtlHours * 3600, ts]);
+    return true;
+  });
+  if (!issued) return { sent: false };
 
   const link = `${env.publicOrigin}/verify-email?token=${token}`;
   const mail = await sendMail({
     to: input.email,
     subject: "验证你的离火邮箱",
-    text: `你好 ${input.username}：\n\n请在 ${env.mail.verifyTtlHours} 小时内打开下面的链接完成邮箱验证：\n${link}\n\n如果不是你本人注册，忽略这封邮件即可。`,
+    text: `你好 ${input.username}：\n\n请在 ${env.mail.verifyTtlHours} 小时内打开链接，或在邮箱验证页填写一次性验证码。\n${link}\n\n验证码：${token}\n\n如果不是你本人注册，忽略这封邮件即可。`,
   });
   if (!mail.delivered) console.warn(`[mail] 验证邮件发送失败 via=${mail.via} reason=${mail.reason}`);
   return { sent: mail.delivered };
 }
 
 export default async function authRoutes(app: FastifyInstance): Promise<void> {
+  await app.register(deviceRoutes);
+  (await import("../core/admin-recovery.ts")).registerRecoveryApproval(app);
   /* ------------------------------ 注册 / 登录 ------------------------------ */
 
   app.post("/api/auth/register", {
@@ -122,7 +126,7 @@ export default async function authRoutes(app: FastifyInstance): Promise<void> {
       if (pErr) throw new ApiError(400, "weak_password", pErr);
       if (!emailLooksValid(email)) throw new ApiError(400, "invalid_email", "请填写有效的邮箱，用于找回密码");
       // 唯一性检查与插入放在同一事务：异步化后 await 间隙会让两个并发注册都通过检查
-      const newUserId = await transaction(async (db) => {
+      const { newUserId, token } = await transaction(async (db) => {
         if (await db.queryOne<UserRow>(`SELECT id FROM users WHERE username = ?`, [username])) {
           throw new ApiError(409, "username_taken", "用户名已被占用");
         }
@@ -131,11 +135,12 @@ export default async function authRoutes(app: FastifyInstance): Promise<void> {
         }
 
         const ts = now();
-        return db.insertReturningId(
+        const newUserId = await db.insertReturningId(
           `INSERT INTO users (username, password_hash, role, status, quota_cents, email, created_at, updated_at)
            VALUES (?, ?, 'user', 'active', 0, ?, ?, ?)`,
           [username, hashPassword(password), email, ts, ts],
         );
+        return { newUserId, token: await createSession(newUserId, req.ip, req.headers["user-agent"] ?? null) };
       });
       await issueEmailVerification({ userId: newUserId, email, username });
 
@@ -151,7 +156,6 @@ export default async function authRoutes(app: FastifyInstance): Promise<void> {
         await awardPoints({ userId: newUserId, amount: env.newUserPoints, kind: "grant", reason: "新用户注册赠送积分" });
       }
 
-      const token = await createSession(newUserId, req.ip, req.headers["user-agent"] ?? null);
       setSessionCookie(reply, token);
       const user = (await getUserByUsername(username))!;
       return ok(reply, toSessionUser(user), 201);
@@ -162,26 +166,46 @@ export default async function authRoutes(app: FastifyInstance): Promise<void> {
     config: { rateLimit: { max: 20, timeWindow: "1 minute" } },
     handler: async (req, reply) => {
       const body = asObject(req.body);
-      const username = asString(body.username, "用户名", { max: 32 }).trim();
+      const login = asString(body.username, "用户名或邮箱", { max: 120 }).trim();
       const password = asString(body.password, "密码", { max: 128 }).trim();
       const ip = req.ip;
 
+      const email = login.includes("@") ? login.toLowerCase() : undefined;
+      const match = email ? await queryOne<{ username: string }>(`SELECT username FROM users WHERE email = ? AND email_verified_at IS NOT NULL AND deleted_at IS NULL`, [email]) : undefined;
+      const username = match?.username ?? email ?? login;
+
       if (await tooManyAttempts(username, ip)) throw new ApiError(429, "too_many_attempts", "失败次数过多，请稍后再试");
 
-      const user = await getUserByUsername(username);
+      const user = !email || match ? await getUserByUsername(username) : undefined;
       // 用户不存在与密码错误返回同一句，避免枚举
       const valid = user && !user.deleted_at ? verifyPassword(password, user.password_hash) : false;
       if (!valid) {
         await recordAttempt(username, ip, false);
-        throw new ApiError(401, "invalid_credentials", "用户名或密码错误");
+        throw new ApiError(401, "invalid_credentials", "登录信息有误，请检查密码，使用邮箱时请先完成验证");
       }
       if (user!.status === "banned") throw new ApiError(403, "banned", "账号已被封禁");
 
-      await recordAttempt(username, ip, true);
-      await execute(`UPDATE users SET last_login_at = ? WHERE id = ?`, [now(), user!.id]);
-
-      const token = await createSession(user!.id, ip, req.headers["user-agent"] ?? null);
-      setSessionCookie(reply, token);
+      const outcome = await transaction(async db => {
+        const current = await db.queryOne<UserRow>("SELECT password_hash, role, status, deleted_at FROM users WHERE id = ?", [user!.id], { lock: "update" });
+        if (!current || current.deleted_at || current.password_hash !== user!.password_hash || current.role !== user!.role) {
+          throw new ApiError(401, "invalid_credentials", "账号信息已变更，请重新登录");
+        }
+        if (current.status !== "active") throw new ApiError(403, "banned", "账号已被封禁");
+        if (current.role === "admin") {
+          const step = await adminLoginFactor(db, user!, body);
+          if (step) return { step };
+        }
+        await db.execute("UPDATE users SET last_login_at = ? WHERE id = ?", [now(), user!.id]);
+        await recordAttempt(username, ip, true);
+        const token = await createSession(user!.id, ip, req.headers["user-agent"] ?? null);
+        if (current.role === "admin") await db.execute("INSERT INTO admin_verified_sessions (session_id) SELECT id FROM sessions WHERE token_hash = ?", [sha256(token)]);
+        return { token };
+      });
+      if (outcome.step) {
+        reply.header("Cache-Control", "no-store");
+        return ok(reply, outcome.step, 202);
+      }
+      setSessionCookie(reply, outcome.token);
       return ok(reply, toSessionUser(user!));
     },
   });
@@ -196,26 +220,27 @@ export default async function authRoutes(app: FastifyInstance): Promise<void> {
       const email = asString(body.email, "邮箱", { max: 120 }).trim().toLowerCase();
       if (!emailLooksValid(email)) throw new ApiError(400, "invalid_email", "邮箱格式不正确");
 
-      const user = await queryOne<{ id: number; username: string }>(
-        `SELECT id, username FROM users WHERE email = ? AND deleted_at IS NULL AND status = 'active'`,
-        [email],
-      );
-      if (!user) return ok(reply, { sent: true });
-
-      // 同一账号一小时最多发 3 封，超出静默跳过（同样不暴露账号是否存在）
-      const recent = await queryOne<{ n: number }>(
-        `SELECT COUNT(*) AS n FROM password_resets WHERE user_id = ? AND created_at >= ?`,
-        [user.id, now() - 3600],
-      );
-      if (Number(recent?.n ?? 0) >= 3) return ok(reply, { sent: true });
-
       const token = newToken();
-      const expiresAt = now() + env.mail.resetTtlMinutes * 60;
-      await execute(`DELETE FROM password_resets WHERE user_id = ? AND used_at IS NULL`, [user.id]);
-      await execute(
-        `INSERT INTO password_resets (user_id, token_hash, expires_at, ip, created_at) VALUES (?, ?, ?, ?, ?)`,
-        [user.id, sha256(token), expiresAt, req.ip, now()],
-      );
+      const user = await transaction(async (db) => {
+        const account = await db.queryOne<{ id: number; username: string }>(
+          `SELECT id, username FROM users WHERE email = ? AND deleted_at IS NULL AND status = 'active' AND role = 'user'`,
+          [email], { lock: "update" },
+        );
+        if (!account) return null;
+        const ts = now();
+        const recent = await db.queryOne<{ n: number }>(
+          `SELECT COUNT(*) AS n FROM password_resets WHERE user_id = ? AND created_at >= ?`, [account.id, ts - 3600],
+        );
+        if (Number(recent?.n ?? 0) >= 3) return null;
+        // 保留签发记录供小时配额计数，撤销上一封邮件的使用权。
+        await db.execute(`UPDATE password_resets SET expires_at = ? WHERE user_id = ? AND used_at IS NULL AND expires_at >= ?`, [ts - 1, account.id, ts]);
+        await db.execute(
+          `INSERT INTO password_resets (user_id, token_hash, expires_at, ip, created_at) VALUES (?, ?, ?, ?, ?)`,
+          [account.id, sha256(token), ts + env.mail.resetTtlMinutes * 60, req.ip, ts],
+        );
+        return account;
+      });
+      if (!user) return ok(reply, { sent: true });
 
       const link = `${env.publicOrigin}/reset-password?token=${token}`;
       const mail = await sendMail({
@@ -248,9 +273,15 @@ export default async function authRoutes(app: FastifyInstance): Promise<void> {
         if (!reset) throw new ApiError(400, "invalid_token", "链接无效或已使用，请重新申请");
         if (reset.expires_at < now()) throw new ApiError(400, "token_expired", "链接已过期，请重新申请");
 
-        const used = await db.execute(`UPDATE password_resets SET used_at = ? WHERE id = ? AND used_at IS NULL`, [
+        const target = await db.queryOne<{ role: string; status: string; deleted_at: number | null }>(
+          "SELECT role, status, deleted_at FROM users WHERE id = ?", [reset.user_id], { lock: "update" },
+        );
+        if (!target || target.role !== "user" || target.status !== "active" || target.deleted_at !== null) {
+          throw new ApiError(400, "invalid_token", "链接无效或已使用，请重新申请");
+        }
+        const used = await db.execute(`UPDATE password_resets SET used_at = ? WHERE id = ? AND used_at IS NULL AND expires_at >= ?`, [
           now(),
-          reset.id,
+          reset.id, now(),
         ]);
         if (used.affectedRows === 0) throw new ApiError(400, "invalid_token", "链接无效或已使用，请重新申请");
 
@@ -278,7 +309,7 @@ export default async function authRoutes(app: FastifyInstance): Promise<void> {
       const token = asString(body.token, "验证令牌", { max: 200 });
 
       // 同样是一次性令牌：校验 + 置用 + 更新用户需在同一事务内
-      const user = await transaction(async (db) => {
+      await transaction(async (db) => {
         const record = await db.queryOne<{ id: number; user_id: number; email: string; expires_at: number }>(
           `SELECT id, user_id, email, expires_at FROM email_verifications WHERE token_hash = ? AND used_at IS NULL`,
           [sha256(token)],
@@ -299,13 +330,8 @@ export default async function authRoutes(app: FastifyInstance): Promise<void> {
         const used = await db.execute(`UPDATE email_verifications SET used_at = ? WHERE id = ? AND used_at IS NULL`, [now(), record.id]);
         if (used.affectedRows === 0) throw new ApiError(400, "invalid_token", "链接无效或已使用");
 
-        return db.queryOne<UserRow>(
-          `SELECT id, username, role, status, quota_cents, points, display_name, email, email_verified_at, avatar_media_key, created_at
-           FROM users WHERE id = ?`,
-          [record.user_id],
-        );
       });
-      return ok(reply, user ? toSessionUser(user) : { verified: true });
+      return ok(reply, { verified: true });
     },
   });
 
@@ -344,15 +370,16 @@ export default async function authRoutes(app: FastifyInstance): Promise<void> {
     let verificationEmail = "";
     if (body.email !== undefined) {
       const email = asString(body.email, "邮箱", { max: 120, optional: true }).trim().toLowerCase();
-      if (email && !emailLooksValid(email)) throw new ApiError(400, "invalid_email", "邮箱格式不正确");
-      if (email) {
-        const taken = await queryOne<{ id: number }>(`SELECT id FROM users WHERE email = ? AND id <> ?`, [email, user.id]);
-        if (taken) throw new ApiError(409, "email_taken", "该邮箱已被使用");
+      if (email !== (user.email ?? "")) {
+        if (email && !emailLooksValid(email)) throw new ApiError(400, "invalid_email", "邮箱格式不正确");
+        if (email) {
+          const taken = await queryOne<{ id: number }>(`SELECT id FROM users WHERE email = ? AND id <> ?`, [email, user.id]);
+          if (taken) throw new ApiError(409, "email_taken", "该邮箱已被使用");
+        }
+        updates.push("email = ?", "email_verified_at = NULL");
+        values.push(email || null);
+        verificationEmail = email;
       }
-      // 改邮箱一律重置为未验证，并给新地址发验证信
-      updates.push("email = ?", "email_verified_at = NULL");
-      values.push(email || null);
-      verificationEmail = email;
     }
 
     if (body.avatarMediaKey !== undefined) {

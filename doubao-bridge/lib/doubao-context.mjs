@@ -21,6 +21,21 @@ export async function loadChromium() {
     return { chromium, browser: findBrowser() };
 }
 
+/** 桌面端任务使用独立无窗口浏览器，账号查看窗口只负责提供当前登录态。 */
+export async function launchBackgroundTask(viewer) {
+    const storageState = await viewer.storageState();
+    const { chromium, browser } = await loadChromium();
+    const worker = await chromium.launch({ executablePath: browser.executablePath, channel: browser.channel, headless: true });
+    try {
+        const context = await worker.newContext({ storageState, locale: "zh-CN", viewport: { width: 1440, height: 940 } });
+        const page = await context.newPage();
+        return { browser: worker, context, page };
+    } catch (error) {
+        await worker.close().catch(() => undefined);
+        throw error;
+    }
+}
+
 /**
  * 用账号 profile 启动有头浏览器。
  * offscreen=true 时把窗口挪到屏幕外（诊断脚本用，不打扰用户）。

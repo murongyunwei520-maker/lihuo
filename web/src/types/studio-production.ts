@@ -762,6 +762,217 @@ export type StudioStoryboardReview = {
 
 export type StudioStoryboardSnapshotType = "formal" | "conflict" | "backup";
 
+/** Stage 4E：预览图不是正式分镜内容；每一次预览都必须能追溯到具体正式版本。 */
+export type StudioStoryboardPreviewKind = "temporary" | "review" | "formal";
+export type StudioStoryboardPreviewScope = "shot" | "selection" | "episode" | "grid";
+export type StudioStoryboardPreviewStatus = "queued" | "running" | "succeeded" | "failed";
+
+export type StudioStoryboardPreviewRecord = {
+    previewId: string;
+    projectId?: string;
+    episodeId: string;
+    /** 生成预览时绑定的正式分镜版本；旧版本预览不得冒充当前正式预览。 */
+    storyboardVersion: number;
+    /** 对应正式 / 审核快照身份；旧项目可能缺少 formal 快照时必须保留空值并明确提示。 */
+    storyboardSnapshotId?: string;
+    /** 与 storyboardVersion 一起构成版本隔离的内容签名。 */
+    contentHash: string;
+    kind: StudioStoryboardPreviewKind;
+    scope: StudioStoryboardPreviewScope;
+    scopeKey: string;
+    status: StudioStoryboardPreviewStatus;
+    shotIds: string[];
+    shotGroupIds: string[];
+    /** 图片资源；只保存本地 storageKey，不保存 API Key 或远端临时地址。 */
+    storageKey?: string;
+    prompt: string;
+    model?: string;
+    paramsSnapshot?: Record<string, string>;
+    error?: string;
+    createdAt: string;
+    updatedAt: string;
+    generatedAt?: string;
+};
+
+/** Stage 4E：恢复历史；成功恢复必须留下目标版本、备份和连续性检查身份。 */
+export type StudioStoryboardRestoreStatus = "committed" | "blocked" | "failed";
+
+export type StudioStoryboardRestoreRecord = {
+    restoreId: string;
+    projectId?: string;
+    episodeId: string;
+    operationId: string;
+    fromVersion: number;
+    toVersion: number;
+    targetSnapshotId: string;
+    targetVersion: number;
+    backupSnapshotId: string;
+    assetStatus: "valid" | "unverified";
+    continuityCheckId?: string;
+    manualOverride: boolean;
+    status: StudioStoryboardRestoreStatus;
+    actor: string;
+    error?: string;
+    createdAt: string;
+    updatedAt: string;
+};
+
+/** Stage 4F：交接前检查项；warning 也可以 blocking，必须由调用方显式标记。 */
+export type StudioStoryboardHandoffCheckSeverity = "error" | "warning" | "info";
+
+export type StudioStoryboardHandoffCheck = {
+    code: string;
+    severity: StudioStoryboardHandoffCheckSeverity;
+    blocking: boolean;
+    label: string;
+    message: string;
+    shotIds?: string[];
+};
+
+export type StudioStoryboardFinalStatus = {
+    status: "ready" | "blocked";
+    storyboardVersion: number;
+    reviewVersion: number;
+    contentHash: string;
+    storyboardSnapshotId?: string;
+    reviewUpdatedAt?: string;
+    counts: {
+        total: number;
+        approved: number;
+        pending: number;
+        needsRevision: number;
+        rejected: number;
+        stale: number;
+        locked: number;
+        errors: number;
+        warnings: number;
+        suggestions: number;
+        scenes: number;
+        groups: number;
+        duration: number;
+    };
+    previews: {
+        /** 当前正式版本 + 内容签名 + 快照均匹配的镜头数。 */
+        current: number;
+        missing: number;
+        stale: number;
+        failed: number;
+        totalRecords: number;
+    };
+    generation: {
+        modelConfigured: boolean;
+        readyShots: number;
+        blockedShots: number;
+        blocks: { shotId: string; shotNumber: number; reasons: string[] }[];
+    };
+    checks: StudioStoryboardHandoffCheck[];
+    blockingReasons: string[];
+    checkedAt: string;
+};
+
+export type StudioStoryboardHandoffPreviewRef = {
+    previewId: string;
+    kind: StudioStoryboardPreviewKind;
+    storageKey: string;
+    storyboardVersion: number;
+    storyboardSnapshotId?: string;
+    contentHash: string;
+};
+
+/** 交接时冻结的生成输入快照；新任务必须读这份快照，不能直接用后来可编辑的 StudioShot。 */
+export type StudioStoryboardHandoffGenerationShot = {
+    promptVersion: string;
+    /** 实际提交的视频提示词（含自动组装结果或用户改写）。 */
+    prompt: string;
+    imagePrompt: string;
+    duration: number;
+    modelParams: Record<string, string>;
+    referenceRefs: string[];
+    firstFrameRef: string;
+    lastFrameRef: string;
+};
+
+export type StudioStoryboardHandoffGeneration = {
+    settings: Record<string, string>;
+    visualStyle: Record<string, string>;
+    shots: Record<string, StudioStoryboardHandoffGenerationShot>;
+};
+
+/** Stage 4F：交接镜头保留正式分镜全部字段，并附加审核、预览和当前问题。 */
+export type StudioStoryboardHandoffShot = StudioProductionShot & {
+    sceneTitle: string;
+    reviewStatus: StudioStoryboardReviewStatus;
+    review?: StudioStoryboardShotReview & { projectId?: string; episodeId?: string };
+    preview?: StudioStoryboardHandoffPreviewRef;
+    openIssues: StudioStoryboardReviewIssue[];
+};
+
+export type StudioStoryboardHandoffScene = {
+    projectId: string;
+    episodeId: string;
+    sceneId: string;
+    sceneNumber: number;
+    sceneTitle: string;
+    locationId: string;
+    locationVariantId: string;
+    timeOfDay: string;
+    environment: string;
+    characterIds: string[];
+    propIds: string[];
+};
+
+export type StudioStoryboardHandoffAsset = {
+    projectId: string;
+    episodeId: string;
+    assetId: string;
+    kind: "character" | "scene" | "costume" | "prop";
+    name: string;
+    /** 交接时的正式参考图与版本身份；资产换版后门禁必须失配。 */
+    officialRef?: string;
+    officialVersionId?: string;
+    archived: boolean;
+};
+
+export type StudioStoryboardHandoffContinuity = {
+    latestRun?: StudioContinuityRun;
+    runs: StudioContinuityRun[];
+    openIssues: StudioStoryboardReviewIssue[];
+};
+
+/** Stage 4F：显式交接对象；只允许在最终状态为 ready 时确认并写入。 */
+export type StudioStoryboardHandoff = {
+    version: 1;
+    handoffId: string;
+    projectId: string;
+    episodeId: string;
+    episodeNumber: number;
+    storyboardVersion: number;
+    contentHash: string;
+    storyboardSnapshotId: string;
+    reviewUpdatedAt?: string;
+    finalStatus: StudioStoryboardFinalStatus;
+    shots: StudioStoryboardHandoffShot[];
+    groups: (StudioShotGroup & { projectId: string; episodeId: string })[];
+    scenes: StudioStoryboardHandoffScene[];
+    assets: StudioStoryboardHandoffAsset[];
+    /** 模型参数、提示词、参考图与首尾帧的交接时快照。 */
+    generation: StudioStoryboardHandoffGeneration;
+    continuity: StudioStoryboardHandoffContinuity;
+    audits: (StudioStoryboardAuditRecord & { projectId: string; episodeId: string })[];
+    proposals: (StudioAiAdjustmentProposal & { projectId: string; episodeId: string })[];
+    actor: string;
+    createdAt: string;
+};
+
+export type StudioStoryboardHandoffGateStatus = "ready" | "blocked" | "legacy_readonly" | "stale";
+
+export type StudioStoryboardHandoffGate = {
+    status: StudioStoryboardHandoffGateStatus;
+    reasons: string[];
+    finalStatus?: StudioStoryboardFinalStatus;
+    handoff?: StudioStoryboardHandoff;
+};
+
 export type StudioStoryboardDraftStatus = "active" | "archived";
 
 /** 从快照复制出的独立分镜草稿；不能直接占用正式工作区。 */
@@ -964,6 +1175,12 @@ export type StudioEpisodeProduction = {
     storyboardDrafts: StudioStoryboardDraft[];
     /** 第四步审核状态、审核记录与确定性检查；与正式分镜内容分离。 */
     storyboardReview?: StudioStoryboardReview;
+    /** Stage 4E：按正式版本绑定的预览图记录；旧版本记录只作历史，不自动冒充当前。 */
+    storyboardPreviews?: StudioStoryboardPreviewRecord[];
+    /** Stage 4E：安全恢复历史；只记录已提交或明确失败的恢复，不记录普通快照查看。 */
+    storyboardRestoreRecords?: StudioStoryboardRestoreRecord[];
+    /** Stage 4F：最近一次显式交接；正式分镜或审核变化后自动失配，第五步不得绕过。 */
+    storyboardHandoff?: StudioStoryboardHandoff;
     /** 正式分镜写入幂等 / 冲突审计；旧项目缺失时不需要迁移。 */
     storyboardWriteOperations?: StudioStoryboardWriteJournalEntry[];
     checks: StudioProductionCheck[];

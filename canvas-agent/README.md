@@ -157,3 +157,7 @@ claude mcp add --scope user --transport stdio infinite-canvas -- node /path/to/i
 ```
 
 Canvas Agent 调用 Claude Code 时会默认带上 `--allowedTools mcp__infinite-canvas__*`，画布写操作仍由网页侧边栏确认。
+
+## 本地 Codex 权限上限
+
+默认只接受 `request`。本机启动 Agent 前可设置 `CANVAS_AGENT_MAX_PERMISSION=automatic`，允许工作区沙箱内的自动审批。设置为 `full` 会允许已配对客户端申请完全访问本机；每次还须在 Agent 的交互终端输入 FULL 确认，后台无交互启动将拒绝该请求。修改上限须重新启动 Agent。超过上限的请求返回 HTTP 403，在创建或切换会话前结束。

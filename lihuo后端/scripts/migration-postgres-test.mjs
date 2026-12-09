@@ -139,8 +139,8 @@ async function main() {
 
   const tables = await tableCount();
   const indexes = await indexCount();
-  check("业务表数量 37（含错误规则表）", tables === 37, String(tables));
-  check("索引数量 47（不含主键索引）", indexes === 47, String(indexes));
+  check("业务表数量 63（含 Agent 线程与设置表）", tables === 63, String(tables));
+  check("索引数量 63（不含主键索引）", indexes === 63, String(indexes));
 
   const identity = await pool.query(
     `SELECT column_name, is_identity FROM information_schema.columns WHERE table_schema='public' AND table_name='users' AND column_name='id'`,
@@ -161,9 +161,15 @@ async function main() {
   const partial = await pool.query(`SELECT indexdef FROM pg_indexes WHERE indexname='idx_byok_default'`);
   check("部分唯一索引带 WHERE", /WHERE/.test(partial.rows[0]?.indexdef ?? ""), partial.rows[0]?.indexdef);
 
+  const modelColumns = await pool.query(
+    "SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name='models'",
+  );
+  check("模型注册表包含权限与校验列", ["channel", "constraints", "capability_detail", "access_tier"]
+    .every(column => modelColumns.rows.some(row => row.column_name === column)));
+
   console.log("\n[2] 迁移记录");
   const status = await migrationStatus();
-  check("当前版本为 0006", status.currentVersion === "0006", String(status.currentVersion));
+  check("当前版本为 0015", status.currentVersion === "0015", String(status.currentVersion));
   check("已应用记录含 checksum", /^[0-9a-f]{32}$/.test(status.applied[0]?.checksum ?? ""), status.applied[0]?.checksum);
   check("记录执行耗时", Number(status.applied[0]?.duration_ms) >= 0, String(status.applied[0]?.duration_ms));
   check("无待执行迁移", status.pending.length === 0, String(status.pending.length));
@@ -174,8 +180,8 @@ async function main() {
   console.log("\n[3] 重复执行幂等");
   const second = await migrateUp();
   check("第二次不重复应用", second.applied.length === 0, JSON.stringify(second.applied));
-  check("跳过 6 个已应用迁移", second.skipped.length === 6, JSON.stringify(second.skipped));
-  check("表数量不变", (await tableCount()) === 37, String(await tableCount()));
+  check("跳过 15 个已应用迁移（含 baseline）", second.skipped.length === 15, JSON.stringify(second.skipped));
+  check("表数量不变", (await tableCount()) === 63, String(await tableCount()));
 
   console.log("\n[4] 追加迁移与 checksum 漂移");
   // 临时造一个迁移文件验证 runner 的增量能力与漂移检测
@@ -187,7 +193,7 @@ async function main() {
   try {
     const third = await migrateUp();
     check("增量迁移被应用", third.applied.includes("0099"), JSON.stringify(third.applied));
-    check("增量表已创建", (await tableCount()) === 38, String(await tableCount()));
+    check("增量表已创建", (await tableCount()) === 64, String(await tableCount()));
 
     const after = await migrationStatus();
     check("版本推进到 0099", after.currentVersion === "0099", String(after.currentVersion));
@@ -247,7 +253,7 @@ async function main() {
     await pool.query(`DELETE FROM schema_migration_log WHERE version = '0099'`);
     await pool.query(`DROP TABLE IF EXISTS probe_migration_table`);
   }
-  check("清理后回到 0006", (await migrationStatus()).currentVersion === "0006");
+  check("清理后回到 0015", (await migrationStatus()).currentVersion === "0015");
 
   console.log("\n[5] 迁移失败整体回滚");
   const badPath = join(migDir, "0098_broken.sql");
@@ -279,8 +285,8 @@ async function main() {
   const okCount = results.filter((r) => r.status === "fulfilled").length;
   check("三个并发 migrateUp 全部成功（互相等待）", okCount === 3, results.map((r) => r.status).join(","));
   const afterConcurrent = await migrationStatus();
-  check("并发后只应用一次", afterConcurrent.applied.length === 6, JSON.stringify(afterConcurrent.applied.map((a) => a.version)));
-  check("并发后表结构完整", (await tableCount()) === 37, String(await tableCount()));
+  check("并发后只应用一次", afterConcurrent.applied.length === 15, JSON.stringify(afterConcurrent.applied.map((a) => a.version)));
+  check("并发后表结构完整", (await tableCount()) === 63, String(await tableCount()));
 
   console.log("\n[7] 完整性检查");
   const finalCheck = await checkMigrations();

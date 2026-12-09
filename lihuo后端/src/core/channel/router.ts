@@ -17,6 +17,7 @@ import { providerSupports } from "./providers/index.ts";
  */
 
 export interface RequiredFeatures {
+  providers?: readonly ChannelRecord["provider_type"][];
   streaming?: boolean;
   vision?: boolean;
   tools?: boolean;
@@ -137,7 +138,7 @@ export async function selectChannel(input: SelectInput): Promise<SelectResult> {
         continue;
       }
     }
-    if (!providerSupports(channel.provider_type, input.op)) {
+    if ((input.required?.providers && !input.required.providers.includes(channel.provider_type)) || !providerSupports(channel.provider_type, input.op)) {
       evaluations.push({ ...base, reason: `provider_unsupported:${input.op}` });
       continue;
     }

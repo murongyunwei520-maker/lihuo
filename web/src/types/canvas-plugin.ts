@@ -93,7 +93,7 @@ export type CanvasPluginHost = {
 // Configuration for reusing the host's built-in generation panel; see SDK CanvasBuiltinPanelConfig.
 export type CanvasBuiltinPanelConfig = {
     mode: "image" | "video" | "text" | "audio";
-    promptPrefix?: string;
+    promptPrefix?: string | ((node: CanvasNodeData) => string);
     writeBackToSelf?: boolean;
 };
 

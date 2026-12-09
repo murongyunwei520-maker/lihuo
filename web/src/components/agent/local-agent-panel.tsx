@@ -1,6 +1,6 @@
 import { STORAGE_NAMESPACE } from "@/constant/app";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { App, Button, Tooltip } from "antd";
 import dayjs from "dayjs";
 import { Bot, History, MessageSquare, PanelRightClose, PlugZap, Plus, Sparkles, Terminal } from "lucide-react";
@@ -22,7 +22,7 @@ import { useShallow } from "zustand/react/shallow";
 import { useAgentStore, type AgentAttachment, type AgentBootstrapStatus, type AgentCanvasContext, type AgentCanvasReference, type AgentChatItem, type AgentConversationState, type AgentModel, type AgentPendingApproval, type AgentPendingToolCall, type AgentPermissionMode, type AgentReasoningEffort, type AgentThreadSummary } from "@/stores/use-agent-store";
 import { type CanvasAgentOp, type CanvasAgentSnapshot } from "@/lib/canvas/canvas-agent-ops";
 import { isSiteTool, runSiteTool } from "@/lib/agent/agent-site-tools";
-import { acknowledgeCodexHistory, activateAgentClient, AgentApiError, discoverAgentConfig, fetchAgentJson, interruptCodexTurn, postCodexApproval, postState, postToolResult } from "@/services/api/canvas-agent";
+import { acknowledgeCodexHistory, activateAgentClient, agentFetch, agentReadUrl, AgentApiError, discoverAgentConfig, fetchAgentJson, interruptCodexTurn, postCodexApproval, postState, postToolResult } from "@/services/api/canvas-agent";
 import { AgentChatTimeline, AgentTaskProgress, AgentUsageBar } from "./agent-chat";
 import { AgentChatComposer } from "./agent-chat-composer";
 import { AgentConnectView } from "./agent-connect-view";
@@ -128,8 +128,7 @@ export function LocalAgentPanel({ embedded, headless, autoConnect }: { embedded?
     const { t } = useTranslation();
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
     const { message, modal } = App.useApp();
-    const { hash } = useLocation();
-    const [searchParams] = useSearchParams();
+    const { hash, search } = useLocation();
     const navigate = useNavigate();
     // Field-level selectors with useShallow rerender only when these fields change.
     // canvasContext is intentionally excluded because project updates it every frame during dragging and resizing.
@@ -192,12 +191,12 @@ export function LocalAgentPanel({ embedded, headless, autoConnect }: { embedded?
     const threadOperationRef = useRef(0);
     const threadOperationSequenceRef = useRef(0);
     const endpoint = useMemo(() => url.trim().replace(/\/$/, ""), [url]);
-    const urlAgentAutoConnect = searchParams.has("agentUrl") && searchParams.has("agentToken");
     useEffect(() => {
         let disposed = false;
         void acquireAgentClientId().then((clientId) => {
             if (!disposed) {
                 clientIdRef.current = clientId;
+                useAgentStore.getState().setAgentState({ clientId });
                 setClientReady(true);
             }
         });
@@ -343,7 +342,7 @@ export function LocalAgentPanel({ embedded, headless, autoConnect }: { embedded?
     useEffect(() => {
         if (!clientReady || !enabled || !token.trim()) return;
         localStorage.setItem("canvas-agent-url", endpoint);
-        localStorage.setItem("canvas-agent-token", token);
+        localStorage.removeItem("canvas-agent-token");
         const clientId = clientIdRef.current;
         let disposed = false;
         let protocolRejected = false;
@@ -356,225 +355,249 @@ export function LocalAgentPanel({ embedded, headless, autoConnect }: { embedded?
                 if (isCurrentConnection()) addEventLog(rt("conversationSyncFailed"), error);
             });
         };
-        const source = new EventSource(`${endpoint}/events?token=${encodeURIComponent(token)}&clientId=${encodeURIComponent(clientId)}`);
-        source.addEventListener("hello", (event) => {
-            if (!isCurrentConnection()) return;
-            const hello = parseEventData<AgentHelloEvent>(event);
-            if (hello?.protocolVersion !== AGENT_PROTOCOL_VERSION) {
-                const text = rt("agentOutdated");
-                protocolRejected = true;
-                source.close();
-                connectedRef.current = false;
-                setAgentState({ enabled: false, connected: false, waiting: false, sending: false, activity: rt("restartRequired"), connectError: text, silentConnect: false, fragmentBootstrap: false, pendingTool: null, pendingApprovals: [] });
-                useAgentSkillStore.getState().reset();
-                addEventLog(rt("versionMismatch"), text, hello);
-                if (!headless) message.error(text);
+        const abort = new AbortController();
+        let activeSource: EventSource | undefined;
+        const retryOnline = () => void openStream().catch(onTicketError);
+        function onTicketError() {
+            if (disposed) return;
+            if (!navigator.onLine) {
+                window.addEventListener("online", retryOnline, { once: true, signal: abort.signal });
                 return;
             }
-            const codex = hello?.codex;
-            const busy = Boolean(codex?.busy);
-            const nextThreadId = hello?.conversation?.threadId ?? hello?.workspace?.activeThreadId ?? useAgentStore.getState().activeThreadId;
-            if (hello?.conversation) applyConversationState(hello.conversation, true);
-            else applyWorkspaceChange({ activeThreadId: nextThreadId });
-            const current = useAgentStore.getState();
-            const nextTurnId = codex?.threadId === nextThreadId ? codex.turnId ?? "" : "";
-            if (nextTurnId) liveTurnKeysRef.current.add(`${nextThreadId}\0${nextTurnId}`);
-            const activeTurnId = busy ? nextTurnId : "";
-            const pendingApprovals = busy ? (hello?.pendingApprovals || []).filter((item) => !item.threadId || item.threadId === nextThreadId) : [];
-            const messages = activeTurnId
-                ? bindPendingTurnMessages(current.messages.filter((item) => !isConnectionErrorMessage(item)), nextThreadId, activeTurnId)
-                : current.messages.filter((item) => !isConnectionErrorMessage(item));
-            errorLoggedRef.current = false;
-            connectedRef.current = true;
-            setAgentState({
-                connected: true,
-                activity: pendingApprovals.length ? rt("awaitingApproval") : busy ? rt("codexRunning") : rt("connected"),
-                waiting: busy,
-                sending: false,
-                connectError: "",
-                silentConnect: false,
-                fragmentBootstrap: false,
-                activeThreadId: nextThreadId,
-                activeTurnId,
-                messages,
-                pendingApprovals,
-            });
-            if (!headless) message.success(rt("localAgentConnected"));
-            void postState(endpoint, token, clientId, canvasContextRef.current?.snapshot || null);
-            if (document.visibilityState === "visible" && document.hasFocus()) void activateAgentClient(endpoint, token, clientId);
-            if (!busy && !nextThreadId && (!hello?.conversation || hello.conversation.status === "idle")) {
-                void fetchAgentJson<AgentWorkspaceResponse>(endpoint, token, "/agent/codex/threads/reset", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ clientId, permissionMode }) })
-                    .then((result) => result.conversation && applyConversationState(result.conversation))
-                    .catch((error) => {
-                        const state = agentErrorState(error);
-                        if (state) applyConversationState(state);
-                        addEventLog(rt("conversationInitFailed"), error);
-                    });
-            }
-        });
-        source.addEventListener("codex_state", (event) => {
-            const data = parseEventData<AgentCodexState>(event);
-            if (!data) return;
-            enqueueEvent(async () => {
-                const busy = Boolean(data.busy);
+            connectedRef.current = false;
+            setAgentState({ enabled: false, connected: false, activity: rt("connectionFailed"), connectError: rt("connectionFailedDescription") });
+        }
+        async function openStream() {
+            const url = await agentReadUrl(endpoint, token, clientId, "/events", abort.signal);
+            if (disposed) return;
+            const source = new EventSource(url);
+            activeSource = source;
+            source.addEventListener("hello", (event) => {
+                if (!isCurrentConnection()) return;
+                const hello = parseEventData<AgentHelloEvent>(event);
+                if (hello?.protocolVersion !== AGENT_PROTOCOL_VERSION) {
+                    const text = rt("agentOutdated");
+                    protocolRejected = true;
+                    source.close();
+                    connectedRef.current = false;
+                    setAgentState({ enabled: false, connected: false, waiting: false, sending: false, activity: rt("restartRequired"), connectError: text, silentConnect: false, fragmentBootstrap: false, pendingTool: null, pendingApprovals: [] });
+                    useAgentSkillStore.getState().reset();
+                    addEventLog(rt("versionMismatch"), text, hello);
+                    if (!headless) message.error(text);
+                    return;
+                }
+                const codex = hello?.codex;
+                const busy = Boolean(codex?.busy);
+                const nextThreadId = hello?.conversation?.threadId ?? hello?.workspace?.activeThreadId ?? useAgentStore.getState().activeThreadId;
+                if (hello?.conversation) applyConversationState(hello.conversation, true);
+                else applyWorkspaceChange({ activeThreadId: nextThreadId });
                 const current = useAgentStore.getState();
-                const appliesToCurrentThread = !data.threadId || data.threadId === current.activeThreadId;
-                if (!appliesToCurrentThread) return;
-                const turnId = data.turnId || current.activeTurnId;
-                if (turnId) liveTurnKeysRef.current.add(`${current.activeThreadId}\0${turnId}`);
-                const activeTurnId = busy ? turnId : "";
-                const messages = activeTurnId ? bindPendingTurnMessages(current.messages, current.activeThreadId, activeTurnId) : current.messages;
+                const nextTurnId = codex?.threadId === nextThreadId ? codex.turnId ?? "" : "";
+                if (nextTurnId) liveTurnKeysRef.current.add(`${nextThreadId}\0${nextTurnId}`);
+                const activeTurnId = busy ? nextTurnId : "";
+                const pendingApprovals = busy ? (hello?.pendingApprovals || []).filter((item) => !item.threadId || item.threadId === nextThreadId) : [];
+                const messages = activeTurnId
+                    ? bindPendingTurnMessages(current.messages.filter((item) => !isConnectionErrorMessage(item)), nextThreadId, activeTurnId)
+                    : current.messages.filter((item) => !isConnectionErrorMessage(item));
+                errorLoggedRef.current = false;
+                connectedRef.current = true;
                 setAgentState({
-                    activity: busy ? rt("codexRunning") : current.activity === rt("processingFailed") ? rt("processingFailed") : rt("completed"),
+                    connected: true,
+                    activity: pendingApprovals.length ? rt("awaitingApproval") : busy ? rt("codexRunning") : rt("connected"),
                     waiting: busy,
                     sending: false,
+                    connectError: "",
+                    silentConnect: false,
+                    fragmentBootstrap: false,
+                    activeThreadId: nextThreadId,
                     activeTurnId,
                     messages,
+                    pendingApprovals,
                 });
-                if (!busy && current.waiting) void loadThreads(false, turnId);
+                if (!headless) message.success(rt("localAgentConnected"));
+                void postState(endpoint, token, clientId, canvasContextRef.current?.snapshot || null);
+                if (document.visibilityState === "visible" && document.hasFocus()) void activateAgentClient(endpoint, token, clientId);
+                if (!busy && !nextThreadId && (!hello?.conversation || hello.conversation.status === "idle")) {
+                    void fetchAgentJson<AgentWorkspaceResponse>(endpoint, token, "/agent/codex/threads/reset", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ clientId, permissionMode }) })
+                        .then((result) => result.conversation && applyConversationState(result.conversation))
+                        .catch((error) => {
+                            const state = agentErrorState(error);
+                            if (state) applyConversationState(state);
+                            addEventLog(rt("conversationInitFailed"), error);
+                        });
+                }
             });
-        });
-        source.addEventListener("tool_call", (event) => {
-            if (!isCurrentConnection()) return;
-            const data = parseEventData<AgentPendingToolCall>(event);
-            if (data) void handleToolCall(endpoint, token, data);
-        });
-        source.addEventListener("codex_approval", (event) => {
-            if (!isCurrentConnection()) return;
-            const data = parseEventData<AgentPendingApproval>(event);
-            if (!data || !isCurrentThreadEvent(data)) return;
-            setAgentState({ pendingApprovals: [...useAgentStore.getState().pendingApprovals.filter((item) => item.requestId !== data.requestId), data], activity: rt("awaitingApproval") });
-            addEventLog(rt("awaitingApproval"), data.reason || data.method, data);
-        });
-        source.addEventListener("codex_approval_resolved", (event) => {
-            if (!isCurrentConnection()) return;
-            const data = parseEventData<{ requestId?: string; decision?: "accept" | "acceptForSession" | "decline" | "cancel" }>(event);
-            if (!data?.requestId) return;
-            const current = useAgentStore.getState();
-            const approval = current.pendingApprovals.find((item) => item.requestId === data.requestId);
-            const pendingApprovals = current.pendingApprovals.filter((item) => item.requestId !== data.requestId);
-            setAgentState({ pendingApprovals, activity: approvalActivity(pendingApprovals, current.waiting, current.activity) });
-            const decision = data.decision || approval?.deciding;
-            if (approval && decision) addEventLog(rt(decision === "accept" || decision === "acceptForSession" ? "approvalGranted" : "approvalCanceled"), approval.reason || approval.method, approval);
-        });
-        source.addEventListener("agent_event", (event) => {
-            const data = parseEventData<AgentEventPayload>(event);
-            if (data) enqueueEvent(() => {
-                if (!isCurrentThreadEvent(data)) return;
-                const shouldProcess = registerLiveAgentTurn(data, authoritativeHistoryTurnsRef.current, liveTurnKeysRef.current);
-                if (data.type !== "usage.updated" && !shouldProcess) return;
-                return handleAgentEvent(data);
+            source.addEventListener("codex_state", (event) => {
+                const data = parseEventData<AgentCodexState>(event);
+                if (!data) return;
+                enqueueEvent(async () => {
+                    const busy = Boolean(data.busy);
+                    const current = useAgentStore.getState();
+                    const appliesToCurrentThread = !data.threadId || data.threadId === current.activeThreadId;
+                    if (!appliesToCurrentThread) return;
+                    const turnId = data.turnId || current.activeTurnId;
+                    if (turnId) liveTurnKeysRef.current.add(`${current.activeThreadId}\0${turnId}`);
+                    const activeTurnId = busy ? turnId : "";
+                    const messages = activeTurnId ? bindPendingTurnMessages(current.messages, current.activeThreadId, activeTurnId) : current.messages;
+                    setAgentState({
+                        activity: busy ? rt("codexRunning") : current.activity === rt("processingFailed") ? rt("processingFailed") : rt("completed"),
+                        waiting: busy,
+                        sending: false,
+                        activeTurnId,
+                        messages,
+                    });
+                    if (!busy && current.waiting) void loadThreads(false, turnId);
+                });
             });
-        });
-        source.addEventListener("agent_bootstrap", (event) => {
-            const data = parseEventData<AgentBootstrapEvent>(event);
-            if (!data?.type) return;
-            if (data.type === "codex.preparing") {
-                addEventLog(rt("conversationInitializing"), rt("conversationCreating"), data);
-                return;
-            }
-            if (data.type === "codex.prepare_failed") {
-                addEventLog(rt("conversationInitFailed"), data.error, data);
-                return;
-            }
-            if (data.type === "mcp.complete") {
-                addEventLog(rt("mcpStatusComplete"), rt("mcpListRead"), data);
-                return;
-            }
-            if (!data.name || !data.status) return;
-            const label = data.name;
-            const status = data.status === "starting"
-                ? { text: rt("mcpStarting", { name: label }), detail: rt("mcpConnecting"), status: "running" as const }
-                : data.status === "ready"
-                    ? { text: rt("mcpReadyNamed", { name: label }), detail: rt("toolsReady"), status: "ready" as const }
-                    : data.status === "failed"
-                        ? { text: rt("mcpFailedNamed", { name: label }), detail: data.error || rt("toolInitFailed"), status: "error" as const }
-                        : { text: rt("mcpCanceledNamed", { name: label }), detail: rt("toolInitCanceled"), status: "error" as const };
-            addEventLog(status.text, status.detail, data);
-        });
-        source.addEventListener("conversation_changed", (event) => {
-            const data = parseEventData<AgentConversationState>(event);
-            if (data) enqueueEvent(() => { applyConversationState(data); });
-        });
-        source.addEventListener("workspace_changed", (event) => {
-            const data = parseEventData<AgentWorkspaceEvent>(event);
-            if (!data) return;
-            enqueueEvent(() => {
-                if (data.conversation) applyConversationState(data.conversation);
-                else applyWorkspaceChange(data);
-                if (!data.draftThread) void loadThreads(Boolean(data.emptyThread));
+            source.addEventListener("tool_call", (event) => {
+                if (!isCurrentConnection()) return;
+                const data = parseEventData<AgentPendingToolCall>(event);
+                if (data) void handleToolCall(endpoint, token, data);
             });
-        });
-        source.addEventListener("chat_message", (event) => {
-            const data = parseEventData<AgentChatEvent>(event);
-            if (!data?.message) return;
-            enqueueEvent(() => {
-                if (!isCurrentThreadEvent(data)) return;
-                if (!registerLiveAgentTurn(data, authoritativeHistoryTurnsRef.current, liveTurnKeysRef.current)) return;
+            source.addEventListener("codex_approval", (event) => {
+                if (!isCurrentConnection()) return;
+                const data = parseEventData<AgentPendingApproval>(event);
+                if (!data || !isCurrentThreadEvent(data)) return;
+                setAgentState({ pendingApprovals: [...useAgentStore.getState().pendingApprovals.filter((item) => item.requestId !== data.requestId), data], activity: rt("awaitingApproval") });
+                addEventLog(rt("awaitingApproval"), data.reason || data.method, data);
+            });
+            source.addEventListener("codex_approval_resolved", (event) => {
+                if (!isCurrentConnection()) return;
+                const data = parseEventData<{ requestId?: string; decision?: "accept" | "acceptForSession" | "decline" | "cancel" }>(event);
+                if (!data?.requestId) return;
                 const current = useAgentStore.getState();
-                const threadId = data.threadId || data.message!.threadId || current.activeThreadId;
-                const turnId = data.turnId ?? data.message!.turnId ?? "";
-                const clientMessageId = data.message!.clientMessageId || data.message!.itemId || data.message!.id;
-                if (current.activeThreadId !== threadId) return;
-                const next = scopeChatItem(data.message!, threadId, turnId);
-                const currentMessages = data.message!.role === "user" && clientMessageId
-                    ? current.messages.filter((item) => item.role !== "user" || item.clientMessageId !== clientMessageId || item.id === next.id)
-                    : current.messages;
-                const messages = upsertAgentMessage(currentMessages, next);
-                setAgentState({ messages });
+                const approval = current.pendingApprovals.find((item) => item.requestId === data.requestId);
+                const pendingApprovals = current.pendingApprovals.filter((item) => item.requestId !== data.requestId);
+                setAgentState({ pendingApprovals, activity: approvalActivity(pendingApprovals, current.waiting, current.activity) });
+                const decision = data.decision || approval?.deciding;
+                if (approval && decision) addEventLog(rt(decision === "accept" || decision === "acceptForSession" ? "approvalGranted" : "approvalCanceled"), approval.reason || approval.method, approval);
             });
-        });
-        source.addEventListener("agent_log", (event) => {
-            if (!isCurrentConnection()) return;
-            const text = parseEventData<{ text?: unknown }>(event)?.text;
-            addEventLog(rt("log"), text, text);
-        });
-        source.addEventListener("skills_changed", (event) => {
-            if (!isCurrentConnection()) return;
-            const data = parseEventData<{ forceReload?: boolean }>(event);
-            void loadSkills(endpoint, token, Boolean(data?.forceReload));
-        });
-        source.addEventListener("agent_error", (event) => {
-            const data = parseEventData<AgentEventPayload>(event);
-            if (!data) return;
-            enqueueEvent(() => {
-                if (!isCurrentThreadEvent(data)) return;
-                if (!registerLiveAgentTurn(data, authoritativeHistoryTurnsRef.current, liveTurnKeysRef.current)) return;
-                showAgentError(data.message, data, !data.replayed);
+            source.addEventListener("agent_event", (event) => {
+                const data = parseEventData<AgentEventPayload>(event);
+                if (data) enqueueEvent(() => {
+                    if (!isCurrentThreadEvent(data)) return;
+                    const shouldProcess = registerLiveAgentTurn(data, authoritativeHistoryTurnsRef.current, liveTurnKeysRef.current);
+                    if (data.type !== "usage.updated" && !shouldProcess) return;
+                    return handleAgentEvent(data);
+                });
             });
-        });
-        source.onerror = () => {
-            if (disposed || protocolRejected) return;
-            const wasConnected = connectedRef.current;
-            const silent = useAgentStore.getState().silentConnect && !wasConnected;
-            const text = rt(wasConnected ? "connectionLostDescription" : "connectionFailedDescription");
-            if (!errorLoggedRef.current || wasConnected) {
-                addEventLog(rt(wasConnected ? "connectionLost" : "connectionFailed"), text);
-                if (!headless && !silent) message.error(text);
-            }
-            errorLoggedRef.current = true;
-            connectedRef.current = false;
-            pendingToolRef.current = null;
-            setAgentState({
-                activity: rt(wasConnected ? "connectionLost" : "connectionFailed"),
-                connected: false,
-                waiting: false,
-                sending: false,
-                connectError: silent ? "" : text,
-                silentConnect: false,
-                fragmentBootstrap: false,
-                pendingTool: null,
-                pendingApprovals: [],
+            source.addEventListener("agent_bootstrap", (event) => {
+                const data = parseEventData<AgentBootstrapEvent>(event);
+                if (!data?.type) return;
+                if (data.type === "codex.preparing") {
+                    addEventLog(rt("conversationInitializing"), rt("conversationCreating"), data);
+                    return;
+                }
+                if (data.type === "codex.prepare_failed") {
+                    addEventLog(rt("conversationInitFailed"), data.error, data);
+                    return;
+                }
+                if (data.type === "mcp.complete") {
+                    addEventLog(rt("mcpStatusComplete"), rt("mcpListRead"), data);
+                    return;
+                }
+                if (!data.name || !data.status) return;
+                const label = data.name;
+                const status = data.status === "starting"
+                    ? { text: rt("mcpStarting", { name: label }), detail: rt("mcpConnecting"), status: "running" as const }
+                    : data.status === "ready"
+                        ? { text: rt("mcpReadyNamed", { name: label }), detail: rt("toolsReady"), status: "ready" as const }
+                        : data.status === "failed"
+                            ? { text: rt("mcpFailedNamed", { name: label }), detail: data.error || rt("toolInitFailed"), status: "error" as const }
+                            : { text: rt("mcpCanceledNamed", { name: label }), detail: rt("toolInitCanceled"), status: "error" as const };
+                addEventLog(status.text, status.detail, data);
             });
-            useAgentSkillStore.getState().reset();
-            if (!wasConnected) {
+            source.addEventListener("conversation_changed", (event) => {
+                const data = parseEventData<AgentConversationState>(event);
+                if (data) enqueueEvent(() => { applyConversationState(data); });
+            });
+            source.addEventListener("workspace_changed", (event) => {
+                const data = parseEventData<AgentWorkspaceEvent>(event);
+                if (!data) return;
+                enqueueEvent(() => {
+                    if (data.conversation) applyConversationState(data.conversation);
+                    else applyWorkspaceChange(data);
+                    if (!data.draftThread) void loadThreads(Boolean(data.emptyThread));
+                });
+            });
+            source.addEventListener("chat_message", (event) => {
+                const data = parseEventData<AgentChatEvent>(event);
+                if (!data?.message) return;
+                enqueueEvent(() => {
+                    if (!isCurrentThreadEvent(data)) return;
+                    if (!registerLiveAgentTurn(data, authoritativeHistoryTurnsRef.current, liveTurnKeysRef.current)) return;
+                    const current = useAgentStore.getState();
+                    const threadId = data.threadId || data.message!.threadId || current.activeThreadId;
+                    const turnId = data.turnId ?? data.message!.turnId ?? "";
+                    const clientMessageId = data.message!.clientMessageId || data.message!.itemId || data.message!.id;
+                    if (current.activeThreadId !== threadId) return;
+                    const next = scopeChatItem(data.message!, threadId, turnId);
+                    const currentMessages = data.message!.role === "user" && clientMessageId
+                        ? current.messages.filter((item) => item.role !== "user" || item.clientMessageId !== clientMessageId || item.id === next.id)
+                        : current.messages;
+                    const messages = upsertAgentMessage(currentMessages, next);
+                    setAgentState({ messages });
+                });
+            });
+            source.addEventListener("agent_log", (event) => {
+                if (!isCurrentConnection()) return;
+                const text = parseEventData<{ text?: unknown }>(event)?.text;
+                addEventLog(rt("log"), text, text);
+            });
+            source.addEventListener("skills_changed", (event) => {
+                if (!isCurrentConnection()) return;
+                const data = parseEventData<{ forceReload?: boolean }>(event);
+                void loadSkills(endpoint, token, Boolean(data?.forceReload));
+            });
+            source.addEventListener("agent_error", (event) => {
+                const data = parseEventData<AgentEventPayload>(event);
+                if (!data) return;
+                enqueueEvent(() => {
+                    if (!isCurrentThreadEvent(data)) return;
+                    if (!registerLiveAgentTurn(data, authoritativeHistoryTurnsRef.current, liveTurnKeysRef.current)) return;
+                    showAgentError(data.message, data, !data.replayed);
+                });
+            });
+            source.onerror = () => {
+                if (disposed || protocolRejected) return;
+                const wasConnected = connectedRef.current;
+                const silent = useAgentStore.getState().silentConnect && !wasConnected;
+                const text = rt(wasConnected ? "connectionLostDescription" : "connectionFailedDescription");
+                if (!errorLoggedRef.current || wasConnected) {
+                    addEventLog(rt(wasConnected ? "connectionLost" : "connectionFailed"), text);
+                    if (!headless && !silent) message.error(text);
+                }
+                errorLoggedRef.current = true;
+                connectedRef.current = false;
+                pendingToolRef.current = null;
+                setAgentState({
+                    activity: rt(wasConnected ? "connectionLost" : "connectionFailed"),
+                    connected: false,
+                    waiting: false,
+                    sending: false,
+                    connectError: silent ? "" : text,
+                    silentConnect: false,
+                    fragmentBootstrap: false,
+                    pendingTool: null,
+                    pendingApprovals: [],
+                });
+                useAgentSkillStore.getState().reset();
                 source.close();
-                setAgentState({ enabled: false });
-            }
-        };
+                if (wasConnected) {
+                    if (navigator.onLine) retryOnline();
+                    else window.addEventListener("online", retryOnline, { once: true, signal: abort.signal });
+                }
+                if (!wasConnected) {
+                    source.close();
+                    setAgentState({ enabled: false });
+                }
+            };
+        }
+        void openStream().catch(onTicketError);
         return () => {
             disposed = true;
-            source.close();
+            abort.abort();
+            activeSource?.close();
             connectedRef.current = false;
             loadThreadsSequenceRef.current += 1;
             useAgentSkillStore.getState().reset();
@@ -910,11 +933,9 @@ export function LocalAgentPanel({ embedded, headless, autoConnect }: { embedded?
             clearAgentSession({ enabled: false, connected: false, activity: rt("offline"), connectError: "" });
             return;
         }
-        const urlToken = searchParams.get("agentToken") || "";
-        const urlEndpoint = searchParams.get("agentUrl") || "";
-        const discovered = urlToken ? null : await discoverAgentConfig(endpoint || DEFAULT_AGENT_URL);
-        const nextEndpoint = (urlEndpoint || discovered?.url || endpoint || DEFAULT_AGENT_URL).trim().replace(/\/$/, "");
-        const nextToken = (urlToken || token.trim() || discovered?.token || "").trim();
+        const nextEndpoint = endpoint || DEFAULT_AGENT_URL;
+        const discovered = token.trim() ? null : await discoverAgentConfig(nextEndpoint);
+        const nextToken = (token.trim() || discovered?.token || "").trim();
         if (!nextEndpoint) {
             const text = rt("addressRequired");
             if (!silent) {
@@ -947,9 +968,14 @@ export function LocalAgentPanel({ embedded, headless, autoConnect }: { embedded?
     };
 
     useLayoutEffect(() => {
-        const bootstrap = readAgentUrlBootstrap(hash);
+        const fragment = readAgentUrlBootstrap(hash);
+        const query = new URLSearchParams(search);
+        const legacy = query.has("agentUrl") || query.has("agentToken");
+        const bootstrap = fragment ?? (legacy ? readAgentUrlBootstrap(query.toString()) : null);
         if (!bootstrap) return;
-        navigate(`${window.location.pathname}${window.location.search}${bootstrap.remainingHash}`, { replace: true });
+        query.delete("agentUrl");
+        query.delete("agentToken");
+        navigate(`${window.location.pathname}${query.size ? "?" + query : ""}${fragment?.remainingHash ?? hash}`, { replace: true });
         if (!bootstrap.url || !bootstrap.token) {
             setAgentState({ fragmentBootstrap: false, activeTab: "setup", connectError: rt(!bootstrap.url ? "addressRequired" : "agentNotFound") });
             useAgentStore.getState().openPanel();
@@ -965,17 +991,13 @@ export function LocalAgentPanel({ embedded, headless, autoConnect }: { embedded?
         }
         errorLoggedRef.current = false;
         setAgentState({ url: bootstrap.url.replace(/\/$/, ""), token: bootstrap.token, enabled: true, connected: false, silentConnect: true, fragmentBootstrap: true, confirmTools: false, activity: rt("connecting"), connectError: "", activeTab: "setup" });
-    }, [hash, navigate, setAgentState]);
+    }, [hash, search, navigate, setAgentState]);
 
     useEffect(() => {
-        if (urlAgentAutoConnect && confirmTools) setAgentState({ confirmTools: false });
-    }, [confirmTools, setAgentState, urlAgentAutoConnect]);
-
-    useEffect(() => {
-        if ((!autoConnect && !urlAgentAutoConnect) || autoConnectRef.current || enabled || connected) return;
+        if (!autoConnect || autoConnectRef.current || enabled || connected || readAgentUrlBootstrap(hash) || readAgentUrlBootstrap(search.slice(1))) return;
         autoConnectRef.current = true;
         void toggleAgentConnection({ silent: true });
-    }, [autoConnect, connected, enabled, urlAgentAutoConnect]);
+    }, [autoConnect, connected, enabled, hash, search]);
 
     function clearAgentSession(patch: Parameters<typeof setAgentState>[0] = {}) {
         loadThreadsSequenceRef.current += 1;
@@ -1326,7 +1348,7 @@ export function LocalAgentPanel({ embedded, headless, autoConnect }: { embedded?
                         <span className="grid size-8 place-items-center">
                             <Bot className="size-4" />
                         </span>
-                        <div className="hidden text-base font-semibold leading-5 @min-[560px]:block">Agent</div>
+                        <div className="hidden text-base font-semibold leading-5 @min-[560px]:block">{t("navigation.agent")}</div>
                         <Tooltip title={t("agent.panel.connectionSettings", { status: connectionStatus })} placement="bottom">
                             <Button size="small" type="text" className="!h-8 !w-8 !min-w-8 !px-0 @min-[560px]:!w-auto @min-[560px]:!min-w-0 @min-[560px]:!px-[7px]" aria-label={t("agent.panel.connectionSettingsLabel", { status: connectionStatus })} icon={<PlugZap className="size-3.5" style={{ color: connectionStatusColor }} />} onClick={() => setAgentState({ activeTab: "setup" })}>
                                 <span className="hidden @min-[560px]:inline">{connectionStatus}</span>
@@ -1367,7 +1389,7 @@ export function LocalAgentPanel({ embedded, headless, autoConnect }: { embedded?
                     connected={connected}
                     activity={activity}
                     connectError={connectError}
-                    onUrlChange={(url) => setAgentState({ url, connectError: "" })}
+                    onUrlChange={(url) => setAgentState({ url, token: "", enabled: false, connected: false, connectError: "" })}
                     onTokenChange={(token) => setAgentState({ token, connectError: "" })}
                     onToggleEnabled={toggleAgentConnection}
                 />
@@ -1403,7 +1425,7 @@ export function LocalAgentPanel({ embedded, headless, autoConnect }: { embedded?
                     {tokenUsage ? <AgentUsageBar usage={tokenUsage} theme={theme} /> : null}
                     <AgentChatComposer
                         prompt={prompt}
-                        attachments={attachments.map((attachment) => agentAttachmentToChatAttachment(attachment, endpoint, token))}
+                        attachments={attachments.map(agentAttachmentToChatAttachment)}
                         disabled={!connected || !conversationReady || loadingThreads}
                         sending={sending || waiting}
                         placeholder={conversation.status === "idle" || conversation.status === "preparing"
@@ -1526,7 +1548,7 @@ async function attachmentNodeOps(endpoint: string, token: string, clientId: stri
             const id = String(item.id || "");
             const attachmentId = String(item.attachmentId || "");
             if (!id || !attachmentId) throw new Error(rt("invalidAttachmentNode"));
-            const res = await fetch(`${endpoint}/agent/attachments/${encodeURIComponent(attachmentId)}?token=${encodeURIComponent(token)}&clientId=${encodeURIComponent(clientId)}`);
+            const res = await agentFetch(endpoint, token, `/agent/attachments/${encodeURIComponent(attachmentId)}?clientId=${encodeURIComponent(clientId)}`, { headers: { "x-canvas-agent-token": token }, redirect: "error" });
             if (!res.ok) {
                 const body = (await res.json().catch(() => null)) as { error?: string } | null;
                 throw new Error(body?.error || rt("attachmentReadFailed"));
@@ -1569,7 +1591,7 @@ async function importGeneratedImages(endpoint: string, token: string, item: Agen
         sources.map(async (source, index) => {
             const response = source.startsWith("data:image/")
                 ? await fetch(source)
-                : await fetch(`${endpoint}/agent/local-image?token=${encodeURIComponent(token)}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path: source }) });
+                : await agentFetch(endpoint, token, "/agent/local-image", { method: "POST", redirect: "error", headers: { "content-type": "application/json", "x-canvas-agent-token": token }, body: JSON.stringify({ path: source }) });
             if (!response.ok) throw new Error(rt("generatedImageReadFailed"));
             const blob = await response.blob();
             const upload = await uploadImage(blob);

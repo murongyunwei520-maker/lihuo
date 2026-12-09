@@ -82,6 +82,7 @@ interface BufferedCore extends BaseInput {
 }
 
 interface StreamCore extends BaseInput {
+  signal?: AbortSignal;
   build: (ctx: AttemptContext) => UpstreamRequest;
   legacy: () => Promise<{ response: Response; requestId: string | null }>;
 }
@@ -532,6 +533,7 @@ export async function executeStream(core: StreamCore): Promise<StreamResult> {
   let last: SelectResult | null = null;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    core.signal?.throwIfAborted();
     const selected = await selectChannel({
       modelId: core.modelId,
       op: core.op,
@@ -607,7 +609,7 @@ export async function executeStream(core: StreamCore): Promise<StreamResult> {
       request.connectTimeoutMs = request.connectTimeoutMs ?? channel.connect_timeout_ms;
 
       const raw =
-        channel.provider_type === "mock" ? await runMockStream(ctx, request) : await streamUpstream(request);
+        channel.provider_type === "mock" ? await runMockStream(ctx, request) : await streamUpstream({ ...request, signal: core.signal });
       const latencyMs = Date.now() - started;
 
       if (raw.status < 200 || raw.status >= 300) {

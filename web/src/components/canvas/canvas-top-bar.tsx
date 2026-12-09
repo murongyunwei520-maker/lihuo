@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { BookOpen, Bot, Download, History, Home, Images, Menu, PanelLeftClose, PanelLeftOpen, PanelTopClose, Plus, Redo2, Trash2, Undo2, Upload, UsersRound } from "lucide-react";
+import { Bot, Download, History, Home, Images, Menu, PanelLeftClose, PanelLeftOpen, PanelTopClose, Plus, Redo2, Trash2, Undo2, Upload, UsersRound } from "lucide-react";
 import { Button, Dropdown, Modal, Tooltip } from "antd";
 import { useTranslation } from "react-i18next";
 
@@ -7,7 +7,8 @@ import { UserStatusActions } from "@/components/layout/user-status-actions";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { useCanvasSidePanelStore } from "@/stores/use-canvas-side-panel-store";
 import { useThemeStore } from "@/stores/use-theme-store";
-import { DOCS_URL } from "@/constant/env";
+import { useDoubaoAccountStore } from "@/stores/use-doubao-account-store";
+import { APP_VERSION } from "@/constant/env";
 
 export function CanvasTopBar({
     title,
@@ -30,7 +31,6 @@ export function CanvasTopBar({
     onUndo,
     onRedo,
     agentOpen,
-    compactAgentStatus,
     onToggleAgent,
     onHideTopBar,
     onOpenAccounts,
@@ -55,11 +55,12 @@ export function CanvasTopBar({
     onUndo: () => void;
     onRedo: () => void;
     agentOpen: boolean;
-    compactAgentStatus: { connected: boolean; enabled: boolean; activity: string };
     onToggleAgent: () => void;
     onHideTopBar: () => void;
     onOpenAccounts: () => void;
 }) {
+    const executionMode = useDoubaoAccountStore((s) => s.executionMode);
+    const setExecutionMode = useDoubaoAccountStore((s) => s.setExecutionMode);
     const colorTheme = useThemeStore((state) => state.theme);
     const { t } = useTranslation();
     const theme = canvasThemes[colorTheme];
@@ -97,7 +98,6 @@ export function CanvasTopBar({
                         menu={{
                             items: [
                                 { key: "home", icon: <Home className="size-4" />, label: t("canvas.home"), onClick: onHome },
-                                { key: "docs", icon: <BookOpen className="size-4" />, label: t("canvas.docs"), onClick: () => window.open(DOCS_URL, "_blank", "noopener,noreferrer") },
                                 { key: "projects", icon: <Images className="size-4" />, label: t("canvas.projects"), onClick: onProjects },
                                 { type: "divider" },
                                 { key: "new", icon: <Plus className="size-4" />, label: t("canvas.create"), onClick: onCreateProject },
@@ -142,7 +142,8 @@ export function CanvasTopBar({
                             </button>
                         )}
                     </div>
-                    <CompactAgentStatus status={compactAgentStatus} onClick={onToggleAgent} />
+                    <span className="text-xs" style={{ color: theme.node.muted }} title="当前应用版本">{APP_VERSION}</span>
+                    <label className="text-xs" style={{ color: theme.node.muted }}>豆包任务 <select aria-label="豆包任务执行方式" value={executionMode} onChange={(e) => setExecutionMode(e.target.value as "serial" | "parallel")} style={{ background: theme.node.panel, color: theme.node.text }}><option value="serial">排队</option><option value="parallel">并发</option></select></label>
                 </div>
 
                 <div className="pointer-events-auto flex items-center gap-1.5">
@@ -166,7 +167,7 @@ export function CanvasTopBar({
                         icon={<Bot className="size-4" />}
                         onClick={onToggleAgent}
                     >
-                        Agent
+                        {t("featureNames.agent")}
                     </Button>
                     <Tooltip title="隐藏顶栏">
                         <button
@@ -210,20 +211,6 @@ function MenuLabel({ text, shortcut }: { text: string; shortcut: string }) {
             <span>{text}</span>
             <span className="text-xs opacity-45">{shortcut}</span>
         </span>
-    );
-}
-
-function CompactAgentStatus({ status, onClick }: { status: { connected: boolean; enabled: boolean; activity: string }; onClick: () => void }) {
-    const colorTheme = useThemeStore((state) => state.theme);
-    const theme = canvasThemes[colorTheme];
-    const { t } = useTranslation();
-    const label = status.connected ? t("canvas.agentConnected") : status.enabled ? t("canvas.agentConnecting", { activity: status.activity || t("canvas.connecting") }) : t("canvas.agentDisconnected");
-    const dotColor = status.connected ? "#22c55e" : status.enabled ? "#f59e0b" : theme.node.muted;
-    return (
-        <button type="button" className="flex h-8 items-center gap-1.5 text-xs transition hover:opacity-75" style={{ color: status.connected ? "#16a34a" : status.enabled ? "#d97706" : theme.node.muted }} onClick={onClick} title={t("canvas.openAgent")}>
-            <span className="size-2 rounded-full" style={{ background: dotColor }} />
-            <span className="max-w-[140px] truncate">{label}</span>
-        </button>
     );
 }
 

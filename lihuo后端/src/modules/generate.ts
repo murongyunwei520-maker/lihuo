@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import { env } from "../env.ts";
 import { gatewayRequest } from "../core/gateway.ts";
 import { applyModelParams } from "../core/model-params.ts";
+import { getModel } from "../core/registry.ts";
 import { allowsTier, consumeEntitlement, ENTITLEMENT_BY_CAPABILITY, getActiveMembership, releaseEntitlement } from "./membership.ts";
 import { generationPriceOf, pickParams, requireUsableModel, type Capability } from "../core/registry.ts";
 import { listGenerationPrices, refund, reserve, settle } from "./billing.ts";
@@ -40,7 +41,9 @@ export const SYNC_ENDPOINTS: Record<string, EndpointSpec> = {
   embeddings: { upstream: "/v1/embeddings", capability: "embedding", required: ["input"], extra: [] },
 };
 
-/** 单用户同时在途的同步生成请求数 */
+const syncGenerationEndpoints = Object.keys(SYNC_ENDPOINTS);
+
+/** 单进程先行拒绝已满请求，跨实例准入由预扣事务完成。 */
 const inFlight = new Map<number, number>();
 
 function acquireSlot(userId: number): void {
@@ -58,11 +61,12 @@ function releaseSlot(userId: number): void {
 }
 
 async function readMultipart(req: FastifyRequest): Promise<{ fields: Record<string, unknown>; files: Array<{ field: string; buffer: Buffer; mime: string; filename: string }> }> {
-  const fields: Record<string, unknown> = {};
+  const fields: Record<string, unknown> = Object.create(null);
   const files: Array<{ field: string; buffer: Buffer; mime: string; filename: string }> = [];
 
   for await (const part of req.parts()) {
     if (part.type === "file") {
+      if (!["image", "image[]", "mask"].includes(part.fieldname)) throw new ApiError(400, "invalid_file_field", "不支持的上传字段");
       files.push({ field: part.fieldname, buffer: await part.toBuffer(), mime: part.mimetype, filename: part.filename || "file" });
     } else {
       const value = String(part.value);
@@ -128,10 +132,15 @@ export default async function generateRoutes(app: FastifyInstance): Promise<void
         throw new ApiError(400, "key_source_mismatch", "byokChannelId 只能与 keySource=byok 一起使用");
       }
 
-      const modelFields = Object.fromEntries(Object.entries(fields).filter(([key]) => !BUSINESS_FIELDS.has(key)));
+      let modelFields = Object.fromEntries(Object.entries(fields).filter(([key]) => !BUSINESS_FIELDS.has(key)));
+
+      // BYOK 可以不扣平台额度，但不能绕过模型参数合法性校验：
+      // 用户自定义模型（无平台记录）没有平台约束，按其 supported_parameters 由渠道适配器处理。
+      const knownModel = await getModel(modelId);
+      if (knownModel) modelFields = applyModelParams(knownModel, modelFields);
 
       for (const field of spec.required) {
-        const present = field === "image" ? files.length > 0 || fields.image !== undefined : modelFields[field] !== undefined;
+        const present = field === "image" ? files.some(file => file.field === "image" || file.field === "image[]") || modelFields.image !== undefined : modelFields[field] !== undefined;
         if (!present) throw new ApiError(400, "missing_field", `缺少必填字段：${field}`);
       }
 
@@ -224,19 +233,11 @@ export default async function generateRoutes(app: FastifyInstance): Promise<void
         if (!price || !price.enabled) throw new ApiError(400, "model_not_priced", `模型 ${modelId} 未设置按次价格`);
 
         // legacy 回退：与 P0 完全一致的请求构造，供「模型尚未绑定渠道」时使用
-        const params = isMultipart
-          ? Object.fromEntries(
-              Object.entries(enforcedFields).map(([key, value]) => [
-                key,
-                Array.isArray(value) ? String(value[0]) : String(value),
-              ]),
-            )
-          : pickParams(model, enforcedFields, spec.required.concat(spec.extra));
+        const params = pickParams(model, enforcedFields, spec.required.concat(spec.extra));
         const legacy = async () => {
           if (isMultipart) {
             const form = new FormData();
-            for (const [key, value] of Object.entries(fields)) {
-              if (key === "model") continue;
+            for (const [key, value] of Object.entries(params)) {
               form.append(key, String(value));
             }
             form.append("model", modelId);
@@ -270,7 +271,7 @@ export default async function generateRoutes(app: FastifyInstance): Promise<void
 
         let recordId: number;
         try {
-          ({ recordId } = await reserve({ userId, cents: price.centsPerCall, model: modelId, endpoint, idempotencyKey: idemKey }));
+          ({ recordId } = await reserve({ userId, cents: price.centsPerCall, model: modelId, endpoint, idempotencyKey: idemKey, concurrentEndpoints: syncGenerationEndpoints }));
         } catch (err) {
           await releaseTaken();
           throw err;

@@ -1,45 +1,66 @@
 import { useCallback, useEffect, useState } from "react";
-import { Button, Empty, Spin, Tag, message } from "antd";
+import { App, Button, Empty, Spin, Table, Tag } from "antd";
 import { Check, Crown } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router-dom";
 
 import { StatCard } from "@/components/admin/stat-card";
+import { useAlipayCheckout } from "@/hooks/use-alipay-checkout";
+import { useAuthStore } from "@/stores/use-auth-store";
 import {
     cancelMembership,
     createMembershipOrder,
     membershipPlans,
     mockPayMembershipOrder,
     myMembership,
+    myMembershipOrders,
+    paymentApi,
     restoreMembership,
     type ActiveMembership,
     type MembershipPlan,
+    type MembershipOrder,
+    type PaymentDriver,
 } from "@/services/api/lihuo-server";
 
 const yuan = (cents: number) => `¥${(cents / 100).toFixed(2)}`;
-const date = (ts: number) => new Date(ts).toLocaleDateString("zh-CN");
+const date = (ts: number) => new Date(ts * 1000).toLocaleDateString("zh-CN");
+const ORDER_STATUS: Record<string, string> = { pending: "待支付", paid: "已支付", failed: "已关闭", refund_pending: "退款待确认", refunded: "已退款" };
 
 /**
  * 会员中心。数据全部来自 `/api/membership/*`，没有任何本地假数据：
- * 购买走「下单 → Mock 支付 → 刷新会员」三拍，和真实提供方的「下单 → 跳收银台 → 回调」结构一致。
  */
 export default function MembershipPage() {
+    const navigate = useNavigate();
     const { t } = useTranslation();
+    const { message } = App.useApp();
+    const checkout = useAlipayCheckout();
+    const authStatus = useAuthStore((state) => state.status);
     const [plans, setPlans] = useState<MembershipPlan[]>([]);
     const [membership, setMembership] = useState<ActiveMembership | null>(null);
     const [loading, setLoading] = useState(true);
     const [busy, setBusy] = useState<string | null>(null);
+    const [driver, setDriver] = useState<PaymentDriver>("unavailable");
+    const [orders, setOrders] = useState<{ items: MembershipOrder[]; total: number }>({ items: [], total: 0 });
+    const [page, setPage] = useState(1);
 
     const reload = useCallback(async () => {
-        const [planResult, mine] = await Promise.all([membershipPlans(), myMembership().catch(() => ({ membership: null }))]);
+        const [planResult, mine, history] = await Promise.all([
+            membershipPlans(),
+            authStatus === "authenticated" ? myMembership() : { membership: null },
+            authStatus === "authenticated" ? myMembershipOrders(page) : { items: [], total: 0 },
+        ]);
         setPlans(planResult.items);
+        setDriver(planResult.paymentDriver);
         setMembership(mine.membership);
-    }, []);
+        setOrders(history);
+    }, [authStatus, page]);
 
     useEffect(() => {
-        void reload()
-            .catch((error) => message.error((error as Error).message))
-            .finally(() => setLoading(false));
-    }, [reload]);
+        const load = () => void reload().catch((error) => message.error((error as Error).message)).finally(() => setLoading(false));
+        load();
+        window.addEventListener("focus", load);
+        return () => window.removeEventListener("focus", load);
+    }, [reload, message]);
 
     const run = async (key: string, action: () => Promise<unknown>) => {
         setBusy(key);
@@ -53,12 +74,22 @@ export default function MembershipPage() {
         }
     };
 
-    const buy = (plan: MembershipPlan) =>
-        run(plan.id, async () => {
+    const buy = (plan: MembershipPlan) => {
+        // 未登录先登录，不要等下单接口返回 401 再报错
+        if (useAuthStore.getState().status !== "authenticated") {
+            navigate(`/login?next=${encodeURIComponent("/membership")}`);
+            return;
+        }
+        return run(plan.id, async () => {
             const order = await createMembershipOrder(plan.id);
-            await mockPayMembershipOrder(order.id);
-            message.success(t("membership.activated", { name: plan.name }));
+            setPage(1);
+            if (driver === "alipay") await checkout("membership", order.id);
+            else {
+                await mockPayMembershipOrder(order.id);
+                message.success(t("membership.activated", { name: plan.name }));
+            }
         });
+    };
 
     if (loading) {
         return (
@@ -99,14 +130,14 @@ export default function MembershipPage() {
                             </div>
                             <p className="text-xs text-stone-500 dark:text-stone-400">{t("membership.entitlementsHint")}</p>
                         </div>
-                        <div className="flex gap-2">
+                        {driver === "mock" && <div className="flex gap-2">
                             <Button size="small" loading={busy === "restore"} onClick={() => run("restore", restoreMembership)}>
                                 {t("membership.restore")}
                             </Button>
                             <Button size="small" danger loading={busy === "cancel"} onClick={() => run("cancel", () => cancelMembership(false))}>
                                 {t("membership.cancel")}
                             </Button>
-                        </div>
+                        </div>}
                     </div>
                     <ul className="mt-4 grid gap-2 sm:grid-cols-2">
                         {membership.entitlements.map((item) => (
@@ -144,6 +175,7 @@ export default function MembershipPage() {
                                         <Check className="size-4 text-emerald-500" /> {t("membership.creditBonus", { amount: yuan(plan.creditCents) })}
                                     </li>
                                 ) : null}
+                                {plan.points > 0 && <li className="flex items-center gap-1.5"><Check className="size-4 text-emerald-500" />赠送 {plan.points} 积分</li>}
                                 {Object.entries(plan.entitlements).map(([key, total]) => (
                                     <li key={key} className="flex items-center gap-1.5">
                                         <Check className="size-4 text-emerald-500" />
@@ -151,13 +183,32 @@ export default function MembershipPage() {
                                     </li>
                                 ))}
                             </ul>
-                            <Button type="primary" block loading={busy === plan.id} onClick={() => buy(plan)}>
-                                {membership ? t("membership.renew") : t("membership.subscribe")}
+                            <Button type="primary" block disabled={driver === "unavailable" || busy !== null} loading={busy === plan.id} onClick={() => buy(plan)}>
+                                {driver === "unavailable" ? "支付暂未开放" : driver === "mock" ? "模拟开通" : membership ? t("membership.renew") : t("membership.subscribe")}
                             </Button>
                         </article>
                     ))}
                 </section>
             )}
+            {authStatus === "authenticated" && <section>
+                <div className="mb-3 flex items-center justify-between">
+                    <h2 className="text-base font-medium">会员订单</h2>
+                    <Button size="small" onClick={() => void run("orders", async () => undefined)}>刷新</Button>
+                </div>
+                <Table<MembershipOrder> size="small" rowKey="id" dataSource={orders.items} pagination={{ current: page, pageSize: 20, total: orders.total, onChange: setPage, showSizeChanger: false }}
+                    columns={[
+                        { title: "订单号", dataIndex: "id" }, { title: "套餐", dataIndex: "name" },
+                        { title: "金额", dataIndex: "priceCents", render: yuan }, { title: "日期", dataIndex: "createdAt", render: date },
+                        { title: "状态", dataIndex: "status", render: (status: string) => ORDER_STATUS[status] ?? status },
+                        { title: "操作", key: "actions", render: (_, order) => order.status === "pending" && order.provider === "alipay" && <>
+                            <Button type="link" size="small" disabled={busy !== null} onClick={() => void run(order.id, () => checkout("membership", order.id))}>继续支付</Button>
+                            <Button type="link" size="small" disabled={busy !== null} onClick={() => void run(order.id, async () => {
+                                const result = await paymentApi.check("membership", order.id);
+                                message.info(ORDER_STATUS[result.status] ?? result.status);
+                            })}>查询支付</Button>
+                        </> },
+                    ]} />
+            </section>}
         </div>
     );
 }

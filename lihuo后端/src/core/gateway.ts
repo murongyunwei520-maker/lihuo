@@ -26,6 +26,12 @@ const TINY_PNG = Buffer.from(
 
 const JSON_MODE = { mime: "application/json" };
 
+function gatewayUrl(path: string): URL {
+  const url = new URL(env.gateway.baseUrl + path);
+  if (env.nodeEnv === "production" && url.protocol !== "https:") throw new ApiError(503, "gateway_tls_required", "生产网关必须使用 HTTPS");
+  return url;
+}
+
 export async function gatewayRequest(
   path: string,
   init: { method?: string; body?: GatewayBody; contentType?: string; signal?: AbortSignal; maxBytes?: number } = {},
@@ -39,7 +45,8 @@ export async function gatewayRequest(
   const signal = init.signal ?? AbortSignal.timeout(env.gateway.timeoutMs);
   let res: Response;
   try {
-    res = await fetch(`${env.gateway.baseUrl}${path}`, {
+    res = await fetch(gatewayUrl(path), {
+      redirect: env.nodeEnv === "production" ? "error" : "follow",
       method: init.method ?? "GET",
       headers,
       body: init.body as GatewayBody | undefined,
@@ -103,11 +110,13 @@ export async function gatewayStreamRequest(
   init: { method?: string; body?: GatewayBody; contentType?: string; signal?: AbortSignal } = {},
 ): Promise<Response> {
   if (env.gateway.mock) return mockChatStream(init.body);
+  if (!env.gateway.apiKey) throw new ApiError(503, "gateway_not_configured", "上游网关未配置");
 
   const headers: Record<string, string> = { Authorization: `Bearer ${env.gateway.apiKey}`, Accept: "text/event-stream" };
   if (init.contentType) headers["Content-Type"] = init.contentType;
   try {
-    return await fetch(`${env.gateway.baseUrl}${path}`, {
+    return await fetch(gatewayUrl(path), {
+      redirect: env.nodeEnv === "production" ? "error" : "follow",
       method: init.method ?? "POST",
       headers,
       body: init.body as GatewayBody | undefined,

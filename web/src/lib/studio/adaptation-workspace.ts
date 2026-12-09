@@ -252,6 +252,8 @@ export function normalizeStudioAdaptation(project: StudioProject, value: StudioA
         generations,
         // 恢复时所有运行中生成已改为 interrupted；必须由用户手动重试，不能自动复活。
         activeGenerationId: undefined,
+        // 交接快照必须从持久化数据恢复；这里不重算，避免把“没有 handoff”的旧项目伪装成已交接。
+        handoff: value.handoff && typeof value.handoff === "object" ? value.handoff : undefined,
         versionNumber: Math.max(0, asInt(value.versionNumber)),
         createdAt: asText(value.createdAt, now),
         updatedAt: asText(value.updatedAt, now),
@@ -618,24 +620,17 @@ export function adaptationReviewProgress(value: StudioAdaptationWorkspace) {
 
 export function adaptationHandoff(value: StudioAdaptationWorkspace, projectId: string, analysisVersion: number): StudioAdaptationHandoff | undefined {
     if (!value.blueprint || !value.episodePlans.length) return undefined;
-    const snapshotBasis = {
-        projectId,
-        analysisVersion,
-        blueprintId: value.blueprint.id,
-        blueprintVersion: value.blueprint.version,
-        packageVersion: value.versionNumber,
-        lockedBlueprint: value.blueprint.locked,
-        plans: value.episodePlans.map((plan) => [`${plan.episodeId}:${plan.version}:${plan.reviewStatus}:${plan.locked}`]),
-        checks: value.checks.map((check) => [`${check.id}:${check.level}:${check.status}`]),
-    };
-    const snapshotId = `handoff-${simpleHash(JSON.stringify(snapshotBasis))}`;
+    // 兼容旧调用：只用于展示/记录，不作为 Stage 3 准入依据。
     return {
+        handoffId: `sbh-legacy-${simpleHash(`${projectId}:${analysisVersion}:${value.blueprint.id}:${value.blueprint.version}`).slice(0, 10)}`,
         projectId,
         analysisVersion,
+        analysisHash: "",
         blueprintId: value.blueprint.id,
         blueprintVersion: value.blueprint.version,
         blueprint: value.blueprint,
         packageVersion: value.versionNumber,
+        planVersion: "",
         episodePlans: value.episodePlans,
         characterArcs: value.characterArcs,
         foreshadowings: value.foreshadowings,
@@ -646,7 +641,10 @@ export function adaptationHandoff(value: StudioAdaptationWorkspace, projectId: s
         strategyReviewStatus: value.strategy?.reviewStatus ?? "draft",
         lockedEpisodeNumbers: lockedEpisodeNumbers(value),
         lockedBlueprint: value.blueprint.locked,
-        snapshotId,
+        snapshotId: "",
+        status: "stale",
         createdAt: nowIso(),
+        savedAt: nowIso(),
+        sourceUpdatedAt: value.updatedAt,
     };
 }

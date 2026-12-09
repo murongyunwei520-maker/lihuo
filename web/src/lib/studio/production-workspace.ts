@@ -17,6 +17,7 @@ import type {
 import { ensureScriptManualModules, ensureScriptSceneVersions, scriptContentHash } from "./production-protection";
 import { normalizeStoryboardDrafts, normalizeStoryboardSnapshots } from "./storyboard-snapshots";
 import { normalizeStoryboardReview } from "./review-engine";
+import { normalizeStoryboardPreviews } from "./storyboard-preview";
 
 const nowIso = () => new Date().toISOString();
 
@@ -238,6 +239,11 @@ export function normalizeEpisodeProduction(value: StudioEpisodeProduction | unde
         storyboardDrafts: normalizedDrafts,
         storyboardWriteOperations: Array.isArray(value.storyboardWriteOperations) ? value.storyboardWriteOperations : [],
         storyboardReview: normalizeStoryboardReview(value.storyboardReview, storyboard, nowIso(), { projectId: context?.projectId, episodeId: storyboard?.episodeId ?? value.storyboard?.episodeId, episodeNumber: context?.episodeNumber ?? storyboard?.episodeNumber }),
+        storyboardPreviews: normalizeStoryboardPreviews(value.storyboardPreviews),
+        storyboardRestoreRecords: Array.isArray(value.storyboardRestoreRecords) ? value.storyboardRestoreRecords.slice(0, 20) : [],
+        storyboardHandoff: value.storyboardHandoff && typeof value.storyboardHandoff === "object" && typeof value.storyboardHandoff.handoffId === "string"
+            ? value.storyboardHandoff
+            : undefined,
         checks: Array.isArray(value.checks) ? value.checks.filter(isProductionCheck).map(normalizeCheck) : [],
         updatedAt: typeof value.updatedAt === "string" ? value.updatedAt : nowIso(),
     };

@@ -54,15 +54,18 @@ export async function uploadImage(input: string | Blob, options?: ImageReadOptio
 async function storeImage(blob: Blob, options?: ImageReadOptions): Promise<UploadedImage> {
     // 云端模式：原图直接进对象存储，节点只留 key（payload 不再内联 base64）
     if (cloudMediaActive()) {
-        const uploaded = await uploadBlob(blob, "image/png");
-        const meta = await loadImageMeta(uploaded.url, options);
-        if (!meta) throw new Error(i18n.t("common.imageReadFailed"));
-        throwIfAborted(options?.signal);
-        objectUrls.set(uploaded.key, uploaded.url);
-        await storeImagePreview(uploaded.key, blob);
-        return { url: uploaded.url, storageKey: uploaded.key, width: meta.width, height: meta.height, bytes: blob.size, mimeType: blob.type.startsWith("image/") ? blob.type : "" };
+        const uploaded = await uploadBlob(blob, "image/png").catch(() => null);
+        if (uploaded) {
+            const meta = await loadImageMeta(uploaded.url, options);
+            if (!meta) throw new Error(i18n.t("common.imageReadFailed"));
+            throwIfAborted(options?.signal);
+            objectUrls.set(uploaded.key, uploaded.url);
+            await storeImagePreview(uploaded.key, blob);
+            return { url: uploaded.url, storageKey: uploaded.key, width: meta.width, height: meta.height, bytes: blob.size, mimeType: blob.type.startsWith("image/") ? blob.type : "" };
+        }
     }
 
+    throwIfAborted(options?.signal);
     const storageKey = `image:${nanoid()}`;
     const url = URL.createObjectURL(blob);
     try {
@@ -157,6 +160,12 @@ export async function resolveImageUrl(storageKey?: string, fallback = "") {
     if (!storageKey) return fallback;
     const cached = objectUrls.get(storageKey);
     if (cached) return cached;
+    const local = await store.getItem<Blob>(storageKey);
+    if (local) {
+        const url = URL.createObjectURL(local);
+        objectUrls.set(storageKey, url);
+        return url;
+    }
     if (cloudMediaConfigured()) {
         const remote = await resolveCloudUrl(storageKey);
         if (remote) {
@@ -172,6 +181,8 @@ export async function resolveImageUrl(storageKey?: string, fallback = "") {
 }
 
 export async function getImageBlob(storageKey: string) {
+    const local = await store.getItem<Blob>(storageKey);
+    if (local) return local;
     if (cloudMediaConfigured()) {
         const remote = await getCloudBlob(storageKey);
         if (remote) return remote;

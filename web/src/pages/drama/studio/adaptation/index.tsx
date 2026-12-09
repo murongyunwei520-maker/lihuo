@@ -26,6 +26,7 @@ import type { StudioAdaptationCheckStatus, StudioAdaptationProposal, StudioAdapt
 import { estimateAdaptationGenerationCalls, runAdaptationGeneration, type AdaptationEpisodeModule, type AdaptationGenerationRequest } from "@/lib/studio/adaptation-engine";
 import { revalidateAdaptationWorkspace } from "@/lib/studio/adaptation-schema";
 import { adaptationReviewProgress, applyProposalToWorkspace, AdaptationReviewError, createStudioAdaptationWorkspace, episodePlanCore, highRiskChangesInProposal, lockedEpisodeNumbers } from "@/lib/studio/adaptation-workspace";
+import { syncStage2BHandoff } from "@/lib/studio/stage2b-handoff";
 import { applyNovelAnalysisOverrides } from "@/lib/studio/novel-merge";
 import { projectModelOption } from "@/lib/studio/model-profile";
 import { StudioEmpty } from "../ui";
@@ -97,6 +98,13 @@ export function StudioAdaptationWorkspace({ project, onBack, onOpenSettings }: {
         const next = revalidateAdaptationWorkspace(project, current);
         if (JSON.stringify(next.checks) !== JSON.stringify(current.checks)) commit(next);
     }, [project.id, project.novelAnalysis?.version, workspace.versionNumber]);
+
+    useEffect(() => {
+        const current = stateRef.current;
+        if (!current.blueprint || !current.episodePlans.length) return;
+        const synced = syncStage2BHandoff(project, current);
+        if (synced !== current) commit(synced);
+    }, [project.id, project.novelAnalysis?.version, workspace.versionNumber, workspace.handoff?.snapshotId]);
 
     function commit(next: StudioAdaptationWorkspace, persist = true) {
         stateRef.current = next;

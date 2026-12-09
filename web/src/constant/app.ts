@@ -1,11 +1,11 @@
-// 离火的品牌与全局标识配置中心。
-// 换品牌、换仓库、换本地存储命名空间都只改这一个文件。
+// 品牌展示与持久化标识独立配置。
 export const APP_BRAND = {
-    name: "离火",
-    nameEn: "lihuo",
+    name: "movra",
+    logoUrl: "/brand/movra-ui.png",
+    signatureUrl: "/movra-signature.svg",
     tagline: "以火为笔，炼万象",
     description: "面向 AI 创作的无限画布工作台",
-    slug: "lihuo",
+    slug: "movra",
     // 浏览器本地存储命名空间：画布、素材、生成记录和配置都挂在这个前缀下。
     namespace: "lihuo",
     // 你自己的源码仓库地址。留空时关闭「版本更新」的远程检查，只展示本地 CHANGELOG。

@@ -67,6 +67,27 @@ function migrate(conn: DatabaseSync): void {
     CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email
       ON users(email) WHERE email IS NOT NULL;
 
+CREATE TABLE IF NOT EXISTS admin_grants (
+  token_hash TEXT PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, scope_hash TEXT NOT NULL, expires_at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS admin_factors (
+  user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  credential_id TEXT NOT NULL UNIQUE, public_key TEXT NOT NULL, counter BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS admin_verified_sessions (
+  session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_admin_grants_user ON admin_grants(user_id);
+CREATE INDEX IF NOT EXISTS idx_admin_grants_exp ON admin_grants(expires_at);
+CREATE TABLE IF NOT EXISTS admin_recoveries (
+  id TEXT PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  claim_hash TEXT NOT NULL, factor_id TEXT NOT NULL, approval_key TEXT, owner_hash TEXT, approved_at BIGINT
+);
+CREATE INDEX IF NOT EXISTS idx_admin_recoveries_user ON admin_recoveries(user_id);
+CREATE TABLE IF NOT EXISTS admin_owner_counters (
+  credential_id TEXT PRIMARY KEY, counter BIGINT NOT NULL
+);
     CREATE TABLE IF NOT EXISTS sessions (
       id           TEXT PRIMARY KEY,
       user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -79,6 +100,36 @@ function migrate(conn: DatabaseSync): void {
     );
     CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
     CREATE INDEX IF NOT EXISTS idx_sessions_exp ON sessions(expires_at);
+CREATE TABLE IF NOT EXISTS agent_devices (
+  id TEXT PRIMARY KEY,
+  public_key TEXT NOT NULL UNIQUE,
+  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  revoked_at BIGINT
+);
+CREATE TABLE IF NOT EXISTS agent_device_challenges (
+  session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+  nonce TEXT NOT NULL UNIQUE,
+  public_key TEXT NOT NULL,
+  expires_at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS agent_device_bindings (
+  id TEXT PRIMARY KEY,
+  device_id TEXT NOT NULL REFERENCES agent_devices(id) ON DELETE CASCADE,
+  session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  secret_hash TEXT NOT NULL UNIQUE,
+  UNIQUE(device_id, session_id)
+);
+CREATE INDEX IF NOT EXISTS idx_agent_device_sessions ON agent_device_bindings(session_id);
+CREATE TABLE IF NOT EXISTS agent_read_grants (
+  token_hash TEXT PRIMARY KEY,
+  binding_id TEXT NOT NULL REFERENCES agent_device_bindings(id) ON DELETE CASCADE,
+  client_id TEXT NOT NULL,
+  resource TEXT NOT NULL,
+  origin TEXT NOT NULL,
+  expires_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_agent_read_exp ON agent_read_grants(expires_at);
+
 
     CREATE TABLE IF NOT EXISTS login_attempts (
       id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -462,6 +513,37 @@ function migrate(conn: DatabaseSync): void {
       finished_at      INTEGER
     );
     CREATE INDEX IF NOT EXISTS idx_tasks_user ON tasks(user_id, created_at);
+CREATE TABLE IF NOT EXISTS bridge_task_bindings (
+  task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+  binding_id TEXT NOT NULL,
+  request_id TEXT NOT NULL,
+  UNIQUE (binding_id, request_id)
+);
+CREATE TABLE IF NOT EXISTS bridge_action_grants (
+  token_hash TEXT PRIMARY KEY,
+  task_id TEXT NOT NULL REFERENCES bridge_task_bindings(task_id) ON DELETE CASCADE,
+  lease_token BIGINT NOT NULL,
+  operation TEXT NOT NULL,
+  resource TEXT NOT NULL,
+  expires_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_bridge_grants_exp ON bridge_action_grants(expires_at);
+CREATE TABLE IF NOT EXISTS bridge_action_challenges (
+  nonce_hash TEXT PRIMARY KEY,
+  task_id TEXT NOT NULL REFERENCES bridge_task_bindings(task_id) ON DELETE CASCADE,
+  action_hash TEXT NOT NULL,
+  expires_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_bridge_challenges_exp ON bridge_action_challenges(expires_at);
+CREATE TABLE IF NOT EXISTS bridge_child_leases (
+  task_id TEXT NOT NULL REFERENCES bridge_task_bindings(task_id) ON DELETE CASCADE,
+  child_id TEXT NOT NULL,
+  token BIGINT NOT NULL,
+  status TEXT NOT NULL,
+  lease_until BIGINT,
+  PRIMARY KEY(task_id,child_id)
+);
+
     CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status, lease_until);
 
     /*
@@ -470,7 +552,6 @@ function migrate(conn: DatabaseSync): void {
      * 旧持有者即使进程还活着，也无法在失去租约后继续写。
      */
     CREATE INDEX IF NOT EXISTS idx_tasks_type ON tasks(user_id, type, created_at DESC);
-    CREATE INDEX IF NOT EXISTS idx_tasks_asset ON tasks(asset_id) WHERE asset_id IS NOT NULL;
 
     CREATE TABLE IF NOT EXISTS worker_leases (
       name         TEXT PRIMARY KEY,
@@ -866,7 +947,295 @@ function migrate(conn: DatabaseSync): void {
     );
     CREATE INDEX IF NOT EXISTS idx_byok_quota_events_user
       ON byok_quota_events(user_id, created_at DESC);
+
+    /* ---------------- v1.0 F：全局资产中心（旧 assets 表只加可空列，见文末补列） ---------------- */
+
+    CREATE TABLE IF NOT EXISTS asset_versions (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id    INTEGER NOT NULL REFERENCES users(id),
+      asset_id   TEXT NOT NULL,
+      version    INTEGER NOT NULL,
+      snapshot   TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      UNIQUE (user_id, asset_id, version)
+    );
+
+    /* 引用追踪：哪个项目 / 分镜 / 工作流 / 任务使用了该资产 */
+    CREATE TABLE IF NOT EXISTS asset_refs (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id    INTEGER NOT NULL REFERENCES users(id),
+      asset_id   TEXT NOT NULL,
+      ref_type   TEXT NOT NULL,
+      ref_id     TEXT NOT NULL,
+      task_id    TEXT,
+      created_at INTEGER NOT NULL,
+      UNIQUE (user_id, asset_id, ref_type, ref_id)
+    );
+
+    /* 本地 localforage 旧 ID → 云端资产 ID 的映射；同一条本地记录只迁移一次 */
+    CREATE TABLE IF NOT EXISTS asset_local_mappings (
+      user_id     INTEGER NOT NULL REFERENCES users(id),
+      local_id    TEXT NOT NULL,
+      asset_id    TEXT NOT NULL,
+      local_hash  TEXT,
+      migrated_at INTEGER NOT NULL,
+      PRIMARY KEY (user_id, local_id)
+    );
+
+    /* 迁移日志：每次批量迁移逐条留痕，可回退（按 batch_id 找到新建资产） */
+    CREATE TABLE IF NOT EXISTS asset_migrations (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id    INTEGER NOT NULL REFERENCES users(id),
+      batch_id   TEXT NOT NULL,
+      local_id   TEXT NOT NULL,
+      asset_id   TEXT,
+      action     TEXT NOT NULL,
+      status     TEXT NOT NULL,
+      detail     TEXT,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_asset_migrations_batch ON asset_migrations(user_id, batch_id);
+
+    /* ---------------- v1.0 H：短剧工坊（前端原本只存浏览器本地） ---------------- */
+
+    CREATE TABLE IF NOT EXISTS drama_projects (
+      id          TEXT PRIMARY KEY,
+      user_id     INTEGER NOT NULL REFERENCES users(id),
+      title       TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      status      TEXT NOT NULL DEFAULT 'draft',
+      source_type TEXT,
+      source_text TEXT,
+      analysis    TEXT NOT NULL DEFAULT '{}',
+      settings    TEXT NOT NULL DEFAULT '{}',
+      created_at  INTEGER NOT NULL,
+      updated_at  INTEGER NOT NULL,
+      deleted_at  INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS idx_drama_projects_user ON drama_projects(user_id, deleted_at, updated_at DESC);
+
+    CREATE TABLE IF NOT EXISTS drama_episodes (
+      id         TEXT PRIMARY KEY,
+      user_id    INTEGER NOT NULL REFERENCES users(id),
+      project_id TEXT NOT NULL,
+      number     INTEGER NOT NULL,
+      title      TEXT NOT NULL DEFAULT '',
+      synopsis   TEXT NOT NULL DEFAULT '',
+      script     TEXT NOT NULL DEFAULT '',
+      status     TEXT NOT NULL DEFAULT 'draft',
+      version    INTEGER NOT NULL DEFAULT 1,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      UNIQUE (project_id, number)
+    );
+
+    /* 角色 / 场景 / 道具：统一结构，kind 区分；asset_id 关联全局资产中心 */
+    CREATE TABLE IF NOT EXISTS drama_assets (
+      id          TEXT PRIMARY KEY,
+      user_id     INTEGER NOT NULL REFERENCES users(id),
+      project_id  TEXT NOT NULL,
+      episode_id  TEXT,
+      kind        TEXT NOT NULL,
+      name        TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      asset_id    TEXT,
+      traits      TEXT NOT NULL DEFAULT '{}',
+      confirmed   INTEGER NOT NULL DEFAULT 0,
+      created_at  INTEGER NOT NULL,
+      updated_at  INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_drama_assets_project ON drama_assets(user_id, project_id, kind);
+
+    /* 分镜：结构化字段放 data（JSON），服务端只管归属、版本与状态 */
+    CREATE TABLE IF NOT EXISTS drama_shots (
+      id          TEXT PRIMARY KEY,
+      user_id     INTEGER NOT NULL REFERENCES users(id),
+      project_id  TEXT NOT NULL,
+      episode_id  TEXT NOT NULL,
+      number      INTEGER NOT NULL,
+      status      TEXT NOT NULL DEFAULT 'draft',
+      version     INTEGER NOT NULL DEFAULT 1,
+      data        TEXT NOT NULL DEFAULT '{}',
+      created_at  INTEGER NOT NULL,
+      updated_at  INTEGER NOT NULL,
+      UNIQUE (episode_id, number)
+    );
+
+    CREATE TABLE IF NOT EXISTS drama_shot_versions (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id    INTEGER NOT NULL REFERENCES users(id),
+      shot_id    TEXT NOT NULL,
+      version    INTEGER NOT NULL,
+      data       TEXT NOT NULL,
+      note       TEXT,
+      created_at INTEGER NOT NULL,
+      UNIQUE (shot_id, version)
+    );
+
+    CREATE TABLE IF NOT EXISTS drama_generation_records (
+      id         TEXT PRIMARY KEY,
+      user_id    INTEGER NOT NULL REFERENCES users(id),
+      project_id TEXT NOT NULL,
+      episode_id TEXT,
+      shot_id    TEXT,
+      kind       TEXT NOT NULL,
+      task_id    TEXT,
+      asset_id   TEXT,
+      status     TEXT NOT NULL DEFAULT 'pending',
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_drama_gen_project ON drama_generation_records(user_id, project_id, created_at DESC);
+
+    /* ---------------- v1.0 I：案例广场与审核 ---------------- */
+
+    CREATE TABLE IF NOT EXISTS discovery_cases (
+      id              TEXT PRIMARY KEY,
+      user_id         INTEGER NOT NULL REFERENCES users(id),
+      title           TEXT NOT NULL,
+      description     TEXT NOT NULL DEFAULT '',
+      category        TEXT NOT NULL DEFAULT 'other',
+      cover_media_key TEXT,
+      video_media_key TEXT,
+      prompt          TEXT NOT NULL DEFAULT '',
+      model           TEXT NOT NULL DEFAULT '',
+      params          TEXT NOT NULL DEFAULT '{}',
+      ref_assets     TEXT NOT NULL DEFAULT '[]',
+      workflow        TEXT NOT NULL DEFAULT '{}',
+      status          TEXT NOT NULL DEFAULT 'pending',
+      review_note     TEXT,
+      published_at    INTEGER,
+      created_at      INTEGER NOT NULL,
+      updated_at      INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_discovery_status ON discovery_cases(status, category, published_at DESC);
+
+    CREATE TABLE IF NOT EXISTS discovery_reviews (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      case_id     TEXT NOT NULL,
+      reviewer_id INTEGER NOT NULL,
+      action      TEXT NOT NULL,
+      note        TEXT,
+      created_at  INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS discovery_favorites (
+      user_id    INTEGER NOT NULL REFERENCES users(id),
+      case_id    TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (user_id, case_id)
+    );
+
+    /* ---------------- v1.0 G：Agent / Skill 云端运行时 ---------------- */
+
+    CREATE TABLE IF NOT EXISTS skills (
+      id          TEXT PRIMARY KEY,
+      owner_id    INTEGER NOT NULL REFERENCES users(id),
+      name        TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      permissions TEXT NOT NULL DEFAULT '[]',
+      scope       TEXT NOT NULL DEFAULT '[]',
+      budget_cents INTEGER NOT NULL DEFAULT 0,
+      status      TEXT NOT NULL DEFAULT 'draft',
+      created_at  INTEGER NOT NULL,
+      updated_at  INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS skill_versions (
+      id           INTEGER PRIMARY KEY AUTOINCREMENT,
+      skill_id     TEXT NOT NULL,
+      version      INTEGER NOT NULL,
+      manifest     TEXT NOT NULL,
+      checksum     TEXT NOT NULL,
+      published_at INTEGER,
+      created_at   INTEGER NOT NULL,
+      UNIQUE (skill_id, version)
+    );
+
+    CREATE TABLE IF NOT EXISTS agents (
+      id          TEXT PRIMARY KEY,
+      owner_id    INTEGER NOT NULL REFERENCES users(id),
+      name        TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      skill_ids   TEXT NOT NULL DEFAULT '[]',
+      config      TEXT NOT NULL DEFAULT '{}',
+      status      TEXT NOT NULL DEFAULT 'draft',
+      created_at  INTEGER NOT NULL,
+      updated_at  INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS movra_agent_threads (
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      id TEXT NOT NULL,
+      project_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      revision INTEGER NOT NULL DEFAULT 0,
+      running INTEGER NOT NULL DEFAULT 0,
+      payload TEXT NOT NULL,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (user_id, id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_movra_agent_threads_project
+      ON movra_agent_threads (user_id, project_id, updated_at DESC);
+    CREATE TABLE IF NOT EXISTS movra_agent_settings (id INTEGER PRIMARY KEY, payload TEXT NOT NULL);
+
+    CREATE TABLE IF NOT EXISTS agent_runs (
+      id              TEXT PRIMARY KEY,
+      user_id         INTEGER NOT NULL REFERENCES users(id),
+      agent_id        TEXT NOT NULL,
+      skill_version_id INTEGER,
+      status          TEXT NOT NULL DEFAULT 'queued',
+      budget_cents    INTEGER NOT NULL DEFAULT 0,
+      spent_cents     INTEGER NOT NULL DEFAULT 0,
+      context         TEXT NOT NULL DEFAULT '{}',
+      error           TEXT,
+      created_at      INTEGER NOT NULL,
+      started_at      INTEGER,
+      finished_at     INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS idx_agent_runs_user ON agent_runs(user_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS agent_run_steps (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      run_id     TEXT NOT NULL,
+      seq        INTEGER NOT NULL,
+      kind       TEXT NOT NULL,
+      status     TEXT NOT NULL DEFAULT 'pending',
+      input      TEXT NOT NULL DEFAULT '{}',
+      output     TEXT NOT NULL DEFAULT '{}',
+      cost_cents INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL,
+      UNIQUE (run_id, seq)
+    );
+
+    CREATE TABLE IF NOT EXISTS agent_run_approvals (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      run_id      TEXT NOT NULL,
+      step_id     INTEGER NOT NULL,
+      status      TEXT NOT NULL DEFAULT 'pending',
+      requester_id INTEGER NOT NULL,
+      approver_id INTEGER,
+      note        TEXT,
+      created_at  INTEGER NOT NULL,
+      decided_at  INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS idx_agent_approvals_pending ON agent_run_approvals(status) WHERE status = 'pending';
   `);
+
+  // v1.0 F：全局资产中心对旧 assets 表只做可空扩展，不改既有列与语义
+  const assetCenterColumns = conn.prepare(`PRAGMA table_info(assets)`).all() as Array<{ name: string }>;
+  for (const [name, ddl] of [
+    ["asset_type", "TEXT"],
+    ["project_id", "TEXT"],
+    ["version", "INTEGER NOT NULL DEFAULT 1"],
+    ["permissions", "TEXT NOT NULL DEFAULT '{}'"],
+    ["storage_location", "TEXT"],
+    ["legacy_local_id", "TEXT"],
+  ] as Array<[string, string]>) {
+    if (!assetCenterColumns.some((column) => column.name === name)) {
+      conn.exec(`ALTER TABLE assets ADD COLUMN ${name} ${ddl}`);
+    }
+  }
+  conn.exec(`CREATE INDEX IF NOT EXISTS idx_assets_center ON assets(user_id, asset_type, updated_at DESC)`);
 
   // 模型注册中心字段（P3）：渠道类型、参数约束、能力细项、会员权限
   const registryModelColumns = conn.prepare(`PRAGMA table_info(models)`).all() as Array<{ name: string }>;
@@ -887,11 +1256,14 @@ function migrate(conn: DatabaseSync): void {
     conn.exec(`ALTER TABLE projects ADD COLUMN connection_count INTEGER NOT NULL DEFAULT 0`);
   }
 
-  // 任务：上游请求 ID（老库补列）
+  // 老库先补任务关联字段，再创建依赖 asset_id 的索引。
   const taskColumns = conn.prepare(`PRAGMA table_info(tasks)`).all() as Array<{ name: string }>;
-  if (!taskColumns.some((column) => column.name === "provider_request_id")) {
-    conn.exec(`ALTER TABLE tasks ADD COLUMN provider_request_id TEXT`);
+  for (const name of ["provider_request_id", "asset_id", "membership_grant_id"]) {
+    if (!taskColumns.some((column) => column.name === name)) {
+      conn.exec(`ALTER TABLE tasks ADD COLUMN ${name} TEXT`);
+    }
   }
+  conn.exec(`CREATE INDEX IF NOT EXISTS idx_tasks_asset ON tasks(asset_id) WHERE asset_id IS NOT NULL`);
 
   // Phase 5.3：任务租约归属与 fencing token（老库补列）
   const taskLeaseColumns = conn.prepare(`PRAGMA table_info(tasks)`).all() as Array<{ name: string }>;

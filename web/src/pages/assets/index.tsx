@@ -1,6 +1,6 @@
 import { Copy, Download, PencilLine, Search, Trash2, Upload } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { App, Button, Card, Drawer, Empty, Form, Image, Input, Modal, Pagination, Select, Space, Tag, Typography } from "antd";
+import { App, Button, Card, Drawer, Empty, Form, Image, Input, Modal, Pagination, Segmented, Select, Space, Tag, Typography } from "antd";
 import { saveAs } from "file-saver";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
@@ -12,6 +12,7 @@ import { getImageBlob, getImagePreviewRevision, subscribeImagePreviews, uploadIm
 import { cn } from "@/lib/utils";
 import { assetCoverUrl, useAssetStore, type Asset, type AssetKind, type ImageAsset } from "@/stores/use-asset-store";
 import { exportAssets, readAssetPackage } from "./asset-transfer";
+import { AssetCenterView } from "./asset-center-view";
 
 type AssetFormValues = {
     kind: AssetKind;
@@ -49,6 +50,8 @@ export default function AssetsPage() {
     const [previewAsset, setPreviewAsset] = useState<Asset | null>(null);
     const [deletingAsset, setDeletingAsset] = useState<Asset | null>(null);
     const [formKind, setFormKind] = useState<AssetKind>("text");
+    // 双读：本地素材（localforage）与云端资产（后端资产中心）各有独立视图，互不覆盖
+    const [view, setView] = useState<"local" | "cloud">("local");
     const [imageDraft, setImageDraft] = useState<ImageDraft>(null);
     const coverUrl = Form.useWatch("coverUrl", form) || "";
     const title = Form.useWatch("title", form) || "";
@@ -209,6 +212,25 @@ export default function AssetsPage() {
                         <p className="mt-3 text-sm text-stone-500 dark:text-stone-400">{t("assets.description")}</p>
                     </div>
 
+                    <div className="mx-auto mt-6 flex justify-center">
+                        <Segmented
+                            value={view}
+                            onChange={(value) => setView(value as "local" | "cloud")}
+                            options={[
+                                { label: "本地素材", value: "local" },
+                                { label: "云端资产", value: "cloud" },
+                            ]}
+                        />
+                    </div>
+                </div>
+
+                    {view === "cloud" ? (
+                        <div className="mt-8 text-left">
+                            <AssetCenterView />
+                        </div>
+                    ) : (
+                    <>
+                    <div className="pb-8">
                     <div className="mx-auto mt-8 w-full max-w-2xl">
                         <Input.Search
                             className="w-full"
@@ -298,7 +320,9 @@ export default function AssetsPage() {
                         />
                     </div>
                 </div>
-            </main>
+                    </>
+                    )}
+                </main>
 
             <Modal title={editingAsset ? t("assets.edit") : t("assets.add")} open={isAssetOpen} width={980} onCancel={() => setIsAssetOpen(false)} onOk={() => void saveAsset()} okText={t("common.save")} cancelText={t("common.cancel")} destroyOnHidden>
                 <div className="grid gap-6 pt-1 lg:grid-cols-[minmax(0,1fr)_320px]">

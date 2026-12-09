@@ -8,6 +8,7 @@ import { commitStudioStructuralDeletion, parseStudioEnvelope } from "@/lib/studi
 import { affectedByAsset, affectedByVoice, shotsUsingAsset } from "@/lib/studio/deps";
 import { createAsset, createEpisode, createScene, createStudioProject, defaultShot, emptyNovelAnalysisOverrides, nextShotNo, normalizeStudioProject, nowIso } from "@/lib/studio/factory";
 import { createStudioAdaptationWorkspace } from "@/lib/studio/adaptation-workspace";
+import { syncStage2BHandoff } from "@/lib/studio/stage2b-handoff";
 import { buildDefaultDramaModelProfiles, updateProjectSettingsModels, withProjectModelParam, withProjectModelSelection } from "@/lib/studio/model-profile";
 import { migrateLegacySequences } from "@/lib/studio/migrate";
 import { normalizeProductionForHydration } from "@/lib/studio/production-workspace";
@@ -34,6 +35,7 @@ import {
     type StudioScript,
     type StudioShot,
     type StudioStoryBible,
+    type StudioAnalysisFailure,
     type StudioVisualStyle,
 } from "@/types/studio";
 
@@ -162,6 +164,7 @@ type StudioStore = {
     upsertAnalysisRun: (projectId: string, run: NovelAnalysisRun) => void;
     updateAnalysisRun: (projectId: string, runId: string, patch: Partial<NovelAnalysisRun>) => void;
     setAnalysisRunId: (projectId: string, runId: string | undefined) => void;
+    setAnalysisFailure: (projectId: string, failure: StudioAnalysisFailure | undefined) => void;
 
     createAsset: (projectId: string, kind: StudioAssetKind, name: string) => string | null;
     updateAsset: (projectId: string, assetId: string, patch: Partial<StudioAsset>) => void;
@@ -387,18 +390,26 @@ export const useStudioStore = create<StudioStore>()(
                         novelAnalysis: undefined,
                         analysisRuns: [],
                         analysisRunId: undefined,
+                        analysisFailure: undefined,
+                        // 换剧本后旧资产清单与阶段确认失效；旧项目豁免保留，不强制重走流程。
+                        assetPlan: undefined,
+                        flowConfirmations: project.flowConfirmations?.legacyBypassAt ? { legacyBypassAt: project.flowConfirmations.legacyBypassAt } : {},
+                        scriptOrigin: project.scriptOrigin ? { ...project.scriptOrigin, confirmedAt: undefined, confirmedHash: undefined, updatedAt: nowIso() } : project.scriptOrigin,
                         adaptation: createStudioAdaptationWorkspace({ ...project, novel }),
                     })),
                 })),
             updateAdaptation: (projectId, updater) =>
                 set((state) => ({
-                    projects: mapProject(state.projects, projectId, (project) => ({
-                        ...project,
-                        adaptation: {
+                    projects: mapProject(state.projects, projectId, (project) => {
+                        const draft = {
                             ...updater(project.adaptation ?? createStudioAdaptationWorkspace(project)),
                             updatedAt: nowIso(),
-                        },
-                    })),
+                        };
+                        return {
+                            ...project,
+                            adaptation: syncStage2BHandoff(project, draft),
+                        };
+                    }),
                 })),
             updateProduction: (projectId, updater) =>
                 set((state) => ({
@@ -435,6 +446,7 @@ export const useStudioStore = create<StudioStore>()(
                         novelAnalysisOverrides: emptyNovelAnalysisOverrides(),
                         analysisRuns: [],
                         analysisRunId: undefined,
+                        analysisFailure: undefined,
                         adaptation: createStudioAdaptationWorkspace(project),
                         projectStatus: "draft",
                         stepStates: { ...project.stepStates, analysis: "idle" },
@@ -453,6 +465,7 @@ export const useStudioStore = create<StudioStore>()(
                         ...project,
                         analysisRuns: [run, ...(project.analysisRuns ?? []).filter((item) => item.id !== run.id)],
                         analysisRunId: run.id,
+                        analysisFailure: undefined,
                     })),
                 })),
             updateAnalysisRun: (projectId, runId, patch) =>
@@ -463,6 +476,7 @@ export const useStudioStore = create<StudioStore>()(
                     })),
                 })),
             setAnalysisRunId: (projectId, analysisRunId) => set((state) => ({ projects: mapProject(state.projects, projectId, (project) => ({ ...project, analysisRunId })) })),
+            setAnalysisFailure: (projectId, analysisFailure) => set((state) => ({ projects: mapProject(state.projects, projectId, (project) => ({ ...project, analysisFailure })) })),
 
             createAsset: (projectId, kind, name) => {
                 if (!get().projects.some((item) => item.id === projectId)) return null;

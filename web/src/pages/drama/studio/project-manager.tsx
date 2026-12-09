@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { App, Button, Input, InputNumber, Modal, Popconfirm, Switch, Tag, Tooltip } from "antd";
-import { Archive, Clapperboard, FolderOpen, Pencil, Plus, Trash2, Workflow } from "lucide-react";
+import { Archive, Clapperboard, Cloud, CloudDownload, CloudUpload, FolderOpen, Pencil, Plus, Trash2, Workflow } from "lucide-react";
 
+import { findCloudIdByLocal, pushProject, pullProject, CloudConflictError } from "@/lib/studio/cloud-sync";
 import { totalSeconds } from "@/lib/studio/lint";
 import { defaultStepForProject } from "@/lib/studio/navigation";
 import { useStudioStore } from "@/stores/use-studio-store";
@@ -24,7 +25,50 @@ export function StudioProjectManager({ projects, activeId, onOpen, onWorkflow }:
     const [logline, setLogline] = useState("");
     const [target, setTarget] = useState(60);
     const [renaming, setRenaming] = useState<StudioProject | null>(null);
+    const [syncing, setSyncing] = useState<string | null>(null);
     const [renameTitle, setRenameTitle] = useState("");
+
+    /** 本地项目 → 云端正式项目：保留本地副本，成功后把 cloudProjectId 写回本地 settings（不改存储键） */
+    const syncToCloud = async (project: StudioProject) => {
+        setSyncing(project.id);
+        try {
+            const settings = project.settings as unknown as Record<string, unknown>;
+            const cloudId = settings.cloudProjectId ? String(settings.cloudProjectId) : await findCloudIdByLocal(project.id);
+            const mapping = await pushProject(project, cloudId);
+            updateProject(project.id, { settings: { ...project.settings, cloudProjectId: mapping.cloudProjectId } as StudioProject["settings"] });
+            message.success(`已同步到云端：${mapping.episodes.length} 集 / ${mapping.shots.length} 个分镜`);
+        } catch (e) {
+            message.error(e instanceof CloudConflictError ? e.message : e instanceof Error ? e.message : "同步失败");
+        } finally {
+            setSyncing(null);
+        }
+    };
+
+    /** 云端 → 本地：云端快照为正式来源，写入本地工作区（保留旧数据，不做删除） */
+    const loadFromCloud = (project: StudioProject) => {
+        modal.confirm({
+            title: "从云端载入项目？",
+            content: "云端快照会覆盖当前本地同名项目的工作区内容，本地旧项目不会被删除。若本地有未同步的修改，请先执行「同步到云端」。",
+            onOk: async () => {
+                setSyncing(project.id);
+                try {
+                    const settings = project.settings as unknown as Record<string, unknown>;
+                    const cloudId = settings.cloudProjectId ? String(settings.cloudProjectId) : await findCloudIdByLocal(project.id);
+                    if (!cloudId) throw new Error("该项目尚未同步到云端");
+                    const pulled = await pullProject(cloudId);
+                    // 云端快照是正式来源：整体替换该本地项目，保留本地 id 与存储键
+                    useStudioStore.setState((state) => ({
+                        projects: state.projects.map((item) => (item.id === project.id ? { ...pulled, id: project.id } : item)),
+                    }));
+                    message.success("已从云端载入");
+                } catch (e) {
+                    message.error(e instanceof Error ? e.message : "载入失败");
+                } finally {
+                    setSyncing(null);
+                }
+            },
+        });
+    };
 
     const create = () => {
         if (!title.trim()) {
@@ -87,6 +131,12 @@ export function StudioProjectManager({ projects, activeId, onOpen, onWorkflow }:
                             <strong>项目库</strong>
                             <small>一个项目 = 多集剧本 + 跨集复用的资产 + 统一生产任务</small>
                         </div>
+                        <Button icon={<CloudUpload className="size-4" />} disabled={!projects.length || !!syncing} onClick={() => void syncToCloud(projects[0])} title="把当前第一个本地项目同步到云端">
+                            同步到云端
+                        </Button>
+                        <Button icon={<CloudDownload className="size-4" />} disabled={!projects.length || !!syncing} onClick={() => loadFromCloud(projects[0])} title="从云端快照重新载入本地工作区">
+                            从云端载入
+                        </Button>
                         <Button type="primary" icon={<Plus className="size-4" />} onClick={() => setCreating(true)}>
                             新建短剧项目
                         </Button>
@@ -101,7 +151,7 @@ export function StudioProjectManager({ projects, activeId, onOpen, onWorkflow }:
                             const shots = project.episodes.reduce((sum, episode) => sum + episode.shots.length, 0);
                             const seconds = project.episodes.reduce((sum, episode) => sum + totalSeconds(episode), 0);
                             const currentStep = defaultStepForProject(project);
-                            const failedTasks = tasks.filter((task) => task.projectId === project.id && task.status === "failed").length;
+                            const failedTasks = tasks.filter((task) => task.projectId === project.id && (task.status === "failed" || task.status === "failed_before_remote" || task.status === "result_invalid" || task.status === "unknown")).length;
                             return (
                                 <article key={project.id} className={`studio-project-card${project.id === activeId ? " is-active" : ""}${project.archived ? " is-archived" : ""}`}>
                                     <header>
@@ -145,6 +195,7 @@ export function StudioProjectManager({ projects, activeId, onOpen, onWorkflow }:
                                             </Button>
                                         </Tooltip>
                                         <Tooltip title="只修改项目名称，不复制或重置项目数据">
+                                            <Tooltip title="同步到云端"><Button icon={<Cloud className="size-4" />} loading={syncing === project.id} onClick={() => void syncToCloud(project)} /></Tooltip>
                                             <Button icon={<Pencil className="size-4" />} onClick={() => openRename(project)} />
                                         </Tooltip>
                                         <Popconfirm title={project.archived ? "取消归档？" : "归档项目？归档后仍在项目库，可随时恢复。"} onConfirm={() => archiveProject(project.id, !project.archived)} okText="确认">
@@ -159,7 +210,7 @@ export function StudioProjectManager({ projects, activeId, onOpen, onWorkflow }:
                 )}
             </StudioPanel>
 
-            <Modal title="新建短剧项目" open={creating} onCancel={() => setCreating(false)} onOk={create} okText="创建并进入第一步" width={560}>
+            <Modal title="新建短剧项目" open={creating} onCancel={() => setCreating(false)} onOk={create} okText="创建并进入剧本" width={560}>
                 <div className="studio-form-grid">
                     <label>
                         <span>项目名称</span>
@@ -176,12 +227,12 @@ export function StudioProjectManager({ projects, activeId, onOpen, onWorkflow }:
                         </label>
                         <label>
                             <span>创建后位置</span>
-                            <Input value="01 · AI 小说分析" disabled />
+                            <Input value="剧本 · 上传或灵感创作" disabled />
                         </label>
                     </div>
                 </div>
                 <p className="studio-form-hint">
-                    <Switch checked disabled size="small" /> 集数不再预先填写：由第一步的小说分析一次性规划。创建后直接进入第一步，全部数据保存在本地项目库。
+                    <Switch checked disabled size="small" /> 不需要预填集数：创建后先上传剧本或写灵感，AI 读完整剧本后再规划分集。全部数据保存在本地项目库。
                 </p>
             </Modal>
 

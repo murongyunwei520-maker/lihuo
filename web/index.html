@@ -2,58 +2,19 @@
 <html lang="zh-CN" class="font-sans">
     <head>
         <meta charset="UTF-8" />
+        <meta name="referrer" content="no-referrer" />
+        <script src="/agent-link-init.js"></script>
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-        <meta name="description" content="lihuo · 面向 AI 创作的一站式工作台" />
-        <link rel="icon" href="/logo.svg" />
-        <title>lihuo</title>
+        <meta name="description" content="movra · 面向 AI 创作的一站式工作台" />
+        <link rel="icon" href="/brand/movra.ico" sizes="16x16 24x24 32x32 48x48 64x64 128x128 256x256" />
+        <link rel="apple-touch-icon" href="/brand/movra-touch.png" sizes="180x180" />
+        <title>movra</title>
         <!-- 主题初始化抽成独立文件：CSP 可用 script-src 'self'，无需 unsafe-inline -->
         <script src="/theme-init.js"></script>
     </head>
     <body class="bg-background text-foreground antialiased">
         <div id="root"></div>
-        <script>
-            // 启动失败兜底：白屏时把真实错误直接显示出来，免得只能对着空白页猜。
-            // 只在 #root 还没渲染出内容时接管；正常启动后这段不会影响页面。
-            (function () {
-                var shown = false;
-                function report(message) {
-                    if (shown) return;
-                    var root = document.getElementById("root");
-                    if (root && root.childElementCount > 0) return;
-                    shown = true;
-                    var box = document.createElement("pre");
-                    box.style.cssText =
-                        "position:fixed;inset:0;margin:0;padding:24px;z-index:2147483647;background:#fff;color:#b42318;font:13px/1.7 ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow:auto";
-                    box.textContent =
-                        "页面启动失败（把这段发给我，或截图即可）\n\n" +
-                        message +
-                        "\n\n地址：" +
-                        location.href +
-                        "\n浏览器：" +
-                        navigator.userAgent;
-                    document.body.appendChild(box);
-                }
-                window.addEventListener("error", function (event) {
-                    var where = event.filename ? "\n位置：" + event.filename + ":" + (event.lineno || 0) + ":" + (event.colno || 0) : "";
-                    report(((event.error && (event.error.stack || event.error.message)) || event.message || "unknown error") + where);
-                });
-                window.addEventListener("unhandledrejection", function (event) {
-                    var reason = event.reason;
-                    report("Unhandled rejection: " + ((reason && (reason.stack || reason.message)) || String(reason)));
-                });
-                // 资源（script/link）加载失败不会走上面的 error 事件，单独抓一遍，能直接看到是哪个文件
-                window.addEventListener(
-                    "error",
-                    function (event) {
-                        var target = event.target;
-                        if (target && target.tagName && /^(SCRIPT|LINK)$/.test(target.tagName)) {
-                            report("资源加载失败：" + (target.src || target.href) + "\n（很可能是 dev server 找不到这个模块，浏览器把 index.html 当成了 JS）");
-                        }
-                    },
-                    true,
-                );
-            })();
-        </script>
+        <script src="/startup-status.js"></script>
         <script src="/config.js"></script>
         <script type="module" src="/src/main.tsx"></script>
     </body>

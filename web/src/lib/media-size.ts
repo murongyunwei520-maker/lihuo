@@ -13,9 +13,9 @@ export const mediaRatioOptions = [
 ] as const;
 
 export const imageSizePresets: Record<string, Record<string, string>> = {
-    "1k": { "1:1": "1024x1024", "2:3": "1024x1536", "3:2": "1536x1024", "4:3": "1024x768", "3:4": "768x1024", "16:9": "1536x864", "9:16": "864x1536", "21:9": "2016x864", "9:21": "864x2016" },
-    "2k": { "1:1": "2048x2048", "2:3": "1360x2048", "3:2": "2048x1360", "4:3": "2048x1536", "3:4": "1536x2048", "16:9": "2048x1152", "9:16": "1152x2048", "21:9": "2688x1152", "9:21": "1152x2688" },
-    "4k": { "1:1": "2880x2880", "2:3": "2336x3520", "3:2": "3520x2336", "4:3": "3312x2480", "3:4": "2480x3312", "16:9": "3840x2160", "9:16": "2160x3840", "21:9": "3840x1648", "9:21": "1648x3840" },
+    "1k": { "1:1": "1024x1024", "2:1": "1536x768", "2:3": "1024x1536", "3:2": "1536x1024", "4:3": "1024x768", "3:4": "768x1024", "16:9": "1536x864", "9:16": "864x1536", "21:9": "2016x864", "9:21": "864x2016" },
+    "2k": { "1:1": "2048x2048", "2:1": "2048x1024", "2:3": "1360x2048", "3:2": "2048x1360", "4:3": "2048x1536", "3:4": "1536x2048", "16:9": "2048x1152", "9:16": "1152x2048", "21:9": "2688x1152", "9:21": "1152x2688" },
+    "4k": { "1:1": "2880x2880", "2:1": "3840x1920", "2:3": "2336x3520", "3:2": "3520x2336", "4:3": "3312x2480", "3:4": "2480x3312", "16:9": "3840x2160", "9:16": "2160x3840", "21:9": "3840x1648", "9:21": "1648x3840" },
 };
 
 export function parsePixelSize(value: string) {
@@ -72,6 +72,13 @@ export function inferMediaScale(size: string, storedScale?: string) {
 export function inferMediaRatio(size: string, fallback = "1:1") {
     if (!size || size === "auto") return "auto";
     if (mediaRatioOptions.some((item) => item.value === size)) return size;
+    // 形如 "2:1" 的显式比例即使不在预设列表里（例如 2:1）也原样保留，避免被吸附成最接近的预设。
+    if (parseAspectRatio(size)) return size;
+    // 已存的像素尺寸能反查到预设时优先用预设，保证"读回旧数据"与"再次生成"得到同一比例。
+    for (const presets of Object.values(imageSizePresets)) {
+        const preset = Object.entries(presets).find(([, value]) => value === size);
+        if (preset) return preset[0];
+    }
     const pixels = parsePixelSize(size) || parseAspectRatio(size);
     if (!pixels) return fallback;
     const target = pixels.width / pixels.height;
@@ -89,7 +96,17 @@ export function computeMediaSize(scale: string, ratio: string) {
     if (ratio === "auto" || !ratio) return "auto";
     const normalizedScale = normalizeMediaScale(scale);
     if (normalizedScale === "auto") return ratio;
-    return imageSizePresets[normalizedScale][ratio];
+    const preset = imageSizePresets[normalizedScale]?.[ratio];
+    if (preset) return preset;
+    // 非预设比例按长边换算，并对齐到 16 的倍数（多数上游对奇数尺寸会拒绝或裁切）。
+    const parsed = parseAspectRatio(ratio);
+    if (!parsed) return "auto";
+    const longSide = normalizedScale === "4k" ? 3840 : normalizedScale === "2k" ? 2048 : 1536;
+    const landscape = parsed.width >= parsed.height;
+    const width = landscape ? longSide : (longSide * parsed.width) / parsed.height;
+    const height = landscape ? (longSide * parsed.height) / parsed.width : longSide;
+    const align = (value: number) => Math.max(16, Math.round(value / 16) * 16);
+    return `${align(width)}x${align(height)}`;
 }
 
 export function readMediaDimensions(size: string, scale: string, ratio: string) {

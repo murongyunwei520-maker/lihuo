@@ -2,8 +2,10 @@ import { CLOUD_CHANNEL_ID, resolveCloudTarget, type CloudTarget } from "@/lib/cl
 import { clampVideoSeconds, computeVideoSize, inferVideoRatio, parseVideoResolution } from "@/lib/media-size";
 import { boolConfig, type AiConfig } from "@/stores/use-config-store";
 import type { ReferenceImage } from "@/types/image";
+import { dataUrlToFile } from "@/lib/image-utils";
 import type { VideoGenerationResult, VideoGenerationTask, VideoGenerationTaskState } from "./video";
 import { chatStream, createVideoTask, generate, generateBlob, generateForm, getMediaUrl, getTask, ServerApiError } from "./lihuo-server";
+import { videoSubmitError } from "./video-submit-error";
 
 /**
  * 云端生成：所有请求经离火后端，浏览器不持有任何上游 Key。
@@ -64,8 +66,10 @@ async function urlToDataUrl(url: string): Promise<string> {
     }
 }
 
-async function dataUrlToBlob(dataUrl: string): Promise<Blob> {
-    const res = await fetch(dataUrl);
+async function referenceBlob(reference: ReferenceImage): Promise<Blob> {
+    if (/^data:image\/[^,]+;base64,/i.test(reference.dataUrl)) return dataUrlToFile(reference);
+    const res = await fetch(reference.dataUrl);
+    if (!res.ok) throw new Error("无法读取参考图");
     return res.blob();
 }
 
@@ -110,7 +114,7 @@ export async function cloudGenerateImages(
             form.set("n", String(count));
             if (size) form.set("size", size);
             if (quality) form.set("quality", quality);
-            const files = await Promise.all(references.map((reference) => dataUrlToBlob(reference.dataUrl)));
+            const files = await Promise.all(references.map(referenceBlob));
             const field = files.length > 1 ? "image[]" : "image";
             files.forEach((blob, index) => form.append(field, blob, references[index]?.name || `ref-${index}.png`));
             const { data } = await generateForm("image-edits", form, { signal: options.signal, idempotencyKey: options.idempotencyKey });
@@ -211,7 +215,14 @@ export async function cloudCreateVideoTask(
         );
         return { id: created.taskId, provider: "cloud", model };
     } catch (error) {
-        throw new Error(readCloudError(error));
+        // 云端创建经过离火后端 → 渠道 → 上游，多层转发无法证明 4xx 来自上游；
+        // 保留状态码便于报告，但 protocolRejected 必须为 false，统一 unknown。
+        throw videoSubmitError(new Error(readCloudError(error)), "after_request", error instanceof ServerApiError ? error.status : undefined, {
+            adapter: "cloud",
+            protocolRejected: false,
+            responseSource: "unknown",
+            cause: error,
+        });
     }
 }
 

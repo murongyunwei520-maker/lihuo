@@ -108,7 +108,7 @@ export function StudioPictureWorkspace({
 
             <div className="studio-media-stats">
                 <StudioStat label="正式首帧" value={`${official} / ${episode.shots.length}`} />
-                <StudioStat label="候选版本" value={episode.shots.reduce((sum, shot) => sum + shot.imageVersions.length, 0)} />
+                <StudioStat label="候选版本" value={episode.shots.reduce((sum, shot) => sum + (shot.imageVersions ?? []).length, 0)} />
                 <StudioStat label="资产影响" value={episode.shots.filter((shot) => shot.impact?.image).length} hint="不会自动重生成" />
                 <StudioStat label="确认镜头" value={episode.shots.filter((shot) => shot.approved || shot.locked).length} />
             </div>
@@ -134,7 +134,7 @@ export function StudioPictureWorkspace({
                             <p>{shot.description || shot.action || "未填写画面描述"}</p>
                             <div className="studio-picture-card__meta">
                                 <span>{shot.size} · {shot.movement} · {shot.seconds}s</span>
-                                <span>{shot.imageVersions.length} 候选</span>
+                                <span>{(shot.imageVersions ?? []).length} 候选</span>
                                 {shot.impact?.image ? <Tooltip title={shot.impact.image}><Tag color="warning" bordered={false}>资产已变</Tag></Tooltip> : null}
                             </div>
                             <footer onClick={(event) => event.stopPropagation()}>
@@ -165,7 +165,7 @@ export function StudioPictureWorkspace({
                             <StudioStat label="状态" value={<StudioStatus status={selected.imageStatus} />} />
                             <StudioStat label="正式版" value={selected.imageRef ? "已设置" : "未设置"} />
                             <StudioStat label="参考图" value={referenceKeysForShot(project, selected, episode).length} />
-                            <StudioStat label="候选" value={selected.imageVersions.length} />
+                            <StudioStat label="候选" value={(selected.imageVersions ?? []).length} />
                         </div>
                         <div className="studio-form-row">
                             <label><span>镜头模型覆盖</span><StudioModelSelect config={config} capability="image" value={selected.imageModel ?? ""} onChange={(value) => updateShot(project.id, episode.id, selected.id, { imageModel: value || undefined })} /></label>

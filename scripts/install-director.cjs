@@ -8,45 +8,25 @@ const { spawnSync } = require("node:child_process");
 const repoRoot = path.resolve(__dirname, "..");
 const workDir = path.join(repoRoot, ".director-build");
 const targetDir = path.join(repoRoot, "web", "public", "director-app");
-const zipPath = path.join(workDir, "director-desk.zip");
-const zipUrl = "https://codeload.github.com/mangfufu/director-desk/zip/refs/heads/main";
-const bundledPnpm = "C:/Users/qq308/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/pnpm/bin/pnpm.mjs";
+const commit = "efb875f387db1a088d68b51d3ad8282ac3d94ff8";
+const repository = "https://github.com/mangfufu/director-desk.git";
 
 function run(command, args, options = {}) {
     console.log(`\n$ ${command} ${args.join(" ")}`);
-    const result = spawnSync(command, args, { stdio: "inherit", cwd: options.cwd, env: { ...process.env, ...options.env } });
+    const result = spawnSync(command, args, { stdio: "inherit", cwd: options.cwd, env: { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => /^(path|pathext|home|userprofile|systemroot|comspec|temp|tmp|localappdata|appdata)$/i.test(name))), ...options.env } });
     if (result.status !== 0) throw new Error(`${command} exited with ${result.status}`);
-}
-
-async function download(url, out) {
-    console.log(`\n下载 ${url}`);
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(`下载失败：HTTP ${response.status}`);
-    const buffer = Buffer.from(await response.arrayBuffer());
-    fs.writeFileSync(out, buffer);
-    console.log(`已保存 ${(buffer.length / 1024 / 1024).toFixed(1)} MB`);
-}
-
-function resolvePnpm() {
-    const probe = spawnSync("pnpm", ["--version"], { stdio: "ignore" });
-    if (probe.status === 0) return { command: "pnpm", args: [] };
-    if (fs.existsSync(bundledPnpm)) return { command: process.execPath, args: [bundledPnpm] };
-    throw new Error("找不到 pnpm，请先安装 Node.js 与 pnpm");
 }
 
 (async () => {
     fs.mkdirSync(workDir, { recursive: true });
-    await download(zipUrl, zipPath);
-
-    // Windows 自带 bsdtar，可以直接解压 zip。
-    run("tar", ["-xf", zipPath, "-C", workDir]);
-
-    const sourceDir = fs.readdirSync(workDir, { withFileTypes: true }).find((entry) => entry.isDirectory() && entry.name.startsWith("director-desk"));
-    if (!sourceDir) throw new Error("解压后找不到 director-desk 目录");
-    const projectDir = path.join(workDir, sourceDir.name);
-
-    const pnpm = resolvePnpm();
-    run(pnpm.command, [...pnpm.args, "install", "--node-linker=hoisted"], { cwd: projectDir, env: { ELECTRON_SKIP_BINARY_DOWNLOAD: "1" } });
+    const projectDir = fs.mkdtempSync(path.join(workDir, "source-"));
+    run("git", ["init", "--quiet"], { cwd: projectDir });
+    run("git", ["fetch", "--depth=1", repository, commit], { cwd: projectDir });
+    run("git", ["checkout", "--detach", commit], { cwd: projectDir });
+    const windows = process.platform === "win32";
+    run(windows ? "cmd.exe" : "npm", windows ? ["/d", "/c", "npm ci"] : ["ci"], {
+        cwd: projectDir, env: { ELECTRON_SKIP_BINARY_DOWNLOAD: "1" },
+    });
     run(process.execPath, ["scripts/build-builtin-skill.mjs"], { cwd: projectDir });
     // --base=/director-app/ 让产物里的资源指向自己的子路径，否则会串到离火的 assets。
     run(process.execPath, ["node_modules/vite/bin/vite.js", "build", "--base=/director-app/"], { cwd: projectDir });

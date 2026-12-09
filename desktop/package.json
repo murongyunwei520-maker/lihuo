@@ -1,0 +1,152 @@
+{
+  "name": "lihuo-desktop",
+  "productName": "movra",
+  "private": true,
+  "version": "0.1.0",
+  "description": "movra桌面端：本地画布外壳 + 云端业务后端 + 本地 Bridge/Agent，普通用户无需自行启动 Node.js 后端。",
+  "type": "module",
+  "main": "main.mjs",
+  "scripts": {
+    "start": "electron .",
+    "package": "npm run dist:dir",
+    "dist": "node ../scripts/release-gate.mjs && npm run prepare:bridge && npm run build:web && node build-installer.cjs",
+    "dist:dir": "npm run prepare:bridge && npm run build:web && electron-builder --win dir --x64 --publish never",
+    "prepare:bridge": "node prepare-bridge.cjs",
+    "build:web": "pnpm --dir ../web build --outDir ../desktop/build/bridge-web --emptyOutDir"
+  },
+  "devDependencies": {
+    "electron": "^45.0.0",
+    "electron-builder": "^26.18.0",
+    "playwright-core": "1.64.1"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  },
+  "build": {
+    "appId": "cn.lihuo.desktop",
+    "copyright": "Copyright © 2026 movra",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.mjs",
+      "bridge.mjs",
+      "preload.cjs",
+      "package.json",
+      "node_modules/**/*",
+      "resource-integrity.mjs",
+      "session-permissions.mjs",
+      "desktop-policy.json",
+      "!node_modules/node-win-x64/**/*",
+      "publisher.cjs"
+    ],
+    "extraMetadata": {
+      "main": "main.mjs"
+    },
+    "extraResources": [
+      {
+        "from": "../web/public/brand",
+        "to": "brand",
+        "filter": [
+          "movra.ico",
+          "movra-ui.png"
+        ]
+      },
+      {
+        "from": "../scripts/serve.mjs",
+        "to": "scripts/serve.mjs"
+      },
+      {
+        "from": "build/bridge-web",
+        "to": "web/dist"
+      },
+      {
+        "from": "../doubao-bridge",
+        "to": "doubao-bridge",
+        "filter": [
+          "*.mjs",
+          "lib/**/*.mjs"
+        ]
+      },
+      {
+        "from": "../vendor/doubao-brain/dbb",
+        "to": "vendor/doubao-brain/dbb",
+        "filter": [
+          "cli.mjs",
+          "package.json",
+          "src/**/*.mjs"
+        ]
+      },
+      {
+        "from": "../vendor/ffmpeg/ffmpeg.exe",
+        "to": "vendor/ffmpeg/ffmpeg.exe"
+      },
+      {
+        "from": "node_modules/playwright-core",
+        "to": "bridge-deps/playwright-core"
+      },
+      {
+        "from": "build/bridge-browser",
+        "to": "bridge-browser",
+        "filter": [
+          "manifest.json",
+          "chromium-*/**"
+        ]
+      },
+      {
+        "from": "bridge-notices.txt",
+        "to": "bridge-notices.txt"
+      },
+      {
+        "from": "node_modules/node-win-x64/bin/node.exe",
+        "to": "node-runtime/node.exe"
+      }
+    ],
+    "mac": {
+      "icon": "../web/public/brand/movra.icns"
+    },
+    "win": {
+      "icon": "../web/public/brand/movra.ico",
+      "signtoolOptions": {
+        "signingHashAlgorithms": ["sha256"]
+      },
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "installerIcon": "../web/public/brand/movra.ico",
+      "uninstallerIcon": "../web/public/brand/movra.ico",
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "movra",
+      "uninstallDisplayName": "movra"
+    },
+    "publish": null,
+    "npmRebuild": false,
+    "beforePack": "./check-bridge-package.cjs",
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true
+    },
+    "afterPack": "./verify-pack.cjs"
+  },
+  "optionalDependencies": {
+    "node-win-x64": "24.22.3"
+  },
+  "overrides": {
+    "tar": "8.1.2"
+  }
+}

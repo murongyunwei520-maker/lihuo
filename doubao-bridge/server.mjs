@@ -2,25 +2,40 @@
 // 作用：把 ops120/doubao-brain 的 CLI（dbb）包装成本地 HTTP 服务，供离火前端调用。
 // 账号隔离：每个账号独立的 DBB_STATE_DIR（浏览器 profile / 登录态 / 下载目录互不干扰）。
 // 真实优先：所有能力、登录态、产物都来自 dbb 的真实执行结果，读不到就如实返回 unknown。
+import { bridgeDevice, bridgeResource } from "./lib/task-authority.mjs";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import http from "node:http";
+import { createServer as createNetServer } from "node:net";
+import { once } from "node:events";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 import { normalizeAppliedParams, resolveRequestedParams } from "./lib/request-params.mjs";
 import { resolveVideoCapsProbe } from "./video-caps-probe-path.mjs";
+import { createVideoUpgradeService } from "./lib/video-upgrade.mjs";
+import { identityPath, identityProof, sameSecret } from "./lib/desktop-identity.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, "..");
 const CLI = process.env.DBB_CLI || path.join(REPO, "vendor", "doubao-brain", "dbb", "cli.mjs");
 const ACCOUNTS_ROOT = process.env.DOUBAO_ACCOUNTS_DIR || path.join(REPO, ".doubao-accounts");
-// 产物索引：桥接一重启，内存里的 jobs 就没了，画布上已经渲染过的节点再取
-// /api/jobs/<id>/files/0 会 404 —— 浏览器对 404 的 mp4 只报「不支持的音频/视频格式」，
-// 用户看到的就是「生成的视频是黑屏 / 打不开」。索引落盘后重启也能播。
+const browserProcessName = path.basename(process.env.DBB_BROWSER_PATH || "msedge.exe").replace(/'/g, "''");
+const device = bridgeDevice(process.env.CANVAS_AGENT_DEVICE_BINDING);
+delete process.env.CANVAS_AGENT_DEVICE_BINDING;
+const desktopKey = process.env.LIHUO_BRIDGE_KEY;
+const desktopPipe = process.env.LIHUO_BRIDGE_PIPE;
+const desktopVersion = process.env.LIHUO_BRIDGE_VERSION;
+delete process.env.LIHUO_BRIDGE_KEY;
+delete process.env.LIHUO_BRIDGE_PIPE;
+if ((desktopKey || desktopPipe) && (!/^[a-f0-9]{64}$/.test(desktopKey ?? "") || !desktopPipe || !desktopVersion || !process.connected)) {
+    throw new Error("内置桥接启动配置无效");
+}
+// 保存既有产物索引格式，磁盘索引不提供任务归属证明。
 const FILE_INDEX_DIR = path.join(ACCOUNTS_ROOT, "_files");
 function jobIdSafe(value) {
-    return /^[A-Za-z0-9._-]{1,80}$/.test(String(value || ""));
+    return typeof value === "string" && value !== "." && value !== ".." && /^[A-Za-z0-9._-]{1,80}$/.test(value);
 }
 function persistJobFiles(jobId, files) {
     if (!jobIdSafe(jobId)) return;
@@ -30,92 +45,6 @@ function persistJobFiles(jobId, files) {
     } catch {
         /* 写不进去不影响本次任务 */
     }
-}
-function readJobFiles(jobId) {
-    if (!jobIdSafe(jobId)) return null;
-    try {
-        return JSON.parse(fs.readFileSync(path.join(FILE_INDEX_DIR, `${jobId}.json`), "utf8"));
-    } catch {
-        return null;
-    }
-}
-
-// 桥接重启后内存里的任务全没了，但磁盘上还留着每个任务的 spec（state/jobs/<id>.json）
-// 和产物目录（state/downloads/manual/<id>/）。画布上老节点指向的正是这些任务，
-// 以前这里直接 404，前端就弹「任务不存在」、视频节点也变成黑屏。
-// 现在按 jobId 从磁盘把任务「重建」出来，老节点照常能看、能播。
-const recoveredJobs = new Map();
-function recoverJob(jobId) {
-    if (!jobIdSafe(jobId)) return null;
-    if (recoveredJobs.has(jobId)) return recoveredJobs.get(jobId);
-    let accounts = [];
-    try {
-        accounts = readAccounts();
-    } catch {
-        accounts = [];
-    }
-    for (const account of accounts) {
-        const stateDir = path.join(ACCOUNTS_ROOT, account.id, "state");
-        const specFile = path.join(stateDir, "jobs", `${jobId}.json`);
-        const dir = path.join(stateDir, "downloads", "manual", jobId);
-        if (!fs.existsSync(specFile) && !fs.existsSync(dir)) continue;
-        let spec = {};
-        try {
-            spec = JSON.parse(fs.readFileSync(specFile, "utf8"));
-        } catch {
-            spec = {};
-        }
-        let names = [];
-        try {
-            names = fs.readdirSync(dir).filter((name) => /\.(mp4|webm|mov|png|jpe?g|webp)$/i.test(name));
-        } catch {
-            names = [];
-        }
-        // 视频转码后目录里会多一个 -h264.mp4：优先用它，别把原始 HEVC 那份排到 0 号
-        names.sort((a, b) => {
-            const score = (name) => (/-h264\.mp4$/i.test(name) ? 0 : /\.mp4$/i.test(name) ? 1 : 2);
-            return score(a) - score(b) || a.localeCompare(b);
-        });
-        const files = names.map((name, index) => {
-            const filePath = path.join(dir, name);
-            let bytes = null;
-            try {
-                bytes = fs.statSync(filePath).size;
-            } catch {
-                bytes = null;
-            }
-            const ext = path.extname(name).toLowerCase();
-            const kind = /mp4|webm|mov/.test(ext) ? "video" : "image";
-            const contentType = kind === "video" ? "video/mp4" : ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : "image/jpeg";
-            return { index, path: filePath, name, bytes, kind, contentType };
-        });
-        const job = {
-            id: jobId,
-            nodeId: spec.nodeId || null,
-            accountId: account.id,
-            accountName: account.name,
-            provider: account.provider || "doubao",
-            prompt: spec.prompt || "",
-            capability: spec.capability || "",
-            mode: spec.mode || "",
-            modelName: spec.model || null,
-            requestedParams: spec.requestedParams || null,
-            appliedParams: spec.appliedParams || null,
-            unsupportedParams: spec.unsupportedParams || null,
-            actualParams: null,
-            status: files.length ? "succeeded" : "failed",
-            createdAt: spec.createdAt || new Date().toISOString(),
-            finishedAt: null,
-            elapsedMs: null,
-            progress: files.length ? "桥接重启后从磁盘恢复" : "产物已不在磁盘上",
-            files,
-            text: "",
-            error: files.length ? null : { reason: "GONE", message: "桥接重启后，这个任务的产物已不在磁盘上" },
-        };
-        recoveredJobs.set(jobId, job);
-        return job;
-    }
-    return null;
 }
 // 站点配置：豆包（国内）与 Dola（国际版）走同一套账号池 / 任务 / 执行器，只是站点地址和能力文案不同
 const PROVIDERS = {
@@ -212,8 +141,14 @@ function isLoopbackAddress(value) {
 }
 function hostHeaderAllowed(req) {
     const raw = String(req.headers.host || "").toLowerCase();
-    const name = raw.startsWith("[") ? raw.slice(1, raw.indexOf("]")) : raw.split(":")[0];
-    return LOOPBACK_HOSTS.has(name);
+    const hosts = ["localhost", "127.0.0.1", "[::1]", "[0:0:0:0:0:0:0:1]"];
+    return hosts.some(host => raw === host || raw === host + ":" + req.socket.localPort);
+}
+function requestUrl(req) {
+    const target = req.url || "/";
+    if (!target.startsWith("/") || target.startsWith("//") || target.includes("\\")) return null;
+    try { return new URL(target, "http://localhost"); }
+    catch { return null; }
 }
 // 文件 / 二维码接口不要回 *：只把请求页面的 Origin 放行给已校验过的白名单。
 // <img>/<video> 这类无 Origin 的加载不需要 CORS 头，仍然能正常显示。
@@ -236,6 +171,7 @@ const DEPS_TEMPLATE = path.join(REPO, "vendor", "doubao-brain", "deps-template")
 const LOGIN_QR_SCRIPT = path.join(HERE, "qr-helper.py");
 // Dola 等站点用「站点自己的登录弹窗」取二维码（豆包 passport 接口拿不到别的站点的码）
 const LOGIN_QR_BROWSER_SCRIPT = path.join(HERE, "qr-helper-browser.mjs");
+const qrStarting = new Set();
 const WINDOW_LOGIN_SCRIPT = path.join(HERE, "window-login.mjs");
 const RUNNER_SCRIPT = path.join(HERE, "run-doubao.mjs");
 // 测试专用故障注入：显式设置 DOUBAO_BRIDGE_TEST_MODE=1 + DOUBAO_BRIDGE_TEST_ROOT 才允许覆盖，
@@ -287,7 +223,7 @@ async function killProfileBrowsers(accountId) {
                 "-NoProfile",
                 "-NonInteractive",
                 "-Command",
-                `Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -like '*${pattern}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`,
+                `Get-CimInstance Win32_Process -Filter "Name='${browserProcessName}'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains('${pattern}') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`,
             ],
             { windowsHide: true, stdio: "ignore" },
         );
@@ -327,7 +263,7 @@ async function releaseProfile(accountId) {
         const busy = await new Promise((resolve) => {
             const probe = spawn(
                 "powershell.exe",
-                ["-NoProfile", "-NonInteractive", "-Command", `(Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -like '*${accountPaths(accountId).state.replace(/'/g, "''")}*' }).Count`],
+                ["-NoProfile", "-NonInteractive", "-Command", `(Get-CimInstance Win32_Process -Filter "Name='${browserProcessName}'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains('${accountPaths(accountId).state.replace(/'/g, "''")}') }).Count`],
                 { windowsHide: true },
             );
             let out = "";
@@ -346,44 +282,105 @@ async function releaseProfile(accountId) {
 
 /** viewer 的调试端口是否可连（说明那个唯一窗口还活着）。 */
 async function viewerAlive(accountId) {
+    const status = readViewerStatus(accountId);
+    if (status.accountId !== accountId || status.state !== "open" || !status.targetId) return false;
     try {
-        await fetch(`http://127.0.0.1:${viewerPort(accountId)}/json/version`, { signal: AbortSignal.timeout(1200) });
-        return true;
+        const response = await fetch(`http://127.0.0.1:${status.debugPort}/json/list`, { signal: AbortSignal.timeout(1200) });
+        if (!response.ok) return false;
+        const targets = await response.json();
+        return Array.isArray(targets) && targets.some(target => target.type === "page" && target.id === status.targetId);
     } catch {
         return false;
     }
 }
 
 /** 严格一个号一个窗口：没开就打开它，然后等调试端口就绪，供 runner 通过 CDP 复用。 */
-async function ensureViewer(account) {
-    await prepareRunnerLaunch(account.id);
-    if (!(await viewerAlive(account.id))) await openViewer(account);
+async function ensureViewer(account, foreground = false) {
+    if (qrStarting.has(account.id) || qrProcesses.has(account.id) || windowProcesses.has(account.id)) return false;
+    if (!(await viewerAlive(account.id))) await openViewer(account, !foreground);
     for (let i = 0; i < 40; i += 1) {
-        if (await viewerAlive(account.id)) return true;
+        const status = readViewerStatus(account.id);
+        if (status.accountId === account.id && status.state === "open" && await viewerAlive(account.id)) return true;
+        if (status.accountId === account.id && ["closed", "closing", "error"].includes(status.state)) return false;
         await new Promise((resolve) => setTimeout(resolve, 500));
     }
     return false;
 }
 
-/** 启动生成器前的准备：只保证 viewer 窗口存在，绝不动正在跑的其他生成器（同账号可并发）。 */
-async function prepareRunnerLaunch(accountId) {
-    // viewer 活着就直接复用（runner 会 connectOverCDP），不要杀它
-    const port = viewerPort(accountId);
-    try {
-        await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(1200) });
-        return; // 窗口还活着
-    } catch {
-        // viewer 没开：只有没有正在跑的任务时才清 profile
-    }
-    if ((activeJobs.get(accountId) || 0) > 0) return;
-    await releaseProfile(accountId);
+// 每个账号固定一个调试端口（CDP）：一号一端口是硬约束——两个账号共用一个端口时，
+// 执行器 connectOverCDP 会连到别人的窗口上，把 A 的对话发进 B 的账号里。
+// 端口不能再用 id 哈希一次算死：哈希只有 80 个位置，几个账号就会撞，撞了以前是直接报错，
+// 用户看到的就是「点账号没反应 + 端口冲突提示」。现在改成落盘分配，撞位自动往后挪。
+const VIEWER_PORT_BASE = 9400;
+const VIEWER_PORT_SLOTS = 400;
+
+function viewerPortFile(accountId) {
+    return path.join(accountPaths(accountId).state, "viewer", "port");
 }
 
-/** 每个账号一个固定调试端口，用于把已开的窗口前置。 */
-function viewerPort(accountId) {
+/** 读已落盘的端口分配；没有或不合法返回 0。 */
+function readViewerPortFile(accountId) {
+    try {
+        const port = Number(fs.readFileSync(viewerPortFile(accountId), "utf8").trim());
+        return Number.isInteger(port) && port >= VIEWER_PORT_BASE && port < VIEWER_PORT_BASE + VIEWER_PORT_SLOTS ? port : 0;
+    } catch {
+        return 0;
+    }
+}
+
+function writeViewerPortFile(accountId, port) {
+    try {
+        const file = viewerPortFile(accountId);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, String(port), "utf8");
+    } catch {
+        /* 落盘失败不影响本次开窗，下次调用重新分配 */
+    }
+}
+
+/** 这个端口是不是已经被别的账号占了（已落盘的分配、以及对方还开着的窗口都算）。 */
+function viewerPortTakenByOther(accountId, port) {
+    return readAccounts().some((account) => {
+        if (account.id === accountId) return false;
+        if (readViewerPortFile(account.id) === port) return true;
+        // 只有「确实还开着」的窗口才算占用：旧的 status 里可能留着早就关掉的窗口端口，不能把端口占死
+        const status = readViewerStatus(account.id);
+        return Number(status.debugPort) === port && (status.state === "open" || status.state === "starting");
+    });
+}
+
+/** 该账号的固定调试端口：优先复用落盘值（重启后还是同一个），被别的账号占了就从原来的哈希位置往后找空位。 */
+function viewerPort(accountId, unavailable = new Set()) {
+    const known = readViewerPortFile(accountId) || Number(readViewerStatus(accountId).debugPort) || 0;
+    if (known && !unavailable.has(known) && !viewerPortTakenByOther(accountId, known)) {
+        writeViewerPortFile(accountId, known);
+        return known;
+    }
+    // 起点沿用旧的 80 槽位哈希：没冲突的账号端口不变，正在开的窗口不用被重开
     let hash = 0;
     for (const char of accountId) hash = (hash * 31 + char.charCodeAt(0)) % 80;
-    return 9400 + hash;
+    for (let step = 0; step < VIEWER_PORT_SLOTS; step += 1) {
+        const port = VIEWER_PORT_BASE + ((hash + step) % VIEWER_PORT_SLOTS);
+        if (unavailable.has(port) || viewerPortTakenByOther(accountId, port)) continue;
+        writeViewerPortFile(accountId, port);
+        return port;
+    }
+    // 400 个端口全被占满才会走到这里：宁可报错，也不能复用别人的端口造成串号
+    throw new Error("没有可用的调试端口（9400-9799 都被其他账号占用），请先关闭部分账号窗口");
+}
+
+async function availableViewerPort(accountId) {
+    const unavailable = new Set();
+    for (;;) {
+        const port = viewerPort(accountId, unavailable);
+        const free = await new Promise((resolve, reject) => {
+            const probe = createNetServer();
+            probe.once("error", error => error.code === "EADDRINUSE" ? resolve(false) : reject(error));
+            probe.listen(port, "127.0.0.1", () => probe.close(() => resolve(true)));
+        });
+        if (free) return port;
+        unavailable.add(port);
+    }
 }
 
 function readViewerStatus(accountId) {
@@ -397,14 +394,10 @@ function readViewerStatus(accountId) {
     }
 }
 
-/** 通过 CDP 把已开的豆包窗口提到前台（不新开窗口）。 */
-async function focusViewer(accountId) {
-    const port = viewerPort(accountId);
+/** 把某一个页面所在的窗口挪回屏幕内并提到前台。 */
+async function focusPageWindow(page) {
+    const ws = new WebSocket(page.webSocketDebuggerUrl);
     try {
-        const targets = await fetch(`http://127.0.0.1:${port}/json/list`).then((r) => r.json());
-        const page = (targets || []).find((item) => item.type === "page");
-        if (!page?.webSocketDebuggerUrl) return false;
-        const ws = new WebSocket(page.webSocketDebuggerUrl);
         await new Promise((resolve, reject) => {
             ws.addEventListener("open", resolve, { once: true });
             ws.addEventListener("error", reject, { once: true });
@@ -412,39 +405,62 @@ async function focusViewer(accountId) {
         });
         let messageId = 0;
         const call = (method, params = {}) =>
-            new Promise((resolve) => {
+            new Promise((resolve, reject) => {
                 const mid = ++messageId;
                 const onMessage = (event) => {
                     const data = JSON.parse(String(event.data));
                     if (data.id === mid) {
+                        clearTimeout(timer);
                         ws.removeEventListener("message", onMessage);
-                        resolve(data.result ?? null);
+                        if (data.error) reject(new Error(data.error.message));
+                        else resolve(data.result);
                     }
                 };
+                const timer = setTimeout(() => {
+                    ws.removeEventListener("message", onMessage);
+                    reject(new Error(`CDP 未响应：${method}`));
+                }, 1500);
                 ws.addEventListener("message", onMessage);
                 ws.send(JSON.stringify({ id: mid, method, params }));
-                setTimeout(() => {
-                    ws.removeEventListener("message", onMessage);
-                    resolve(null);
-                }, 1500);
             });
         const win = await call("Browser.getWindowForTarget");
         if (win?.windowId) {
-            const bounds = await call("Browser.getWindowBounds", { windowId: win.windowId });
-            // 最小化或跑到屏幕外时，先还原到屏幕内，否则用户看不到窗口
-            const state = bounds?.bounds?.windowState;
-            const left = bounds?.bounds?.left ?? 0;
-            const top = bounds?.bounds?.top ?? 0;
-            if (state !== "normal" || left < -200 || top < -200) {
-                await call("Browser.setWindowBounds", { windowId: win.windowId, bounds: { windowState: "normal", left: 60, top: 40, width: 1400, height: 900 } });
+            let { bounds } = await call("Browser.getWindowBounds", { windowId: win.windowId });
+            if (bounds.windowState === "minimized") {
+                await call("Browser.setWindowBounds", { windowId: win.windowId, bounds: { windowState: "normal" } });
+                ({ bounds } = await call("Browser.getWindowBounds", { windowId: win.windowId }));
+            }
+            // 只迁回旧版主动写入的离屏位置，保留用户在左侧或上方显示器上的窗口。
+            if (bounds.left <= -2400 && bounds.top <= -2400) {
+                await call("Browser.setWindowBounds", { windowId: win.windowId, bounds: { left: 60, top: 40, width: 1400, height: 900 } });
             }
         }
         await call("Page.bringToFront");
-        ws.close();
         return true;
     } catch {
         return false;
+    } finally {
+        ws.close();
     }
+}
+
+/**
+ * 通过 CDP 把已开的豆包窗口提到前台（不新开窗口）。
+ * 优先使用查看器初始化时登记的标签页。
+ */
+async function focusViewer(accountId) {
+    const status = readViewerStatus(accountId);
+    if (status.accountId !== accountId || status.state !== "open") return false;
+    const port = viewerPort(accountId);
+    let targets;
+    try {
+        targets = await fetch(`http://127.0.0.1:${port}/json/list`).then((r) => r.json());
+    } catch {
+        return false;
+    }
+    const pages = (targets || []).filter((item) => item.type === "page" && item.webSocketDebuggerUrl);
+    const page = status.targetId ? pages.find(item => item.id === status.targetId) : pages[0];
+    return page ? await focusPageWindow(page) : false;
 }
 
 /** 进程是否还活着（用于认领桥接重启前已打开的窗口）。 */
@@ -458,35 +474,34 @@ function pidAlive(pid) {
     }
 }
 
-/** 打开（或前置）该账号唯一的豆包窗口。 */
-async function openViewer(account) {
+/** 静默启动账号查看器，由显式账号操作决定何时前置。 */
+async function openViewer(account, minimized) {
     const existing = viewerProcesses.get(account.id);
-    if (existing && ((existing.child && !existing.child.killed) || pidAlive(existing.pid))) {
-        const focused = await focusViewer(account.id);
-        return { reused: true, focused, port: existing.port };
-    }
-    // 桥接重启过：只要该账号的调试端口还能连上，就说明窗口还活着。
-    // 直接前置它，绝不再开第二个（第二个会因为 profile 被锁而启动失败）。
-    if (await focusViewer(account.id)) {
-        const disk = readViewerStatus(account.id);
-        viewerProcesses.set(account.id, { child: null, pid: disk.pid, port: viewerPort(account.id) });
-        return { reused: true, focused: true, port: viewerPort(account.id) };
-    }
+    const tracked = existing && ((existing.child && !existing.child.killed) || pidAlive(existing.pid));
+    if (tracked || await viewerAlive(account.id)) return;
     const p = ensureAccountDirs(account.id);
     ensureDeps(account.id);
-    // 上一个任务留下的浏览器可能还占着 profile，先释放，否则新窗口起不来
-    await releaseProfile(account.id);
-    const port = viewerPort(account.id);
+    // 仅清除这个查看器遗留的 profile 进程。后台任务有自己的浏览器，不随查看器重启。
+    await killProfileBrowsers(account.id);
+    const port = await availableViewerPort(account.id);
     fs.mkdirSync(path.join(p.state, "viewer"), { recursive: true });
     fs.writeFileSync(path.join(p.state, "viewer", "status.json"), JSON.stringify({ state: "starting", updatedAt: new Date().toISOString() }));
     const child = spawn(process.execPath, [VIEWER_SCRIPT, p.state, account.id, String(port), providerOf(account).siteUrl, providerOf(account).name], {
         cwd: p.work,
-        env: { ...process.env, DBB_STATE_DIR: p.state },
-        windowsHide: false,
+        env: { ...process.env, DBB_STATE_DIR: p.state, DBB_VIEWER_MINIMIZED: minimized ? "1" : "0" },
+        windowsHide: true,
     });
     viewerProcesses.set(account.id, { child, pid: child.pid, port });
-    child.on("exit", () => viewerProcesses.delete(account.id));
-    return { reused: false, port };
+    child.once("error", () => {
+        if (viewerProcesses.get(account.id)?.child !== child) return;
+        viewerProcesses.delete(account.id);
+        try {
+            fs.writeFileSync(path.join(p.state, "viewer", "status.json"), JSON.stringify({ accountId: account.id, state: "error", message: "浏览器查看器进程启动失败" }));
+        } catch { /* 状态文件不可写时，由桥接返回窗口未就绪 */ }
+    });
+    child.on("exit", () => {
+        if (viewerProcesses.get(account.id)?.child === child) viewerProcesses.delete(account.id);
+    });
 }
 
 /** 关闭查看器，给生成任务腾出 profile。 */
@@ -494,7 +509,10 @@ async function closeViewer(accountId) {
     const entry = viewerProcesses.get(accountId);
     const p = accountPaths(accountId);
     const statusFile = path.join(p.state, "viewer", "status.json");
-    if (entry) {
+    const tracked = entry && ((entry.child && !entry.child.killed) || pidAlive(entry.pid));
+    // 桥接重启过就没有子进程句柄了：靠 status 里的 pid 或调试端口认领还开着的窗口
+    if (!tracked && !pidAlive(readViewerStatus(accountId).pid) && !(await viewerAlive(accountId))) return;
+    if (tracked) {
         try {
             if (fs.existsSync(statusFile)) {
                 const status = JSON.parse(fs.readFileSync(statusFile, "utf8"));
@@ -507,8 +525,27 @@ async function closeViewer(accountId) {
         }
         viewerProcesses.delete(accountId);
         await new Promise((resolve) => setTimeout(resolve, 1500));
+        return;
+    }
+    // 认领回来的窗口没有子进程句柄，只能按 profile 杀掉占用它的浏览器进程
+    await killProfileBrowsers(accountId);
+    try {
+        if (fs.existsSync(statusFile)) {
+            const status = JSON.parse(fs.readFileSync(statusFile, "utf8"));
+            fs.writeFileSync(statusFile, JSON.stringify({ ...status, state: "closed", message: "已关闭" }));
+        }
+    } catch {
+        /* 忽略 */
     }
 }
+
+/** 这个账号是不是还有活要干（正在跑的 + 排队中的）：有活就不能关它的窗口。 */
+function accountHasWork(accountId) {
+    if (videoUpgrades.hasActiveAccount(accountId)) return true;
+    if ((activeJobs.get(accountId) || 0) > 0) return true;
+    return (ACCOUNT_QUEUES.get(accountId) || []).some((job) => job.status === "queued" && !job.cancelRequested);
+}
+
 
 /* --------------------------------- 基础工具 --------------------------------- */
 
@@ -575,7 +612,7 @@ function readBody(req, limit = 512 * 1024 * 1024) {
 }
 
 async function readJsonBody(req) {
-    const buffer = await readBody(req, 8 * 1024 * 1024);
+    const buffer = req.bridgeBody ?? await readBody(req, 8 * 1024 * 1024);
     if (!buffer.length) return {};
     return JSON.parse(buffer.toString("utf8"));
 }
@@ -584,20 +621,23 @@ async function readJsonBody(req) {
 
 const runningByAccount = new Map(); // accountId -> 当前并发任务数（健康检查用）
 const activeJobs = new Map(); // accountId -> 正在跑的任务数（并发槽位）
-// 同账号并发：默认不设上限（一个任务一个标签页，账号窗口内多标签并行）。
+// 用户显式选择并发的图片/视频任务独立启动；默认排队模式使用下面的槽位配置。
 // 需要收紧时用 DOUBAO_MAX_PARALLEL=3 这种环境变量显式指定上限。
+// 同账号默认安全串行（1 个任务），避免豆包把并发标签页合并进同一个会话导致串产物；
+// 需要同账号并发时用 DOUBAO_MAX_PARALLEL 显式放开，不同账号之间始终并行。
 const MAX_JOBS_PER_ACCOUNT = (() => {
-    const configured = Number(process.env.DOUBAO_MAX_PARALLEL || 0);
-    return Number.isFinite(configured) && configured > 0 ? Math.floor(configured) : Number.POSITIVE_INFINITY;
+    const configured = Number(process.env.DOUBAO_MAX_PARALLEL || 1);
+    if (!Number.isFinite(configured) || configured < 1) return 1;
+    return Math.floor(configured);
 })();
 // 豆包因套餐/额度拒绝创作的说法：命中就记在账号上，号池直接标红
 const QUOTA_REFUSAL_RE = /升级正式订阅|体验套餐|体验额度|免费体验|不可用于创作|次数已用完|额度不足|额度已用尽|无可用额度|配额|余额不足|订阅|套餐|insufficient|quota|credit|subscription|upgrade|out of (credits|quota)|(reached|hit) (your|the) (daily )?limit|limit (has been )?reached/i;
 let roundRobinCursor = 0; // 轮询分配的当前位置
 
 /** 占一个并发槽位；满员返回 null（调用方直接拒绝，不排队）。返回的函数负责释放，重复调用安全。 */
-function acquireJobSlot(accountId) {
+function acquireJobSlot(accountId, parallel = false) {
     const used = activeJobs.get(accountId) || 0;
-    if (used >= MAX_JOBS_PER_ACCOUNT) return null;
+    if (!parallel && used >= MAX_JOBS_PER_ACCOUNT) return null;
     activeJobs.set(accountId, used + 1);
     runningByAccount.set(accountId, (runningByAccount.get(accountId) || 0) + 1);
     runtimeOf(accountId).busy = true;
@@ -617,10 +657,10 @@ function acquireJobSlot(accountId) {
 
 // 同一个账号的窗口准备过程要合并：并发任务同时发现窗口没开会各自开一次，profile 只能被一个 Edge 占用
 const viewerPreparing = new Map(); // accountId -> Promise
-function ensureViewerOnce(account) {
+function ensureViewerOnce(account, foreground = false) {
     const pending = viewerPreparing.get(account.id);
     if (pending) return pending;
-    const promise = ensureViewer(account).finally(() => viewerPreparing.delete(account.id));
+    const promise = ensureViewer(account, foreground).finally(() => viewerPreparing.delete(account.id));
     viewerPreparing.set(account.id, promise);
     return promise;
 }
@@ -717,6 +757,7 @@ function pickAccountByMode(mode, preferredAccountId, capability = "", provider =
 
 /** 给账号状态目录补 dbb 依赖（playwright-core）；模板不存在时交给 dbb 自己报错。 */
 function ensureDeps(accountId) {
+    if (process.env.DBB_PLAYWRIGHT_ENTRY) return;
     const p = ensureAccountDirs(accountId);
     const entry = path.join(p.state, "deps", "node_modules", "playwright-core", "index.js");
     if (fs.existsSync(entry)) return;
@@ -1020,7 +1061,7 @@ function startQrHelper(account) {
     const imgFile = path.join(dir, "qr.png");
     // 扫码拿到的 cookies 先落临时文件；只有注入并在浏览器里验证通过，才写真正的 storage-state.json
     const cookiesFile = path.join(dir, "cookies.json");
-    const viaBrowser = site.id !== DEFAULT_PROVIDER;
+    const viaBrowser = Boolean(desktopKey) || site.id !== DEFAULT_PROVIDER;
     writeQrStatus(account.id, { state: "starting", message: `正在向${site.name}申请二维码…` });
 
     if (viaBrowser) {
@@ -1043,6 +1084,7 @@ function startQrHelper(account) {
     let finished = false;
 
     const handleLine = async (line) => {
+        if (qrProcesses.get(account.id) !== child || readQrStatus(account.id).state === "cancel") return;
         let payload;
         try {
             payload = JSON.parse(line);
@@ -1051,7 +1093,7 @@ function startQrHelper(account) {
         }
         if (payload.type === "qr" && payload.base64) {
             fs.writeFileSync(imgFile, Buffer.from(payload.base64, "base64"));
-            writeQrStatus(account.id, { state: "waiting", message: `请用手机${site.name} App 扫码并在手机上确认` });
+            writeQrStatus(account.id, { state: "waiting", shot: String(Date.now()), message: `请用手机${site.name} App 扫码并在手机上确认` });
             return;
         }
         if (payload.type === "status") {
@@ -1122,12 +1164,13 @@ function startQrHelper(account) {
     });
     child.stderr.on("data", (chunk) => {
         const text = chunk.toString("utf8").trim();
-        if (text) writeQrStatus(account.id, { state: readQrStatus(account.id).state === "logged_in" ? "logged_in" : "error", message: text.slice(0, 300) });
+        if (text) console.warn(`[${site.name}扫码] ${text.slice(0, 300)}`);
     });
     child.on("exit", () => {
+        if (qrProcesses.get(account.id) !== child) return;
         qrProcesses.delete(account.id);
         const status = readQrStatus(account.id);
-        if (!finished && status.state !== "logged_in") writeQrStatus(account.id, { state: "closed", message: "扫码进程已退出" });
+        if (!finished && !["logged_in", "cancel"].includes(status.state)) writeQrStatus(account.id, { state: "closed", message: "扫码进程已退出" });
     });
     return child;
 }
@@ -1138,10 +1181,6 @@ const jobs = new Map();
 const jobOrder = [];
 let queue = Promise.resolve();
 
-function newJobId() {
-    return `job-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-}
-
 function listJobs(limit = 50, nodeId = null) {
     // 先按 nodeId 过滤再截断 limit：否则同节点稍早的任务会被其他节点的新任务挤出结果集。
     const ids = nodeId ? jobOrder.filter((id) => jobs.get(id)?.nodeId === nodeId).slice(-limit).reverse() : jobOrder.slice(-limit).reverse();
@@ -1150,6 +1189,7 @@ function listJobs(limit = 50, nodeId = null) {
             if (!job) return null;
             return {
                 id: job.id,
+                requestId: job.requestId ?? null,
                 nodeId: job.nodeId || null,
                 accountId: job.accountId,
                 accountName: job.accountName,
@@ -1179,10 +1219,30 @@ function listJobs(limit = 50, nodeId = null) {
 }
 
 async function runJob(job) {
+    const authorize = operation => device.authorize(job.id, operation, job.id, undefined, job.leaseToken);
+    try { job.leaseToken = (await authorize("start")).leaseToken; }
+    catch {
+        job.status = "failed"; job.stage = "failed";
+        job.error = {reason:"AUTH_REVOKED",message:"任务授权已失效"};
+        job.finishedAt = new Date().toISOString();
+        return;
+    }
+    let checking = false;
+    const heartbeat = setInterval(async () => {
+        if (checking || job.status === "failed" || job.status === "succeeded") return;
+        checking = true;
+        try { await authorize("heartbeat"); }
+        catch {
+            job.cancelRequested = true;
+            killProcessTree(job.runnerPid);
+        } finally { checking = false; }
+    }, 4000);
     job.stage = "starting_browser";
     job.stageTimestamps = { ...(job.stageTimestamps || {}), starting_browser: new Date().toISOString() };
     const account = findAccount(job.accountId);
     if (!account) {
+        clearInterval(heartbeat);
+        await authorize("fail").catch(() => {});
         job.status = "failed";
         job.error = { reason: "ACCOUNT_MISSING", message: "账号不存在" };
         job.finishedAt = new Date().toISOString();
@@ -1206,13 +1266,12 @@ async function runJob(job) {
         // 严格一个号一个窗口：窗口准备合并成一次，并发任务共用结果
         const viewerReady = await ensureViewerOnce(account);
         if (!viewerReady) {
-            // 窗口没起来就别启动生成器：它会自己开一个没登录的空窗口，用户看到的就是
-            // 「浏览器新开了窗口，但任务一直没发出去」。这里直接失败，并说清怎么处理。
             job.status = "failed";
             job.stage = "failed";
+            const status = readViewerStatus(account.id);
             job.error = {
                 reason: "VIEWER_NOT_READY",
-                message: `${siteName}窗口没能打开（可能被关闭、端口被占用或登录态失效），请在左侧账号池重新打开该账号后重试`,
+                message: status.state === "error" ? status.message : `${siteName}窗口未就绪，请检查该账号的窗口与登录状态`,
             };
             job.finishedAt = new Date().toISOString();
             return;
@@ -1243,6 +1302,7 @@ async function runJob(job) {
             specFile,
             JSON.stringify({
                 jobId: job.id,
+                accountId: account.id,
                 capability: job.capability,
                 // 站点决定执行器去哪个网页操作：豆包 / Dola 共用同一套执行器
                 provider: site.id,
@@ -1256,9 +1316,13 @@ async function runJob(job) {
                 duration,
                 // 画布要几张：产物多了也只回传这么多
                 count,
+                // 清晰度（720p / 1080p）：只有画布显式选了才传，执行器负责设到面板并读回校验
+                resolution: appliedParams.resolution || null,
                 attachments: job.attachments,
                 mode: job.mode,
                 expectedArtifactKind: job.expectedArtifactKind || null,
+                backgroundWorker: Boolean(desktopKey),
+    authorizeExecution: (op, action, lease) => device.authorize(op.source.jobId, action, op.id, undefined, lease.leaseToken, {childLeaseToken:lease.childLeaseToken}),
                 requestedParams: job.requestedParams,
                 appliedParams: job.appliedParams,
                 unsupportedParams: job.unsupportedParams,
@@ -1266,10 +1330,19 @@ async function runJob(job) {
         );
 
         const started = Date.now();
+        await authorize("heartbeat");
+        if (job.cancelRequested) throw Error("任务授权已失效");
         const child = spawn(process.execPath, [RUNNER_SCRIPT, p.state, specFile], {
+            stdio:["ignore","pipe","pipe","ipc"],
             cwd: p.work,
             env: { ...dbbEnv(account.id) },
-            windowsHide: false,
+            windowsHide: true,
+        });
+        child.on("message", async message => {
+            if (message?.type !== "verify-task" || !Number.isSafeInteger(message.id)) return;
+            let ok = false;
+            try { await authorize("heartbeat"); ok = !job.cancelRequested; } catch { /* revoked or unavailable */ }
+            if (child.connected) child.send({type:"task-verified",id:message.id,ok}, () => {});
         });
         job.runnerPid = child.pid;
         if (!runnerProcesses.has(account.id)) runnerProcesses.set(account.id, new Set());
@@ -1287,9 +1360,16 @@ async function runJob(job) {
         let settled = false;
         let timer;
         let timedOut = false; // 标记是否因超时被 kill
-        const finish = (payload, killChild = false) => {
+        const finish = async (payload, killChild = false) => {
             if (settled) return;
             settled = true;
+            if (payload?.ok) {
+                const hasResult = payload.files?.length || (job.expectedArtifactKind === "text" && payload.text?.trim());
+                if (hasResult) {
+                    try { await authorize("deliver"); }
+                    catch { payload = {ok:false,error:{reason:"AUTH_REVOKED",message:"授权失效，已隔离产物"}}; }
+                }
+            }
             // 用户取消优先：即使 Runner 随后正常吐了 result，也不能把任务改回 succeeded。
             if (job.cancelRequested) payload = { ok: false, error: { reason: "CANCELED", message: "用户取消" } };
             if (timer) clearTimeout(timer);
@@ -1306,7 +1386,8 @@ async function runJob(job) {
             if (runnerByJob.get(job.id) === child) runnerByJob.delete(job.id);
             job.elapsedMs = Date.now() - started;
             job.finishedAt = new Date().toISOString();
-            job.stage = job.status; // 成功/失败/取消 都以最终状态为准
+            // Runner 实际回复了几轮「确认，开始生成」：用于验收确认轮是否真的发生，不能只留 null。
+            if (Number.isInteger(payload?.confirmRounds)) job.confirmRounds = payload.confirmRounds;
             if (payload?.ok) {
                 const files = (payload.files || []).map((file, index) => ({
                     // index 用数组下标：前端就是按它拼 /files/:index，必须和数组位置一致
@@ -1319,6 +1400,7 @@ async function runJob(job) {
                     kind: file.kind || "file",
                     contentType: file.contentType || null,
                     sha256: file.sha256 || null,
+                    videoSource: file.videoSource || null,
                 }));
                 job.files = files;
                 // 落盘索引：桥接重启后画布上的老节点还能拿到同一个文件（否则 404 → 播放器报格式不支持）
@@ -1338,8 +1420,10 @@ async function runJob(job) {
                 resultResolve(payload);
             } else {
                 job.status = "failed";
+                job.stage = "failed";
                 // 执行器 ok:false 时必须带 error；真没带说明是进程自己没了，别把原因说成「生成器异常退出」
                 job.error = payload?.error || { reason: "NO_ARTIFACT", message: "生成器没有返回可用产物" };
+                job.progress = job.error.message;
                 // 额度不足（或明确拒绝但文案带额度/订阅字样）：按能力记在账号上，前端号池据此标红
                 const quotaHit = job.error.reason === "QUOTA_EXCEEDED" || (job.error.reason === "DOUBAO_REFUSED" && QUOTA_REFUSAL_RE.test(String(job.error.message || "")));
                 if (quotaHit) {
@@ -1364,8 +1448,10 @@ async function runJob(job) {
             if (payload.type === "progress") {
                 job.stderrLines.push(payload.message);
                 if (job.stderrLines.length > 40) job.stderrLines.shift();
-                job.progress = String(payload.message).slice(0, 160);
-                applyJobStage(job, payload.message);
+                if (!settled) {
+                    job.progress = String(payload.message).slice(0, 160);
+                    applyJobStage(job, payload.message);
+                }
             }
             if (payload.type === "result") finish(payload);
         };
@@ -1383,8 +1469,10 @@ async function runJob(job) {
             if (!text) return;
             job.stderrLines.push(text);
             if (job.stderrLines.length > 40) job.stderrLines.shift();
-            job.progress = text.slice(0, 160);
-            applyJobStage(job, text);
+            if (!settled) {
+                job.progress = text.slice(0, 160);
+                applyJobStage(job, text);
+            }
         });
         child.on("error", (err) => {
             finish({ ok: false, error: { reason: "SPAWN_ERROR", message: `生成器进程错误: ${err.message}` } }, true);
@@ -1419,9 +1507,14 @@ async function runJob(job) {
         await resultPromise;
     } catch (error) {
         job.status = "failed";
+        job.stage = "failed";
         // finish() 里已经写好了具体原因（NO_ARTIFACT / TIMEOUT / EXIT_x），不要覆盖成笼统的 RUNNER_ERROR
         if (!job.error) job.error = { reason: "RUNNER_ERROR", message: error instanceof Error ? error.message : String(error) };
+        job.progress = job.error.message;
         job.finishedAt = new Date().toISOString();
+    } finally {
+        clearInterval(heartbeat);
+        if (job.status === "failed") await authorize("fail").catch(() => {});
     }
 }
 
@@ -1429,7 +1522,7 @@ async function runJob(job) {
 // 只做映射，不改原有 status 语义（queued / running / succeeded / failed 保持不变）。
 const STAGE_RULES = [
     [/发送提示词/, "submitting"],
-    [/等待产物/, "generating"],
+    [/等待产物|查询原会话产物/, "generating"],
     [/候选：|正在下载/, "downloading"],
     [/产物就绪/, "collecting"],
     [/下载完成|任务结束/, "returning"],
@@ -1445,16 +1538,80 @@ function applyJobStage(job, message) {
     }
 }
 
-function enqueue(job, releaseSlot) {
-    // 同账号可并发：槽位在创建任务时已经占好，这里立即开跑，不排队
-    return runJob(job)
-        .catch(() => undefined)
-        .finally(() => releaseSlot?.());
+// 账号级 FIFO 队列：槽位不够就排队（不拒绝），槽位释放后自动跑下一个。
+// 排队中的任务可以取消（取消后 status 变 failed，pump 时会跳过）。
+const ACCOUNT_QUEUES = new Map();
+
+function pumpAccount(accountId) {
+    for (;;) {
+        const pending = (ACCOUNT_QUEUES.get(accountId) || []).filter((item) => item.status === "queued" && !item.cancelRequested);
+        if (!pending.length) {
+            ACCOUNT_QUEUES.delete(accountId);
+            return;
+        }
+        ACCOUNT_QUEUES.set(accountId, pending);
+        const index = pending.findIndex((item) => item.executionMode === "parallel");
+        const job = pending[index < 0 ? 0 : index];
+        const release = acquireJobSlot(accountId, job.executionMode === "parallel");
+        if (!release) return; // 槽位满，等当前任务结束时再 pump
+        pending.splice(index < 0 ? 0 : index, 1);
+        if (!pending.length) ACCOUNT_QUEUES.delete(accountId);
+        else ACCOUNT_QUEUES.set(accountId, pending);
+        job.status = "running";
+        job.stage = "starting_browser";
+        job.stageTimestamps = { ...(job.stageTimestamps || {}), starting_browser: new Date().toISOString() };
+        job.startedAt = job.startedAt || new Date().toISOString();
+        void runJob(job)
+            .catch(() => undefined)
+            .finally(() => {
+                release();
+                pumpAccount(accountId);
+            });
+    }
+}
+
+function enqueue(job) {
+    const queue = ACCOUNT_QUEUES.get(job.accountId) || [];
+    queue.push(job);
+    ACCOUNT_QUEUES.set(job.accountId, queue);
+    job.status = "queued";
+    job.stage = "queued";
+    job.queuePosition = queue.length;
+    pumpAccount(job.accountId);
 }
 
 /* ---------------------------------- HTTP 路由 -------------------------------- */
 
-const server = http.createServer(async (req, res) => {
+const videoUpgrades = createVideoUpgradeService({
+    root: ACCOUNTS_ROOT,
+    getSource: (id, index) => {
+        if (!jobIdSafe(id) || !Number.isInteger(index) || index < 0) return null;
+        return jobs.get(id)?.files?.[index]?.videoSource || null;
+    },
+    getOriginalFile: ({ jobId, assetId }) => {
+        if (!jobIdSafe(jobId)) return null;
+        return jobs.get(jobId)?.files?.find(file => file.videoSource?.assetId === assetId)?.path;
+    },
+    findAccount, accountPaths, ensureViewer: ensureViewerOnce, isLoggedIn,
+    backgroundWorker: Boolean(desktopKey),
+    authorizeExecution: (op, action, lease) => device.authorize(op.source.jobId, action, op.id, undefined, lease.leaseToken, {childLeaseToken:lease.childLeaseToken}),
+    ffmpeg: path.join(REPO, "vendor", "ffmpeg", process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg"),
+});
+
+async function authorizeRequest(req, operation, taskId, child, defer = false) {
+    const grant = req.headers["x-movra-bridge-grant"];
+    if (!device || !jobIdSafe(taskId) || req.headers["x-movra-bridge-task"] !== taskId || typeof grant !== "string" || !grant) {
+        throw Object.assign(Error("需要有效任务授权"), {status:403});
+    }
+    if (req.method === "POST" && !req.bridgeBody) req.bridgeBody = await readBody(req, operation === "upload" ? 128 * 1024 * 1024 : 8 * 1024 * 1024);
+    const body = operation === "upload" ? req.bridgeBody : req.bridgeBody?.toString("utf8") || "";
+    const requestTarget = requestUrl(req);
+    const resource = bridgeResource(req.method, requestTarget.pathname + requestTarget.search, body);
+    try { return await device.authorize(taskId, operation, resource, grant, undefined, child, defer); }
+    catch { throw Object.assign(Error("任务授权无效或已撤销"), {status:403}); }
+}
+
+async function handleRequest(req, res, viaPipe = false) {
     // 防 DNS rebinding：Host 必须是本机回环地址，否则浏览器里的恶意站点可以借域名解析到 127.0.0.1 操控账号。
     if (!hostHeaderAllowed(req)) return send(res, 403, { ok: false, error: "forbidden host" });
     const origin = typeof req.headers.origin === "string" ? req.headers.origin : "";
@@ -1465,22 +1622,58 @@ const server = http.createServer(async (req, res) => {
         res.setHeader("access-control-allow-origin", origin);
         res.setHeader("vary", "Origin");
         res.setHeader("access-control-allow-methods", "GET,POST,DELETE,OPTIONS");
-        res.setHeader("access-control-allow-headers", "content-type");
-    } else if (unsafe && !isLoopbackAddress(req.socket.remoteAddress)) {
+        res.setHeader("access-control-allow-headers", "content-type,range,x-movra-bridge-task,x-movra-bridge-grant");
+    } else if (unsafe && !viaPipe && !isLoopbackAddress(req.socket.remoteAddress)) {
         return send(res, 403, { ok: false, error: "forbidden" });
     }
     if (req.method === "OPTIONS") return send(res, 204, "");
-    const url = new URL(req.url || "/", `http://${req.headers.host || "127.0.0.1"}`);
+    const url = requestUrl(req);
+    if (!url) return send(res, 400, { ok: false });
     const parts = url.pathname.split("/").filter(Boolean);
     const api = parts[0] === "api" ? parts.slice(1) : null;
     if (!api) return send(res, 404, { ok: false, error: "not found" });
 
     try {
+        if (api[0] === "video-upgrades") {
+            if (api.length >= 2 && api[1] !== "options" && !videoUpgrades.hasCurrentSource(api[1])) {
+                return send(res, 404, { ok: false, error: "task not found" });
+            }
+            if (req.method === "POST" && (api[1] === "options" || api.length === 1)) {
+                req.bridgeBody = await readBody(req, 8 * 1024 * 1024);
+                const input = await readJsonBody(req);
+                if (api[1] === "options") {
+                    await authorizeRequest(req,"upgrade-options",input.jobId);
+                    return send(res,200,{ok:true,options:await videoUpgrades.options(input)});
+                }
+                const childId = videoUpgrades.childIdFor(input);
+                const lease = await authorizeRequest(req,"upgrade-submit",input.jobId,{childId});
+                return send(res,200,{ok:true,task:videoUpgrades.create(input,lease)});
+            }
+            if (api.length >= 2 && req.method === "POST" && api[2] === "resume") {
+                const parent = videoUpgrades.get(api[1]).source.jobId;
+                const lease = await authorizeRequest(req,"upgrade-resume",parent,{childId:api[1]});
+                return send(res,200,{ok:true,task:videoUpgrades.resume(api[1],lease)});
+            }
+            if (req.method === "GET" && api.length === 2) {
+                const task = videoUpgrades.get(api[1]);
+                await authorizeRequest(req,"upgrade-status",task.source.jobId);
+                return send(res,200,{ok:true,task});
+            }
+            if (req.method === "GET" && api[2] === "file") {
+                const task = videoUpgrades.get(api[1]);
+                await authorizeRequest(req,"upgrade-file",task.source.jobId);
+                if (task.status !== "succeeded") return send(res, 409, { ok: false, error: "高清结果尚未核实" });
+                res.writeHead(200, { "content-type": "video/mp4", "content-length": fs.statSync(task.result.path).size, ...fileCorsHeaders(req) });
+                return fs.createReadStream(task.result.path).pipe(res);
+            }
+            return send(res, 404, { ok: false, error: "not found" });
+        }
         // GET /api/health
         if (api[0] === "health" && req.method === "GET") {
             return send(res, 200, {
                 ok: true,
                 service: "doubao-bridge",
+                bridgeDeviceId: device?.deviceId ?? null,
                 cli: CLI,
                 cliExists: fs.existsSync(CLI),
                 accounts: readAccounts().length,
@@ -1489,6 +1682,61 @@ const server = http.createServer(async (req, res) => {
         }
 
         // GET /api/accounts?provider=dola —— 不传 provider 时返回全部（前端要按站点分组展示）
+        // GET /api/model-catalog —— 统一模型注册中心（Browser Bridge 渠道）
+        // 模型、比例、时长、清晰度全部来自账号态里真实探测到的面板能力（image-caps / video-caps），
+        // 面板没有的选项就标 supported:false，前端据此隐藏，不在代码里臆造。
+        if (api[0] === "model-catalog" && req.method === "GET") {
+            const accounts = readAccounts();
+            const providers = ["doubao", "dola"].map((providerId) => {
+                const site = PROVIDERS[providerId];
+                const mine = accounts.filter((item) => (item.provider || "doubao") === providerId);
+                const readCaps = (file) => {
+                    for (const account of mine) {
+                        try {
+                            return JSON.parse(fs.readFileSync(path.join(ensureAccountDirs(account.id).state, file), "utf8"));
+                        } catch {
+                            /* 这个账号还没探测过，换下一个 */
+                        }
+                    }
+                    return null;
+                };
+                const video = readCaps("video-caps.json");
+                const image = readCaps("image-caps.json");
+                return {
+                    provider: providerId,
+                    name: site.name,
+                    channel: "bridge",
+                    capabilities: {
+                        image: image && image.ok ? {
+                            models: image.model?.options || [],
+                            parameters: {
+                                ratio: { type: "enum", options: image.ratio?.options || [], default: image.ratio?.current || "自动" },
+                            },
+                            defaults: { ratio: image.ratio?.current || "自动" },
+                        } : null,
+                        video: video && video.ok ? {
+                            models: video.model?.options || [],
+                            parameters: {
+                                ratio: { type: "enum", options: video.ratio?.options || [], default: video.ratio?.current || "自动" },
+                                duration: { type: "range", min: video.duration?.min ?? 4, max: video.duration?.max ?? 15, default: video.duration?.current ?? 5 },
+                                resolution: video.resolution?.supported
+                                    ? { type: "enum", options: video.resolution.options || [], default: video.resolution.current || null }
+                                    : { type: "enum", supported: false, options: [] },
+                            },
+                            defaults: {
+                                ratio: video.ratio?.current || "自动",
+                                duration: video.duration?.current ?? 5,
+                                ...(video.resolution?.supported ? { resolution: video.resolution.current || null } : {}),
+                            },
+                        } : null,
+                        text: { models: ["对话"], parameters: {}, defaults: {} },
+                    },
+                    probedAt: video?.readAt || image?.readAt || null,
+                };
+            });
+            return send(res, 200, { ok: true, providers });
+        }
+
         if (api[0] === "accounts" && api.length === 1 && req.method === "GET") {
             pruneStaleQuotaBlocks();
             const provider = String(url.searchParams.get("provider") || "");
@@ -1518,7 +1766,7 @@ const server = http.createServer(async (req, res) => {
 
             // DELETE /api/accounts/:id
             if (!action && req.method === "DELETE") {
-                if (runtimeOf(account.id).busy) return send(res, 409, { ok: false, error: "该账号有任务正在运行，先等它结束" });
+                if (accountHasWork(account.id)) return send(res, 409, { ok: false, error: "该账号有任务正在运行，先等它结束" });
                 const p = accountPaths(account.id);
                 fs.rmSync(p.base, { recursive: true, force: true });
                 writeAccounts(readAccounts().filter((a) => a.id !== account.id));
@@ -1559,19 +1807,29 @@ const server = http.createServer(async (req, res) => {
 
             // POST /api/accounts/:id/open —— 打开/前置该账号唯一的豆包窗口
             if (action === "open" && api.length === 3 && req.method === "POST") {
-                if (runtimeOf(account.id).busy) return send(res, 409, { ok: false, error: "该账号正在生成，窗口由生成任务占用" });
-                const result = await openViewer(account);
-                return send(res, 200, { ok: true, ...result });
+                if (qrProcesses.has(account.id) || qrStarting.has(account.id) || windowProcesses.has(account.id)) {
+                    return send(res, 409, { ok: false, error: "该账号正在登录，请先完成扫码" });
+                }
+                const ready = await ensureViewerOnce(account, true);
+                if (!ready) {
+                    const status = readViewerStatus(account.id);
+                    return send(res, 503, { ok: false, error: status.state === "error" ? status.message : "该账号的浏览器窗口未就绪" });
+                }
+                const focused = await focusViewer(account.id);
+                if (!focused) return send(res, 503, { ok: false, error: "该账号的浏览器窗口未能切到前台" });
+                return send(res, 200, { ok: true, reused: true, focused, port: viewerPort(account.id) });
             }
 
             // POST /api/accounts/:id/close —— 关闭该账号的豆包窗口
             if (action === "close" && api.length === 3 && req.method === "POST") {
+                if (accountHasWork(account.id)) return send(res, 409, { ok: false, error: "该账号仍有任务，暂不能关闭查看窗口" });
                 await closeViewer(account.id);
                 return send(res, 200, { ok: true });
             }
 
             // POST /api/accounts/:id/release —— 强制释放 profile（卡住时的手动兜底）
             if (action === "release" && api.length === 3 && req.method === "POST") {
+                if (accountHasWork(account.id)) return send(res, 409, { ok: false, error: "该账号仍有任务，暂不能释放浏览器" });
                 const freed = await releaseProfile(account.id);
                 return send(res, 200, { ok: true, freed });
             }
@@ -1579,7 +1837,7 @@ const server = http.createServer(async (req, res) => {
             // GET /api/accounts/:id/open/status
             if (action === "open" && api[3] === "status" && req.method === "GET") {
                 const entry = viewerProcesses.get(account.id);
-                return send(res, 200, { ok: true, running: Boolean(entry && !entry.child.killed), status: readViewerStatus(account.id) });
+                return send(res, 200, { ok: true, running: Boolean(entry && (entry.child ? !entry.child.killed : pidAlive(entry.pid))), status: readViewerStatus(account.id) });
             }
 
             // POST /api/accounts/:id/window-login —— 打开登录窗口，窗口不会自己关
@@ -1602,21 +1860,37 @@ const server = http.createServer(async (req, res) => {
             }
 
             // POST /api/accounts/:id/qr-login —— 应用内扫码：向该账号所属站点申请二维码，图片回传给前端
-            if (action === "qr-login" && req.method === "POST") {
+            if (action === "qr-login" && api.length === 3 && req.method === "POST") {
+                const { refresh } = await readJsonBody(req);
+                if (accountHasWork(account.id) || viewerPreparing.has(account.id) || windowProcesses.has(account.id)) {
+                    return send(res, 409, { ok: false, error: "该账号正在执行任务或打开窗口，请稍后扫码" });
+                }
+                if (qrStarting.has(account.id)) return send(res, 200, { ok: true, started: true });
                 const existing = qrProcesses.get(account.id);
-                if (existing && !existing.killed) {
-                    // 再次点击视为「换一张二维码」：结束上一次再重新申请
-                    existing.kill();
-                    qrProcesses.delete(account.id);
+                if (existing && !existing.killed && refresh !== true) {
+                    // 已有申请仍在进行时共享二维码，避免重复启动抢占 profile。
+                    return send(res, 200, { ok: true, started: true });
                 }
                 const site = providerOf(account);
-                if (site.id === DEFAULT_PROVIDER && !fs.existsSync(PYTHON_BIN)) {
+                const viaBrowser = Boolean(desktopKey) || site.id !== DEFAULT_PROVIDER;
+                if (!viaBrowser && !fs.existsSync(PYTHON_BIN)) {
                     return send(res, 500, { ok: false, error: `找不到 Python：${PYTHON_BIN}（豆包扫码登录依赖 .doubao-venv，请确认它已存在）` });
                 }
                 // 浏览器扫码要用账号 profile：先把查看窗口收起来，否则 profile 被占用会起不来
-                if (site.id !== DEFAULT_PROVIDER) await closeViewer(account.id);
-                fs.rmSync(path.join(accountPaths(account.id).state, "login-qr", "qr.png"), { force: true });
-                startQrHelper(account);
+                qrStarting.add(account.id);
+                try {
+                    if (existing && existing.exitCode === null && existing.signalCode === null) {
+                        const ended = once(existing, "exit");
+                        existing.kill();
+                        await ended;
+                        if (viaBrowser) await killProfileBrowsers(account.id);
+                    }
+                    if (viaBrowser) await closeViewer(account.id);
+                    fs.rmSync(path.join(accountPaths(account.id).state, "login-qr", "qr.png"), { force: true });
+                    startQrHelper(account);
+                } finally {
+                    qrStarting.delete(account.id);
+                }
                 return send(res, 200, { ok: true, started: true });
             }
 
@@ -1652,6 +1926,7 @@ const server = http.createServer(async (req, res) => {
                 const statusFile = path.join(p.state, "login-qr", "status.json");
                 fs.mkdirSync(path.dirname(statusFile), { recursive: true });
                 fs.writeFileSync(statusFile, JSON.stringify({ state: "cancel", updatedAt: new Date().toISOString() }));
+                qrProcesses.get(account.id)?.kill();
                 return send(res, 200, { ok: true });
             }
 
@@ -1803,20 +2078,27 @@ const server = http.createServer(async (req, res) => {
             const account = findAccount(accountId);
             if (!account) return send(res, 404, { ok: false, error: "账号不存在" });
             const name = path.basename(url.searchParams.get("name") || `upload-${Date.now()}`);
-            const buffer = await readBody(req, 128 * 1024 * 1024);
-            const p = ensureAccountDirs(account.id);
-            const target = path.join(p.uploads, `${Date.now()}-${name}`);
+            const taskId = req.headers["x-movra-bridge-task"];
+            await authorizeRequest(req, "upload", taskId);
+            const buffer = req.bridgeBody;
+            const directory = path.join(ensureAccountDirs(account.id).uploads, taskId);
+            fs.mkdirSync(directory,{recursive:true});
+            const target = path.join(directory, `${randomUUID()}-${name}`);
             fs.writeFileSync(target, buffer);
             return send(res, 200, { ok: true, path: target, bytes: buffer.length, name });
         }
 
         // POST /api/jobs
         if (api[0] === "jobs" && api.length === 1 && req.method === "POST") {
+            const taskId = req.headers["x-movra-bridge-task"];
+            const redeem = await authorizeRequest(req, "create", taskId, undefined, true);
             const body = await readJsonBody(req);
             const prompt = String(body.prompt || "").trim();
             if (!prompt) return send(res, 400, { ok: false, error: "提示词不能为空" });
 
-            // 账号调度：manual 模式必须使用用户明确选定的账号；auto 模式才按顺序轮询。
+            const existing = jobs.get(taskId);
+            if (existing) return send(res,409,{ok:false,error:"任务已登记，请读取当前任务状态"});
+
             // provider 由模型决定（豆包模型 / Dola 模型），保证不会拿豆包账号去跑 Dola 模型。
             const mode = String(body.accountSelectionMode || "manual");
             const capability = String(body.capability || VIDEO_CAPABILITY);
@@ -1831,10 +2113,20 @@ const server = http.createServer(async (req, res) => {
             const account = accountResult.account;
             // 注意：不检查 busy/并发——并发槽位在下面统一占用
             const rawAttachments = (Array.isArray(body.attachments) ? body.attachments : []).map(String).filter(Boolean);
-            const attachments = rawAttachments.filter((file) => fs.existsSync(file));
+            const uploadRoot = path.join(fs.realpathSync(ensureAccountDirs(account.id).uploads), taskId);
+            const attachments = rawAttachments.flatMap((file) => {
+                try {
+                    const resolved = fs.realpathSync(file);
+                    const relative = path.relative(uploadRoot, resolved);
+                    if (!relative || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative) || !fs.statSync(resolved).isFile()) return [];
+                    return [resolved];
+                } catch {
+                    return [];
+                }
+            });
             // 参考素材缺失不能静默丢掉：否则前端以为按参考图/视频提交，实际退化成纯文本生成。
             if (attachments.length !== rawAttachments.length) {
-                return send(res, 400, { ok: false, error: { reason: "ATTACHMENT_MISSING", message: "参考素材文件不存在，请重新上传后再生成" } });
+                return send(res, 400, { ok: false, error: { reason: "ATTACHMENT_MISSING", message: "参考素材不存在或不属于当前账号，请重新上传后再生成" } });
             }
             // P0: 新任务必须显式传 expectedArtifactKind，不允许用中文 capability 推断
             const expectedArtifactKind = String(body.expectedArtifactKind || "");
@@ -1852,7 +2144,10 @@ const server = http.createServer(async (req, res) => {
             };
             const unsupportedParams = [...split.unsupportedParams, ...normalized.unsupportedParams];
             const job = {
-                id: newJobId(),
+                id: taskId,
+                leaseToken: authority.leaseToken,
+                // 应用侧请求身份：用于把本次 job 与用户提交绑定，旧客户端可能不传
+                requestId: body.requestId ? String(body.requestId) : null,
                 // 发起这次生成的画布节点：结果必须回到这个节点
                 nodeId: body.nodeId ? String(body.nodeId) : null,
                 accountId: account.id,
@@ -1870,6 +2165,7 @@ const server = http.createServer(async (req, res) => {
                 provider: providerOf(account).id,
                 providerName: providerOf(account).name,
                 mode: String(body.mode || "text-to-video"),
+                executionMode: body.executionMode === "parallel" && ["image", "video"].includes(expectedArtifactKind) ? "parallel" : "serial",
                 expectedArtifactKind, // 明确期望产物类型：image / video
                 // 用户在节点里选的模型与参数：原样记录，是否被豆包采用由 actualParams（解析原文）说话
                 modelName,
@@ -1889,20 +2185,10 @@ const server = http.createServer(async (req, res) => {
                 text: "",
                 error: null,
             };
-            // 并发槽位：满员直接拒绝，不排队堆在内存里抢同一个窗口
-            const releaseSlot = acquireJobSlot(account.id);
-            if (!releaseSlot) {
-                return send(res, 429, {
-                    ok: false,
-                    error: {
-                        reason: "ACCOUNT_BUSY",
-                        message: `该账号已有 ${MAX_JOBS_PER_ACCOUNT} 个任务在并行执行，请稍后再试（可用 DOUBAO_MAX_PARALLEL 调整上限）`,
-                    },
-                });
-            }
+            // 排队模式等待槽位，用户选择并发的媒体任务直接启动。
             jobs.set(job.id, job);
             jobOrder.push(job.id);
-            void enqueue(job, releaseSlot);
+            enqueue(job);
             return send(res, 200, { ok: true, job: { id: job.id, status: job.status } });
         }
 
@@ -1910,7 +2196,10 @@ const server = http.createServer(async (req, res) => {
         if (api[0] === "jobs" && api.length === 1 && req.method === "GET") {
             const nodeId = url.searchParams.get("nodeId");
             const limit = Math.max(1, Math.min(1000, Number(url.searchParams.get("limit") || 50) || 50));
-            const list = listJobs(limit, nodeId);
+            const taskId = req.headers["x-movra-bridge-task"];
+            if (!taskId) return send(res,200,{ok:true,jobs:[]});
+            await authorizeRequest(req, "status", taskId);
+            const list = listJobs(limit, nodeId).filter(job => job.id === taskId);
             return send(res, 200, { ok: true, jobs: list });
         }
 
@@ -1918,6 +2207,7 @@ const server = http.createServer(async (req, res) => {
         if (api[0] === "jobs" && api.length === 3 && api[2] === "cancel" && req.method === "POST") {
             const job = jobs.get(api[1]);
             if (!job) return send(res, 404, { ok: false, error: "任务不存在" });
+            await authorizeRequest(req, "cancel", job.id);
             if (job.status === "succeeded" || job.status === "failed") return send(res, 200, { ok: true, canceled: false, status: job.status });
             job.cancelRequested = true;
             job.status = "failed";
@@ -1929,14 +2219,16 @@ const server = http.createServer(async (req, res) => {
 
         // GET /api/jobs/:id
         if (api[0] === "jobs" && api.length === 2 && req.method === "GET") {
-            const job = jobs.get(api[1]) || recoverJob(api[1]);
+            const job = jobs.get(api[1]);
             if (!job) return send(res, 404, { ok: false, error: "任务不存在" });
+            await authorizeRequest(req, "status", job.id);
             const summary = listJobs(1000).find((item) => item.id === job.id);
             return send(res, 200, {
                 ok: true,
                 job: {
                     ...(summary || {
                         id: job.id,
+                        requestId: job.requestId ?? null,
                         nodeId: job.nodeId ?? null,
                         accountId: job.accountId,
                         accountName: job.accountName,
@@ -1967,24 +2259,15 @@ const server = http.createServer(async (req, res) => {
 
         // GET /api/jobs/:id/files/:index —— 下载真实产物（支持 Range：视频边下边播 / 拖进度都要分段）
         if (api[0] === "jobs" && api[2] === "files" && api.length === 4 && req.method === "GET") {
-            const job = jobs.get(api[1]) || recoverJob(api[1]);
+            const job = jobs.get(api[1]);
             const index = Number(api[3]);
-            let file = job?.files?.[index];
-            // 内存里没有（桥接重启过 / 任务早被淘汰）：退回磁盘索引，再退回按 jobId 扫描下载目录
-            if ((!file || !fs.existsSync(file.path)) && Number.isInteger(index)) {
-                const persisted = readJobFiles(api[1]);
-                const fallback = Array.isArray(persisted) ? persisted[index] : null;
-                if (fallback?.path && fs.existsSync(fallback.path)) file = fallback;
-                else {
-                    const restored = recoverJob(api[1])?.files?.[index];
-                    if (restored?.path && fs.existsSync(restored.path)) file = restored;
-                }
-            }
+            const file = job?.files?.[index];
             if (!file || !fs.existsSync(file.path)) {
                 // 别让浏览器把 404 缓存住：文件补上之后画布刷新还能正常播
                 res.writeHead(404, { "cache-control": "no-store", ...fileCorsHeaders(req) });
                 return res.end("file not found");
             }
+            await authorizeRequest(req, "file", job.id);
             const stat = fs.statSync(file.path);
             const type = file.contentType || "application/octet-stream";
             const disposition = `attachment; filename="${encodeURIComponent(file.name)}"`;
@@ -2022,12 +2305,80 @@ const server = http.createServer(async (req, res) => {
 
         return send(res, 404, { ok: false, error: "unknown endpoint" });
     } catch (error) {
-        return send(res, 500, { ok: false, error: error instanceof Error ? error.message : String(error) });
+        return send(res, error.status === 403 ? 403 : 500, { ok: false, error: error instanceof Error ? error.message : String(error) });
     }
+}
+
+function sendDesktopIdentity(res, url) {
+    const challenge = url.searchParams.get("challenge") ?? "";
+    if (!/^[a-f0-9]{64}$/.test(challenge)) return send(res, 400, { ok: false });
+    return send(res, 200, { ok: true, version: desktopVersion, proof: identityProof(desktopKey, challenge, desktopVersion) });
+}
+
+const server = http.createServer((req, res) => {
+    if (!desktopKey) return void handleRequest(req, res);
+    if (!hostHeaderAllowed(req)) return send(res, 403, { ok: false });
+    const url = requestUrl(req);
+    if (!url) return send(res, 400, { ok: false });
+    if (req.method === "GET" && url.pathname === identityPath) {
+        return sendDesktopIdentity(res, url);
+    }
+    if (req.method === "GET" && url.pathname === "/api/health") {
+        return send(res, 200, { ok: true, service: "doubao-bridge", version: desktopVersion });
+    }
+    return send(res, 403, { ok: false, error: "请从离火桌面端访问内置桥接" });
 });
 
-server.listen(PORT, HOST, () => {
-    console.log(`[doubao-bridge] listening on http://${HOST}:${PORT}`);
-    console.log(`[doubao-bridge] cli: ${CLI}`);
-    console.log(`[doubao-bridge] accounts: ${ACCOUNTS_ROOT}`);
-});
+function prepareViewerPorts() {
+    for (const account of readAccounts()) {
+        try { viewerPort(account.id); }
+        catch { console.error("[doubao-bridge] 账号调试端口分配失败"); }
+    }
+}
+
+function listen() {
+    server.listen(PORT, HOST, () => console.log(`[doubao-bridge] listening on http://${HOST}:${PORT}`));
+}
+
+if (desktopPipe) {
+    const pipeServer = http.createServer((req, res) => {
+        if (!hostHeaderAllowed(req)) return send(res, 403, { ok: false });
+        const url = requestUrl(req);
+        if (!url) return send(res, 400, { ok: false });
+        if (req.method === "GET" && url.pathname === identityPath) return sendDesktopIdentity(res, url);
+        if (!sameSecret(desktopKey, req.headers["x-lihuo-bridge-key"])) return send(res, 403, { ok: false });
+        return void handleRequest(req, res, true);
+    });
+    // 桌面请求走私有通道，TCP 健康探针与独立桥接同端口时让位。
+    server.once("error", (error) => {
+        if (error.code !== "EADDRINUSE") process.exit(1);
+    });
+    pipeServer.once("error", () => process.exit(1));
+    process.once("disconnect", () => {
+        server.close();
+        pipeServer.close();
+        for (const child of [...qrProcesses.values(), ...windowProcesses.values(), ...[...runnerProcesses.values()].flatMap(set => [...set])]) {
+            if (child.exitCode === null) killProcessTree(child.pid);
+        }
+        void Promise.allSettled([...viewerProcesses].map(async ([id, { child }]) => {
+            if (!child) return killProfileBrowsers(id);
+            if (child.exitCode !== null || child.signalCode !== null) return;
+            const statusFile = path.join(accountPaths(id).state, "viewer", "status.json");
+            try {
+                const status = JSON.parse(fs.readFileSync(statusFile, "utf8"));
+                fs.writeFileSync(statusFile, JSON.stringify({ ...status, state: "closing" }));
+                await Promise.race([once(child, "exit"), new Promise(resolve => setTimeout(resolve, 8000))]);
+            } finally {
+                if (child.exitCode === null && child.signalCode === null) killProcessTree(child.pid);
+            }
+        })).finally(() => process.exit(0));
+    });
+    pipeServer.listen(desktopPipe, () => {
+        prepareViewerPorts();
+        if (process.connected) process.send({ type: "bridge-ready" });
+        listen();
+    });
+} else {
+    prepareViewerPorts();
+    listen();
+}

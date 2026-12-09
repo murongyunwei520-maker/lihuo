@@ -1,14 +1,19 @@
 import { useEffect, useState } from "react";
-import { App, Button, Drawer, Input, InputNumber, Modal, Segmented, Tag, Tooltip } from "antd";
-import { Camera, ChevronDown, Clapperboard, Columns3, Expand, Film, History, LayoutList, Lock, LockOpen, Pencil, RefreshCw, Rows3, WandSparkles } from "lucide-react";
+import { App, Button, Checkbox, Drawer, Input, InputNumber, Modal, Segmented, Tag, Tooltip } from "antd";
+import { Camera, Clapperboard, Columns3, Expand, Film, Image as ImageIcon, LayoutGrid, LayoutList, Lock, LockOpen, Pencil, RefreshCw, ShieldCheck, WandSparkles } from "lucide-react";
 
 import { productionAdmission } from "@/lib/studio/production-engine";
-import { applyStoryboardDraft, applyStoryboardSnapshot, copyStoryboardSnapshotToDraft, deleteStoryboardDraft, discardStoryboardSnapshot, enqueueProductionJobs, runEpisodeStoryboard, runStoryboardScene, runStoryboardShot, saveStoryboardDraft, saveStoryboardShotEdit, setShotLocked, setStoryboardLocked } from "@/lib/studio/production-actions";
+import { applyStoryboardDraft, copyStoryboardSnapshotToDraft, deleteStoryboardDraft, discardStoryboardSnapshot, enqueueProductionJobs, restoreStoryboardVersionSafe, runEpisodeStoryboard, runStoryboardScene, runStoryboardShot, saveStoryboardDraft, saveStoryboardShotEdit, setShotLocked, setStoryboardLocked, type Stage4ERestoreResult } from "@/lib/studio/production-actions";
 import { snapshotTypeLabel, storyboardSnapshotDiff } from "@/lib/studio/storyboard-snapshots";
+import { diffStoryboardSnapshot } from "@/lib/studio/storyboard-version-diff";
+import { planStoryboardRestore, type StudioStoryboardRestorePlan } from "@/lib/studio/storyboard-restore";
+import { generateStoryboardPreviews } from "@/lib/studio/stage4e-preview-actions";
+import { latestPreviewAttemptForShot, previewKindLabel, STORYBOARD_PREVIEW_KIND_LABEL, STORYBOARD_PREVIEW_SCOPE_LABEL, validateStoryboardPreviewReference, previewVersionSummary } from "@/lib/studio/storyboard-preview";
 import type { NovelTextModelRuntime } from "@/lib/studio/novel-model";
 import type { StudioAdaptationHandoff, StudioEpisodePlan } from "@/types/studio-adaptation";
 import type { StudioEpisode, StudioProject } from "@/types/studio";
-import type { StudioProductionCheck, StudioProductionShot, StudioProductionReviewStatus, StudioShotGroup, StudioStoryboardDocument, StudioStoryboardDraft, StudioStoryboardVersion } from "@/types/studio-production";
+import type { StudioProductionCheck, StudioProductionShot, StudioProductionReviewStatus, StudioShotGroup, StudioStoryboardDocument, StudioStoryboardDraft, StudioStoryboardPreviewKind, StudioStoryboardPreviewRecord, StudioStoryboardPreviewScope, StudioStoryboardVersion } from "@/types/studio-production";
+import { useMediaUrls } from "@/pages/drama/use-media-urls";
 
 import { CheckList, JobStatusTag, ReviewTag } from "./shared";
 
@@ -51,6 +56,16 @@ export function StoryboardTab({ project, episode, handoff, runtime, onOpenEpisod
     const [draftDocument, setDraftDocument] = useState<StudioStoryboardDocument | null>(null);
     const [pendingDraftApply, setPendingDraftApply] = useState<StudioStoryboardDraft | null>(null);
     const [pendingDiscard, setPendingDiscard] = useState<StudioStoryboardVersion | null>(null);
+    const [selectedShotIds, setSelectedShotIds] = useState<string[]>([]);
+    const [previewOpen, setPreviewOpen] = useState(false);
+    const [previewKind, setPreviewKind] = useState<StudioStoryboardPreviewKind>("review");
+    const [previewBusy, setPreviewBusy] = useState(false);
+    const [previewScope, setPreviewScope] = useState<StudioStoryboardPreviewScope>("shot");
+    const [previewShotIds, setPreviewShotIds] = useState<string[]>([]);
+    const [restoreOpen, setRestoreOpen] = useState(false);
+    const [restorePlan, setRestorePlan] = useState<StudioStoryboardRestorePlan | null>(null);
+    const [restoreAck, setRestoreAck] = useState(false);
+    const [restoreResult, setRestoreResult] = useState<Stage4ERestoreResult | null>(null);
 
     const draftOpen = drafts.find((draft) => draft.draftId === draftOpenId);
 
@@ -65,6 +80,12 @@ export function StoryboardTab({ project, episode, handoff, runtime, onOpenEpisod
         setDraftDocument(null);
         setPendingDraftApply(null);
         setPendingDiscard(null);
+        setSelectedShotIds([]);
+        setPreviewOpen(false);
+        setRestoreOpen(false);
+        setRestorePlan(null);
+        setRestoreAck(false);
+        setRestoreResult(null);
     }, [episode.id]);
 
     useEffect(() => {
@@ -84,7 +105,114 @@ export function StoryboardTab({ project, episode, handoff, runtime, onOpenEpisod
     const episodeRows = handoff.episodePlans.map((item) => ({ plan: item, episode: project.episodes.find((entry) => entry.no === item.episodeNumber) })).filter((item): item is { plan: StudioEpisodePlan; episode: StudioEpisode } => Boolean(item.episode));
     const staleShotIds = storyboard?.stale?.shotIds ?? [];
     const staleSceneIds = storyboard?.stale?.sceneIds ?? [];
+    const previews = episode.production?.storyboardPreviews ?? [];
+    const restoreRecords = episode.production?.storyboardRestoreRecords ?? [];
     const snapshotDiff = snapshotOpen ? storyboardSnapshotDiff(storyboard, snapshotOpen) : undefined;
+    const detailedSnapshotDiff = snapshotOpen && storyboard ? diffStoryboardSnapshot({ current: storyboard, snapshot: snapshotOpen, currentPreviews: previews, targetPreviews: previews }) : undefined;
+    const previewKeys = previews.filter((record) => record.storageKey).map((record) => record.storageKey!);
+    const previewUrls = useMediaUrls(previewKeys);
+    const currentPreviewSummary = previewVersionSummary(previews, storyboard?.storyboardVersion ?? 0);
+    const selectedPreview = selectedShot ? latestPreviewAttemptForShot({
+        previews,
+        shotId: selectedShot.shotId,
+    }) : undefined;
+
+    const toggleShotSelection = (shotId: string, checked: boolean) => {
+        setSelectedShotIds((current) => checked ? [...new Set([...current, shotId])] : current.filter((id) => id !== shotId));
+    };
+
+    const openPreview = (scope: StudioStoryboardPreviewScope, shotIds: string[], kind = previewKind) => {
+        if (!storyboard) return;
+        setPreviewScope(scope);
+        setPreviewShotIds(shotIds);
+        setPreviewKind(kind);
+        setPreviewOpen(true);
+    };
+
+    const requestPreview = (scope: StudioStoryboardPreviewScope, shotIds: string[], kind = previewKind) => {
+        if (!storyboard) return;
+        const targetIds = scope === "episode" ? storyboard.shots.map((shot) => shot.shotId) : shotIds;
+        setPreviewScope(scope);
+        setPreviewShotIds(targetIds);
+        setPreviewKind(kind);
+        const count = scope === "episode" ? storyboard.shots.length : scope === "grid" ? Math.min(shotIds.length, 9) : shotIds.length;
+        if (!count) {
+            message.warning("请先选择至少一个镜头");
+            return;
+        }
+        const omitted = scope === "grid" ? Math.max(0, shotIds.length - 9) : 0;
+        modal.confirm({
+            title: `${STORYBOARD_PREVIEW_SCOPE_LABEL[scope]} · ${STORYBOARD_PREVIEW_KIND_LABEL[kind]}`,
+            content: `将调用当前项目配置的图片模型生成 ${count} 张预览图，可能消耗额度。预览只读正式分镜 v${storyboard.storyboardVersion}，不会修改分镜、审核或版本号。${omitted ? ` 九宫格本次只取前 9 镜，另有 ${omitted} 镜不会生成；完整覆盖请改用整集预览。` : ""}`,
+            okText: `生成 ${count} 张预览`,
+            cancelText: "取消",
+            onOk: async () => {
+                setPreviewBusy(true);
+                try {
+                    const result = await generateStoryboardPreviews({
+                        projectId: project.id,
+                        episodeId: episode.id,
+                        scope,
+                        kind,
+                        shotIds: targetIds,
+                    });
+                    if (result.succeeded) {
+                        message.success(`已生成 ${result.succeeded} 张预览${result.failed ? `，${result.failed} 张失败` : ""}`);
+                        setPreviewOpen(true);
+                    } else message.error(result.error ?? "预览生成失败");
+                } finally {
+                    setPreviewBusy(false);
+                }
+            },
+        });
+    };
+
+    const openRestoreCheck = () => {
+        if (!snapshotOpen || !storyboard) return;
+        const plan = planStoryboardRestore({
+            projectId: project.id,
+            episodeId: episode.id,
+            current: storyboard,
+            snapshots: episode.production?.storyboardVersions ?? [],
+            snapshot: snapshotOpen,
+            assets: project.assets,
+            script,
+            review: episode.production?.storyboardReview,
+            previews,
+            expectedVersion: storyboard.storyboardVersion,
+        });
+        setRestorePlan(plan);
+        setRestoreAck(false);
+        setRestoreResult(null);
+        setRestoreOpen(true);
+    };
+
+    const confirmRestore = async () => {
+        if (!snapshotOpen || !storyboard) return;
+        if (restorePlan && !restorePlan.ok && restorePlan.requiresManualOverride && !restoreAck) {
+            message.warning("请先确认将覆盖的人工编辑；恢复不会静默覆盖");
+            return;
+        }
+        if (restorePlan && !restorePlan.ok && !restorePlan.requiresManualOverride) {
+            message.error(restorePlan.error);
+            return;
+        }
+        setBusy(true);
+        const result = await restoreStoryboardVersionSafe(project.id, episode.id, snapshotOpen.snapshotId, {
+            expectedVersion: storyboard.storyboardVersion,
+            acknowledgeManualOverwrite: restoreAck,
+        });
+        setBusy(false);
+        setRestoreResult(result);
+        if (result.ok) {
+            setRestoreOpen(false);
+            setSnapshotOpen(null);
+            message.success(`已恢复为新的正式版本 v${result.newVersion}；旧审核已 stale，连续性检查已重跑，请重新审核`);
+        } else {
+            setRestorePlan((current) => current && current.checks ? { ...current, checks: result.checks ?? current.checks, ok: false, error: result.error ?? "恢复被拒绝" } as StudioStoryboardRestorePlan : current);
+            message.error(result.error ?? "恢复被拒绝");
+        }
+    };
 
     const generateWhole = async () => {
         setBusy(true);
@@ -115,17 +243,6 @@ export function StoryboardTab({ project, episode, handoff, runtime, onOpenEpisod
         const result = enqueueProductionJobs(project.id, "storyboard", [episode.id], script.scenes.map((scene) => scene.sceneId));
         if (result.ok) message.success("已按场景加入分镜队列；不会一次性请求整集镜头");
         else message.error(result.error ?? "入队失败");
-    };
-
-    const applySnapshot = async () => {
-        if (!snapshotOpen || !storyboard) return;
-        setBusy(true);
-        const result = await applyStoryboardSnapshot(project.id, episode.id, snapshotOpen.snapshotId, { expectedVersion: storyboard.storyboardVersion, mode: "apply" });
-        setBusy(false);
-        if (result.ok) {
-            setSnapshotOpen(null);
-            message.success(`已应用为新的正式版本 v${result.newVersion}；应用前版本已备份`);
-        } else message.error(result.error ?? "应用快照失败");
     };
 
     const copySnapshotToDraft = () => {
@@ -249,7 +366,7 @@ export function StoryboardTab({ project, episode, handoff, runtime, onOpenEpisod
                             <Tag bordered={false}>{storyboard?.groups.length ?? 0} 镜头组 / {storyboard?.shots.length ?? 0} 镜头</Tag>
                             <Tag bordered={false}>{Math.round(totalDuration)}s</Tag>
                         </div>
-                        <p>{storyboard ? "以正式剧本为依据的场景 → 镜头组 → 单镜头结构；只保存提示词与生成约束，不生成媒体。" : "生成前先检查正式剧本。分镜不脱离剧本另写剧情。"}</p>
+                        <p>{storyboard ? "以正式剧本为依据的场景 → 镜头组 → 单镜头结构；预览图需要用户显式生成，不自动生成视频。" : "生成前先检查正式剧本。分镜不脱离剧本另写剧情。"}</p>
                     </div>
                     <div className="stage3-document__actions">
                         {storyboard ? (
@@ -258,6 +375,9 @@ export function StoryboardTab({ project, episode, handoff, runtime, onOpenEpisod
                             </Button>
                         ) : null}
                         <Button size="small" icon={<WandSparkles className="size-3.5" />} onClick={queueScenes} disabled={!script}>按场排队</Button>
+                        {storyboard ? <Button size="small" icon={<ImageIcon className="size-3.5" />} onClick={() => openPreview("grid", storyboard.shots.map((shot) => shot.shotId))}>预览 / 九宫格</Button> : null}
+                        {storyboard && selectedShot ? <Button size="small" icon={<Camera className="size-3.5" />} onClick={() => requestPreview("shot", [selectedShot.shotId])}>当前镜预览</Button> : null}
+                        {storyboard && selectedShotIds.length ? <Button size="small" icon={<LayoutGrid className="size-3.5" />} onClick={() => requestPreview("selection", selectedShotIds)}>批量预览 ({selectedShotIds.length})</Button> : null}
                         <Button size="small" type="primary" icon={<Clapperboard className="size-3.5" />} loading={busy || Boolean(activeJob)} onClick={() => void generateWhole()} disabled={!script || !admission?.draftAllowed || Boolean(storyboard?.shots.some((shot) => shot.locked))}>
                             {storyboard ? "整集重生分镜" : "生成整集分镜"}
                         </Button>
@@ -291,8 +411,10 @@ export function StoryboardTab({ project, episode, handoff, runtime, onOpenEpisod
                     <ShotListView
                         storyboard={storyboard}
                         selectedShotId={selectedShot?.shotId}
+                        selectedShotIds={selectedShotIds}
                         staleShotIds={staleShotIds}
                         onSelect={(shot) => { setSelectedShotId(shot.shotId); setView("detail"); }}
+                        onToggleSelect={toggleShotSelection}
                         onRegenerate={(shot) => void generateShot(shot.shotId)}
                         onLock={(shot) => setShotLocked(project.id, episode.id, shot.shotId, !shot.locked)}
                         busy={busy}
@@ -340,6 +462,10 @@ export function StoryboardTab({ project, episode, handoff, runtime, onOpenEpisod
                         group={storyboard.groups.find((group) => group.shotGroupId === selectedShot.shotGroupId)}
                         checks={shotChecks(checks, selectedShot.shotId)}
                         stale={staleShotIds.includes(selectedShot.shotId)}
+                        preview={selectedPreview}
+                        previewUrl={selectedPreview?.storageKey ? previewUrls[selectedPreview.storageKey] : undefined}
+                        previewValid={Boolean(selectedPreview && validateStoryboardPreviewReference(selectedPreview, storyboard, episode.production?.storyboardVersions ?? []).ok)}
+                        onPreview={() => requestPreview("shot", [selectedShot.shotId])}
                         onRegenerate={() => void generateShot(selectedShot.shotId)}
                         onLock={() => setShotLocked(project.id, episode.id, selectedShot.shotId, !selectedShot.locked)}
                         onEdit={() => openShotEditor(selectedShot)}
@@ -381,15 +507,46 @@ export function StoryboardTab({ project, episode, handoff, runtime, onOpenEpisod
                 </section>
 
                 <section>
+                    <header><span className="stage3-kicker">PREVIEWS</span><strong>版本预览</strong><Tag bordered={false}>{currentPreviewSummary.succeeded}/{currentPreviewSummary.total}</Tag></header>
+                    <div className="stage3-source-block">
+                        <span>当前正式 v{storyboard?.storyboardVersion ?? 0}</span>
+                        <code>{currentPreviewSummary.formal} 条正式预览 · {currentPreviewSummary.failed} 条失败</code>
+                        <small>预览绑定版本 + 内容签名；旧版本预览不会自动成为当前预览。</small>
+                    </div>
+                    <Button size="small" icon={<ImageIcon className="size-3.5" />} onClick={() => openPreview("episode", storyboard?.shots.map((shot) => shot.shotId) ?? [])} disabled={!storyboard}>打开预览 / 九宫格</Button>
+                </section>
+
+                <section>
+                    <header><span className="stage3-kicker">RESTORES</span><strong>恢复历史</strong><Tag bordered={false}>{restoreRecords.length}</Tag></header>
+                    {restoreRecords.length === 0 ? <div className="stage3-check-empty">安全恢复成功后，这里会记录目标快照、备份、审核与连续性影响。</div> : (
+                        <div className="stage3-version-list">
+                            {restoreRecords.map((record) => (
+                                <div key={record.restoreId} className="stage3-version-row stage4e-restore-row">
+                                    <div>
+                                        <strong>v{record.fromVersion} → v{record.toVersion}</strong>
+                                        <span>{record.targetSnapshotId} · 备份 {record.backupSnapshotId}</span>
+                                        <small>{record.manualOverride ? "用户确认覆盖人工编辑" : "无人工编辑覆盖"} · {record.assetStatus === "unverified" ? "资产含未验证项" : "资产有效"}</small>
+                                    </div>
+                                    <div><small>{new Date(record.createdAt).toLocaleString("zh-CN")}</small><Tag bordered={false} color={record.status === "committed" ? "success" : "error"}>{record.status}</Tag></div>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                </section>
+
+                <section>
                     <header><span className="stage3-kicker">VERSIONS</span><strong>分镜快照</strong><Tag bordered={false}>{episode.production?.storyboardVersions.length ?? 0}</Tag></header>
                     {(episode.production?.storyboardVersions.length ?? 0) === 0 ? <div className="stage3-check-empty">覆盖生成或手工修改后，旧版会保留。</div> : (
                         <div className="stage3-version-list">
-                            {episode.production!.storyboardVersions.map((version) => (
+                            {episode.production!.storyboardVersions.map((version) => {
+                                const previewSummary = previewVersionSummary(previews, version.snapshotType === "formal" ? version.version : version.basedOnVersion);
+                                return (
                                 <div key={version.id} className={`stage3-version-row is-${version.snapshotType}`}>
                                     <div>
                                         <div className="stage3-version-tags">
                                             <strong>{version.snapshotType === "formal" ? `正式 v${version.version}` : `基于 v${version.basedOnVersion}`}</strong>
                                             <Tag bordered={false} color={version.snapshotType === "conflict" ? "error" : version.snapshotType === "formal" ? "success" : "default"}>{snapshotTypeLabel(version.snapshotType)}</Tag>
+                                            {previewSummary.succeeded ? <Tag bordered={false}>{previewSummary.succeeded} 预览</Tag> : null}
                                         </div>
                                         <span>{version.reason}</span>
                                         <small className="stage3-snapshot-id">{version.snapshotId}</small>
@@ -400,7 +557,8 @@ export function StoryboardTab({ project, episode, handoff, runtime, onOpenEpisod
                                         <Button size="small" type="link" onClick={() => setSnapshotOpen(version)}>查看/比较</Button>
                                     </div>
                                 </div>
-                            ))}
+                                );
+                            })}
                         </div>
                     )}
                 </section>
@@ -453,7 +611,7 @@ export function StoryboardTab({ project, episode, handoff, runtime, onOpenEpisod
                     <Button key="keep" onClick={() => setSnapshotOpen(null)}>保留快照</Button>,
                     snapshotOpen?.snapshotType !== "formal" ? <Button key="discard" danger onClick={() => setPendingDiscard(snapshotOpen)}>丢弃快照</Button> : null,
                     <Button key="copy" onClick={copySnapshotToDraft} loading={busy}>复制到新草稿</Button>,
-                    <Button key="apply" type="primary" onClick={() => void applySnapshot()} loading={busy}>应用为正式版本</Button>,
+                    <Button key="apply" type="primary" icon={<ShieldCheck className="size-3.5" />} onClick={() => openRestoreCheck()}>检查恢复影响</Button>,
                 ]}
             >
                 {snapshotOpen && snapshotDiff ? (
@@ -472,11 +630,182 @@ export function StoryboardTab({ project, episode, handoff, runtime, onOpenEpisod
                             <div><span>当前正式</span><strong>{snapshotDiff.currentGroups} 组 / {snapshotDiff.currentShots} 镜</strong></div>
                             <div><span>快照内容</span><strong>{snapshotDiff.snapshotGroups} 组 / {snapshotDiff.snapshotShots} 镜</strong></div>
                         </div>
-                        {snapshotDiff.changedScenes.length ? <p className="stage3-note">场景结构差异：{snapshotDiff.changedScenes.join("、")}</p> : <p className="stage3-note">场景结构一致；镜头内容仍需人工比较。</p>}
-                        <p className="stage3-note">「复制到新草稿」只创建独立草稿，不占用正式版本号、不修改当前正式分镜；只有「应用为正式版本」会按当前正式 v{snapshotDiff.currentVersion} 重新校验并先备份，再递增到 v{snapshotDiff.currentVersion + 1}。</p>
-                        {snapshotOpen.snapshotType === "conflict" ? <div className="stage3-admission is-warn">这是并发冲突快照，不是正式版本；直接应用前请确认当前剧本与分镜没有继续变化。</div> : null}
+                        {detailedSnapshotDiff ? (
+                            <div className="stage4e-diff">
+                                <div className="stage4e-diff__summary">
+                                    <div><span>镜头变化</span><b>{detailedSnapshotDiff.summary.changedShots} / {detailedSnapshotDiff.summary.currentShots}</b></div>
+                                    <div><span>镜头组变化</span><b>{detailedSnapshotDiff.summary.changedGroups} / {detailedSnapshotDiff.summary.currentGroups}</b></div>
+                                    <div><span>镜头数量</span><b>{detailedSnapshotDiff.summary.currentShots} → {detailedSnapshotDiff.summary.targetShots}</b></div>
+                                    <div><span>镜头顺序</span><b>{detailedSnapshotDiff.order.changed ? "已变化" : "一致"}</b></div>
+                                    <div><span>目标版本预览</span><b>{previewVersionSummary(previews, detailedSnapshotDiff.targetVersion).total} 条</b></div>
+                                </div>
+                                {detailedSnapshotDiff.notes.map((note) => <p className="stage3-note" key={note}>{note}</p>)}
+                                {detailedSnapshotDiff.documentFields.length ? (
+                                    <section className="stage4e-diff-shot">
+                                        <header><strong>分镜文档元数据</strong><Tag bordered={false} color="warning">文档字段变化</Tag></header>
+                                        {detailedSnapshotDiff.documentFields.map((field) => (
+                                            <div className="stage4e-diff-field" key={`doc-${field.path}`}>
+                                                <span>{field.label}</span>
+                                                <div><small>当前</small><p>{field.before || "空"}</p></div>
+                                                <div><small>目标</small><p>{field.after || "空"}</p></div>
+                                            </div>
+                                        ))}
+                                    </section>
+                                ) : null}
+                                {detailedSnapshotDiff.shots.filter((shot) => shot.status !== "unchanged").length ? detailedSnapshotDiff.shots.filter((shot) => shot.status !== "unchanged").map((shot) => (
+                                    <section className="stage4e-diff-shot" key={shot.shotId}>
+                                        <header><strong>#{shot.shotNumber} · {shot.shotId}</strong><Tag bordered={false} color={shot.status === "added" ? "success" : shot.status === "removed" ? "error" : "warning"}>{shot.status === "added" ? "目标新增" : shot.status === "removed" ? "目标删除" : "字段变化"}</Tag></header>
+                                        {shot.fields.map((field) => (
+                                            <div className="stage4e-diff-field" key={`${shot.shotId}-${field.path}`}>
+                                                <span>{field.label}</span>
+                                                <div><small>当前</small><p>{field.before || "空"}</p></div>
+                                                <div><small>目标</small><p>{field.after || "空"}</p></div>
+                                            </div>
+                                        ))}
+                                    </section>
+                                )) : detailedSnapshotDiff.documentFields.length ? null : <div className="stage3-check-empty">当前版本与目标快照的已比较字段一致；预览图引用和审核状态仍需在恢复检查中确认。</div>}
+                                {detailedSnapshotDiff.groups.filter((group) => group.status !== "unchanged").length ? detailedSnapshotDiff.groups.filter((group) => group.status !== "unchanged").map((group) => (
+                                    <section className="stage4e-diff-shot" key={group.shotGroupId}>
+                                        <header><strong>{group.shotGroupId} · {group.sceneId}</strong><Tag bordered={false}>{group.status === "added" ? "目标新增组" : group.status === "removed" ? "目标删除组" : "组字段变化"}</Tag></header>
+                                        {group.fields.map((field) => (
+                                            <div className="stage4e-diff-field" key={`${group.shotGroupId}-${field.path}`}>
+                                                <span>{field.label}</span>
+                                                <div><small>当前</small><p>{field.before || "空"}</p></div>
+                                                <div><small>目标</small><p>{field.after || "空"}</p></div>
+                                            </div>
+                                        ))}
+                                    </section>
+                                )) : null}
+                            </div>
+                        ) : null}
+                        <p className="stage3-note">「复制到新草稿」只创建独立草稿，不占用正式版本号、不修改当前正式分镜；「检查恢复影响」会先检查人工编辑、资产引用、审核和连续性，再决定能否创建新正式版本。</p>
+                        {snapshotOpen.snapshotType === "conflict" ? <div className="stage3-admission is-warn">这是并发冲突快照，不是正式版本；恢复前必须确认当前剧本与分镜没有继续变化。</div> : null}
                     </div>
                 ) : null}
+            </Modal>
+
+            <Modal
+                open={restoreOpen}
+                title="恢复前检查 · 不会立即写入"
+                width={820}
+                onCancel={() => setRestoreOpen(false)}
+                destroyOnHidden
+                footer={[
+                    <Button key="cancel" onClick={() => setRestoreOpen(false)}>取消恢复</Button>,
+                    <Button
+                        key="confirm"
+                        type="primary"
+                        danger
+                        loading={busy}
+                        disabled={!restorePlan || (!restorePlan.ok && !restorePlan.requiresManualOverride)}
+                        onClick={() => void confirmRestore()}
+                    >
+                        {restorePlan ? `确认恢复并创建 v${restorePlan.checks.currentVersion + 1}` : "确认恢复"}
+                    </Button>,
+                ]}
+            >
+                {restorePlan ? (
+                    <div className="stage4e-restore">
+                        <div className="stage3-overwrite-grid">
+                            <div><span>当前正式版本</span><b>v{restorePlan.checks.currentVersion}</b></div>
+                            <div><span>目标恢复版本</span><b>v{restorePlan.checks.targetVersion} · {restorePlan.checks.targetSnapshotType}</b></div>
+                            <div><span>目标快照</span><b>{restorePlan.checks.targetSnapshotId}</b></div>
+                            <div><span>恢复方式</span><b>备份当前 → 新正式版本 v{restorePlan.checks.currentVersion + 1}</b></div>
+                            <div><span>资产引用</span><b className={restorePlan.checks.assetStatus === "invalid" ? "is-warn" : "is-ok"}>{restorePlan.checks.assetStatus === "valid" ? "全部可验证" : restorePlan.checks.assetStatus === "unverified" ? "包含未验证变体" : "存在无效引用"}</b></div>
+                            <div><span>连续性检查</span><b>恢复后重新执行并绑定新版本</b></div>
+                        </div>
+                        {!restorePlan.ok ? <div className={`stage3-admission ${restorePlan.requiresManualOverride ? "is-warn" : "is-error"}`}>{restorePlan.error}</div> : <div className="stage3-admission is-ok">恢复计划已通过前置检查；确认后会先备份当前正式版本。</div>}
+                        {restorePlan.checks.blockers.map((blocker) => <div className="stage4e-check is-block" key={blocker}><ShieldCheck className="size-3.5" /><span>{blocker}</span></div>)}
+                        {restorePlan.checks.manualConflicts.length ? (
+                            <section className="stage4e-restore-section">
+                                <header><strong>将被覆盖的人工编辑</strong><Tag bordered={false} color="warning">{restorePlan.checks.manualConflicts.length} 镜</Tag></header>
+                                {restorePlan.checks.manualConflicts.map((conflict) => (
+                                    <div className="stage4e-manual-conflict" key={conflict.shotId}>
+                                        <div><strong>#{conflict.shotNumber} · {conflict.shotId}</strong><small>{conflict.note}{conflict.editedAt ? ` 最近编辑 ${new Date(conflict.editedAt).toLocaleString("zh-CN")}` : ""}</small></div>
+                                        {conflict.fields.map((field) => (
+                                            <div className="stage4e-diff-field" key={`${conflict.shotId}-${field.path}`}>
+                                                <span>{field.label}</span>
+                                                <div><small>当前人工内容</small><p>{field.before || "空"}</p></div>
+                                                <div><small>目标恢复内容</small><p>{field.after || "空"}</p></div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                ))}
+                                <Checkbox checked={restoreAck} onChange={(event) => setRestoreAck(event.target.checked)}>
+                                    我确认覆盖上述人工编辑；理解恢复会创建新版本且不能静默撤销
+                                </Checkbox>
+                            </section>
+                        ) : null}
+                        <section className="stage4e-restore-section">
+                            <header><strong>审核与连续性影响</strong></header>
+                            <div className="stage4e-check"><span>审核记录</span><b>{restorePlan.checks.auditImpact.currentVersionAuditCount} 条绑定当前版本；{restorePlan.checks.auditImpact.approvedShotCount} 个通过镜头</b></div>
+                            <p className="stage3-note">{restorePlan.checks.auditImpact.message}</p>
+                            <div className="stage4e-check"><span>连续性检查</span><b>{restorePlan.checks.continuityPreview ? `将重跑 · 已检查 ${restorePlan.checks.continuityPreview.checkedPairs} 对` : "恢复执行时重跑"}</b></div>
+                            {restorePlan.checks.continuityPreview ? <p className="stage3-note">新检查 {restorePlan.checks.continuityPreview.checkId} 会绑定新正式版本；旧检查保留为历史。</p> : null}
+                            <div className="stage4e-check"><span>预览图</span><b>{restorePlan.checks.previewImpact.message}</b></div>
+                        </section>
+                        {restorePlan.checks.assetDetails.length ? <section className="stage4e-restore-section"><header><strong>资产阻断项</strong></header>{restorePlan.checks.assetDetails.map((detail) => <div className="stage4e-check is-block" key={detail}>{detail}</div>)}</section> : null}
+                        {restorePlan.checks.unverifiedDetails.length ? <section className="stage4e-restore-section"><header><strong>资产未验证项</strong><Tag bordered={false} color="warning">不会阻断，但必须人工确认</Tag></header>{restorePlan.checks.unverifiedDetails.map((detail) => <div className="stage4e-check is-warn" key={detail}>{detail}</div>)}</section> : null}
+                        {restorePlan.checks.warnings.length ? <section className="stage4e-restore-section"><header><strong>警告</strong></header>{restorePlan.checks.warnings.map((warning) => <div className="stage4e-check is-warn" key={warning}>{warning}</div>)}</section> : null}
+                        {restoreResult && !restoreResult.ok ? <div className="stage3-admission is-warn">恢复未提交：{restoreResult.error}</div> : null}
+                    </div>
+                ) : null}
+            </Modal>
+
+            <Modal
+                open={previewOpen}
+                title={`预览图 · 正式 v${storyboard?.storyboardVersion ?? 0}`}
+                width={900}
+                onCancel={() => setPreviewOpen(false)}
+                destroyOnHidden
+                footer={[
+                    <Button key="close" onClick={() => setPreviewOpen(false)}>关闭</Button>,
+                    <Button key="generate" type="primary" icon={<ImageIcon className="size-3.5" />} loading={previewBusy} onClick={() => requestPreview(previewScope, previewShotIds, previewKind)}>生成当前范围</Button>,
+                ]}
+            >
+                <div className="stage4e-preview">
+                    <div className="stage4e-preview-toolbar">
+                        <div>
+                            <strong>{STORYBOARD_PREVIEW_SCOPE_LABEL[previewScope]}</strong>
+                            <span>{currentPreviewSummary.succeeded} 条当前版本预览 · {currentPreviewSummary.failed} 条失败</span>
+                        </div>
+                        <Segmented
+                            size="small"
+                            value={previewKind}
+                            onChange={(value) => setPreviewKind(value as StudioStoryboardPreviewKind)}
+                            options={(Object.keys(STORYBOARD_PREVIEW_KIND_LABEL) as StudioStoryboardPreviewKind[]).map((kind) => ({ value: kind, label: STORYBOARD_PREVIEW_KIND_LABEL[kind] }))}
+                        />
+                    </div>
+                    <p className="stage3-note">预览只读当前正式分镜。正式版本预览必须绑定 formal 快照；临时预览和审核参考预览也必须绑定版本与内容签名。</p>
+                    {previewScope === "grid" && storyboard && storyboard.shots.length > 9 ? (
+                        <div className="stage3-admission is-warn">九宫格只展示并生成前 9 镜；当前共 {storyboard.shots.length} 镜，另有 {storyboard.shots.length - 9} 镜不在本次范围。需要完整覆盖请选择整集预览。</div>
+                    ) : null}
+                    <div className="stage4e-preview-grid">
+                        {(previewScope === "episode" ? storyboard?.shots ?? [] : (storyboard?.shots.filter((shot) => previewShotIds.includes(shot.shotId)) ?? [])).slice(0, previewScope === "episode" ? undefined : 9).map((shot) => {
+                            const record = latestPreviewAttemptForShot({
+                                previews,
+                                shotId: shot.shotId,
+                                kind: previewKind,
+                            });
+                            const url = record?.storageKey ? previewUrls[record.storageKey] : undefined;
+                            const isValid = record ? validateStoryboardPreviewReference(record, storyboard, episode.production?.storyboardVersions ?? []).ok : false;
+                            return (
+                                <div className={`stage4e-preview-cell${isValid ? " is-valid" : ""}`} key={shot.shotId}>
+                                    <div className="stage4e-preview-cell__image">
+                                        {url ? <img src={url} alt={`${shot.shotId} 预览`} /> : <span><ImageIcon className="size-5" />未生成</span>}
+                                    </div>
+                                    <div className="stage4e-preview-cell__meta">
+                                        <strong>#{shot.shotNumber} · {shot.shotSize}</strong>
+                                        <span>{record ? `${previewKindLabel(record.kind)} · v${record.storyboardVersion}` : "暂无预览"}</span>
+                                        {record && !isValid ? <Tag bordered={false} color="warning">版本已失效</Tag> : null}
+                                        {record?.status === "failed" ? <Tag bordered={false} color="error">失败</Tag> : null}
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
+                    {currentPreviewSummary.formal === 0 ? <div className="stage3-admission is-warn">当前版本还没有正式版本预览；正式版本预览必须在 formal 快照存在后生成。临时/审核参考预览不会自动升级为正式预览。</div> : null}
+                </div>
             </Modal>
 
             <Modal
@@ -598,12 +927,12 @@ export function StoryboardTab({ project, episode, handoff, runtime, onOpenEpisod
     );
 }
 
-function ShotListView({ storyboard, selectedShotId, staleShotIds, onSelect, onRegenerate, onLock, busy }: { storyboard: NonNullable<StudioEpisode["production"]>["storyboard"]; selectedShotId?: string; staleShotIds: string[]; onSelect: (shot: StudioProductionShot) => void; onRegenerate: (shot: StudioProductionShot) => void; onLock: (shot: StudioProductionShot) => void; busy: boolean }) {
+function ShotListView({ storyboard, selectedShotId, selectedShotIds, staleShotIds, onSelect, onToggleSelect, onRegenerate, onLock, busy }: { storyboard: NonNullable<StudioEpisode["production"]>["storyboard"]; selectedShotId?: string; selectedShotIds: string[]; staleShotIds: string[]; onSelect: (shot: StudioProductionShot) => void; onToggleSelect: (shotId: string, checked: boolean) => void; onRegenerate: (shot: StudioProductionShot) => void; onLock: (shot: StudioProductionShot) => void; busy: boolean }) {
     if (!storyboard) return null;
     return (
         <div className="stage3-shot-table">
             <div className="stage3-shot-table__head">
-                <span>状态</span><span>镜号</span><span>时长</span><span>景别</span><span>机位 / 角度</span><span>运镜</span><span>画面与动作</span><span>对白 / 声音</span><span />
+                <span>选</span><span>状态</span><span>镜号</span><span>时长</span><span>景别</span><span>机位 / 角度</span><span>运镜</span><span>画面与动作</span><span>对白 / 声音</span><span />
             </div>
             {storyboard.groups.map((group) => (
                 <div key={group.shotGroupId}>
@@ -613,7 +942,8 @@ function ShotListView({ storyboard, selectedShotId, staleShotIds, onSelect, onRe
                         <em>{group.shotGroupId} · 轴线 {group.cameraAxis || "未填写"}</em>
                     </div>
                     {storyboard.shots.filter((shot) => shot.shotGroupId === group.shotGroupId).map((shot) => (
-                        <div key={shot.shotId} className={`stage3-shot-row${selectedShotId === shot.shotId ? " is-active" : ""}${shot.locked ? " is-locked" : ""}${staleShotIds.includes(shot.shotId) ? " is-stale" : ""}`} onClick={() => onSelect(shot)}>
+                        <div key={shot.shotId} className={`stage3-shot-row${selectedShotId === shot.shotId ? " is-active" : ""}${shot.locked ? " is-locked" : ""}${staleShotIds.includes(shot.shotId) ? " is-stale" : ""}${selectedShotIds.includes(shot.shotId) ? " is-selected" : ""}`} onClick={() => onSelect(shot)}>
+                            <span onClick={(event) => event.stopPropagation()}><Checkbox checked={selectedShotIds.includes(shot.shotId)} onChange={(event) => onToggleSelect(shot.shotId, event.target.checked)} /></span>
                             <span className={`stage3-shot-status is-${shot.locked ? "locked" : shot.status}`}>{shotStatusLabel(shot)}{staleShotIds.includes(shot.shotId) ? <em className="stage3-stale-mark">待检查</em> : null}</span>
                             <span className="stage3-shot-no">#{shot.shotNumber}</span>
                             <span>{shot.duration}s</span>
@@ -634,24 +964,33 @@ function ShotListView({ storyboard, selectedShotId, staleShotIds, onSelect, onRe
     );
 }
 
-function ShotDetailView({ shot, group, checks, stale, onRegenerate, onLock, onEdit, busy }: { shot: StudioProductionShot; group?: StudioShotGroup; checks: StudioProductionCheck[]; stale: boolean; onRegenerate: () => void; onLock: () => void; onEdit: () => void; busy: boolean }) {
+function ShotDetailView({ shot, group, checks, stale, preview, previewUrl, previewValid, onPreview, onRegenerate, onLock, onEdit, busy }: { shot: StudioProductionShot; group?: StudioShotGroup; checks: StudioProductionCheck[]; stale: boolean; preview?: StudioStoryboardPreviewRecord; previewUrl?: string; previewValid: boolean; onPreview: () => void; onRegenerate: () => void; onLock: () => void; onEdit: () => void; busy: boolean }) {
     return (
         <div className="stage3-shot-detail">
             <div className="stage3-shot-detail__visual">
-                <div className="stage3-shot-frame">
-                    <div className="stage3-shot-frame__top"><span>{shot.shotSize}</span><span>{shot.cameraAngle}</span><span>{shot.lens || "默认镜头"}</span></div>
-                    <div className="stage3-shot-frame__body">
-                        <span>{shot.foreground || "前景"}</span>
-                        <span>{shot.midground || "中景层"}</span>
-                        <span>{shot.background || "背景"}</span>
+                {previewUrl ? (
+                    <div className="stage4e-preview-frame">
+                        <img src={previewUrl} alt={`${shot.shotId} 预览图`} />
+                        <span>{preview ? `${previewKindLabel(preview.kind)} · v${preview.storyboardVersion}` : "当前预览"}</span>
                     </div>
-                    <div className="stage3-shot-frame__bottom">{shot.composition || "构图说明未填写"}</div>
-                </div>
+                ) : (
+                    <div className="stage3-shot-frame">
+                        <div className="stage3-shot-frame__top"><span>{shot.shotSize}</span><span>{shot.cameraAngle}</span><span>{shot.lens || "默认镜头"}</span></div>
+                        <div className="stage3-shot-frame__body">
+                            <span>{shot.foreground || "前景"}</span>
+                            <span>{shot.midground || "中景层"}</span>
+                            <span>{shot.background || "背景"}</span>
+                        </div>
+                        <div className="stage3-shot-frame__bottom">{shot.composition || "构图说明未填写"}</div>
+                    </div>
+                )}
                 <div className="stage3-shot-detail__actions">
+                    <Button size="small" icon={<ImageIcon className="size-3.5" />} onClick={onPreview} disabled={busy}>生成 / 查看预览</Button>
                     <Button size="small" icon={<RefreshCw className="size-3.5" />} onClick={onRegenerate} disabled={busy}>单镜重生成</Button>
                     <Button size="small" icon={shot.locked ? <Lock className="size-3.5" /> : <LockOpen className="size-3.5" />} onClick={onLock}>{shot.locked ? "解锁" : "锁定"}</Button>
                     <Button size="small" icon={<Pencil className="size-3.5" />} onClick={onEdit}>编辑</Button>
                 </div>
+                {preview ? <div className="stage4e-preview-meta"><span>{previewKindLabel(preview.kind)}</span><b>v{preview.storyboardVersion}</b><small>{preview.status === "succeeded" && previewValid ? "已绑定当前版本" : preview.status === "succeeded" ? "旧版本预览已失效" : preview.error || preview.status}</small></div> : null}
             </div>
             <div className="stage3-shot-detail__info">
                 <header>
@@ -682,7 +1021,7 @@ function ShotDetailView({ shot, group, checks, stale, onRegenerate, onLock, onEd
                     <label>videoPrompt<pre>{shot.videoPrompt || "未填写"}</pre></label>
                 </div>
                 <div className="stage3-shot-checks"><span>本镜检查</span><CheckList checks={checks} empty="本镜没有未处理检查" /></div>
-                <div className="stage3-readonly-note">keyframeRefs {shot.keyframeRefs.length} 个 · 本阶段不生成关键帧或视频。</div>
+                <div className="stage3-readonly-note">keyframeRefs {shot.keyframeRefs.length} 个 · 预览图 {preview ? `${previewKindLabel(preview.kind)} · v${preview.storyboardVersion}` : "尚未生成"}；本阶段仍不生成视频。</div>
             </div>
         </div>
     );

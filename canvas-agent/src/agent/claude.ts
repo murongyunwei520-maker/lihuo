@@ -1,4 +1,6 @@
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import path from "node:path";
 
 import { AGENT_PROMPT } from "../config.js";
 import { createAgentLogWriter } from "../utils/agent-runtime.js";
@@ -9,7 +11,7 @@ import type { AgentEmit } from "./types.js";
 export function runClaudeTurn(prompt: string, emit: AgentEmit) {
     const fullPrompt = withAgentPrompt(prompt);
     if (!fullPrompt) return;
-    const child = spawnAgent("claude", ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--allowedTools", "mcp__infinite-canvas__*", fullPrompt], emit);
+    const child = spawnAgent(fullPrompt, emit);
     if (child) pipeJsonLines(child, emit, "claude");
 }
 
@@ -46,9 +48,22 @@ function pipeJsonLines(child: ReturnType<typeof spawn>, emit: AgentEmit, agent: 
 }
 
 /** 启动外部 Agent CLI，并将同步启动异常转换为事件。 */
-function spawnAgent(name: string, args: string[], emit: AgentEmit) {
+function spawnAgent(prompt: string, emit: AgentEmit) {
     try {
-        return spawn(name, args, { stdio: ["ignore", "pipe", "pipe"], shell: process.platform === "win32", windowsHide: true });
+        const args = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--allowedTools", "mcp__infinite-canvas__*"];
+        let command = "claude";
+        if (process.platform === "win32") {
+            const dirs = (process.env.PATH || "").split(path.delimiter).filter(Boolean);
+            const executable = dirs.map((dir) => path.join(dir, "claude.exe")).find(existsSync);
+            const script = dirs.map((dir) => path.join(dir, "node_modules", "@anthropic-ai", "claude-code", "cli.js")).find(existsSync);
+            if (executable) command = executable;
+            else if (script) { command = process.execPath; args.unshift(script); }
+            else throw new Error("未找到 Claude 可执行程序或 npm 安装的 CLI");
+        }
+        const child = spawn(command, args, { stdio: ["pipe", "pipe", "pipe"], shell: false, windowsHide: true });
+        child.stdin?.on("error", (error) => emit("agent_error", { message: error.message }));
+        child.stdin?.end(prompt);
+        return child;
     } catch (error) {
         emit("agent_error", { message: errorMessage(error) });
         return null;

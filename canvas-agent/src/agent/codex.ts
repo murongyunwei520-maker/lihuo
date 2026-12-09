@@ -247,6 +247,7 @@ async function generateCodexSkillDraftNow(emit: AgentEmit, cwd: string, input: C
     const app = await getCodexApp(emit);
     let threadId = "";
     try {
+        if (input.source === "conversation") await verifyBoundThread(app, input.threadId, cwd);
         const thread = input.source === "conversation" ? await app.forkSkillDraftThread(input.threadId, cwd) : await app.startSkillDraftThread(cwd);
         threadId = String(field(thread, "id") || "");
         const raw = await app.generateSkillDraft(threadId, skillDraftPrompt(input), SKILL_DRAFT_OUTPUT_SCHEMA, input.model, input.effort);
@@ -447,10 +448,20 @@ async function loadCodexHistory(emit: AgentEmit, threadId: string, cwd?: string)
 
 /** 恢复线程并统一校验工作空间与进程内活动线程。 */
 async function resumeLoadedThread(app: CodexAppClient, threadId: string, cwd?: string, permissionMode: AgentPermissionMode = "request", updateLoaded = true, preheat = false) {
+    await verifyBoundThread(app, threadId, cwd);
     const thread = await app.resumeThread(threadId, cwd, permissionMode, preheat);
     assertThreadWorkspace(thread, cwd);
     if (updateLoaded) loadedThreadId = String(field(thread, "id") || threadId);
     return thread;
+}
+
+async function verifyBoundThread(app: CodexAppClient, threadId: string, cwd?: string) {
+    if (!process.env.CANVAS_AGENT_DEVICE_BINDING) return;
+    if (!cwd) throw new Error("设备会话缺少可信工作目录");
+    // A resume can change cwd. Establish ownership from the original record first.
+    const { thread } = await app.readThread(threadId, false);
+    if (thread?.id !== threadId) throw new Error("无法核验设备会话归属");
+    assertThreadWorkspace(thread, cwd);
 }
 
 /** 获取已启动的 Codex app-server 客户端。 */

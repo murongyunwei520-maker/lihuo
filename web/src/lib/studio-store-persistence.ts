@@ -63,7 +63,16 @@ function projectUpdatedAtMap(raw: string | null): Map<string, string> {
 
 /** IndexedDB 直接写入成功后更新本标签页基线，避免下一次常规写入误判为冲突。 */
 export function observeStudioStoreRaw(raw: string | null) {
-    observedProjectUpdatedAt = projectUpdatedAtMap(raw);
+    const next = projectUpdatedAtMap(raw);
+    if (!observedProjectUpdatedAt) {
+        observedProjectUpdatedAt = next;
+        return;
+    }
+    // 并行读可能晚于正式写入返回；旧快照不能把已经观察到的较新基线降级。
+    for (const [id, stamp] of next) {
+        const previous = observedProjectUpdatedAt.get(id);
+        if (previous === undefined || stamp >= previous) observedProjectUpdatedAt.set(id, stamp);
+    }
 }
 
 /** 常规整仓写入不得把其他标签页已更新的项目、或另一标签页新建的项目静默抹掉。 */

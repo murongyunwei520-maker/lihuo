@@ -5,6 +5,8 @@ import { App, Button, Checkbox, Drawer, Empty, Input, Modal, Tag, Typography } f
 import localforage from "localforage";
 import { nanoid } from "nanoid";
 import { saveAs } from "file-saver";
+import { useLocation } from "react-router-dom";
+import { discoveryConfig, type DiscoveryRecipe } from "@/pages/discovery/recipe";
 import { useTranslation } from "react-i18next";
 
 import { AssetPickerModal, type InsertAssetPayload } from "@/components/canvas/asset-picker-modal";
@@ -76,12 +78,19 @@ export default function VideoPage() {
     const dragDepthRef = useRef(0);
     const activeLogIdsRef = useRef<Set<string>>(new Set());
     const config = useConfigStore((state) => state.config);
-    const effectiveConfig = useEffectiveConfig();
-    const updateConfig = useConfigStore((state) => state.updateConfig);
+    const baseConfig = useEffectiveConfig();
+    const updateGlobalConfig = useConfigStore((state) => state.updateConfig);
     const isAiConfigReady = useConfigStore((state) => state.isAiConfigReady);
     const openConfigDialog = useConfigStore((state) => state.openConfigDialog);
     const addAsset = useAssetStore((state) => state.addAsset);
-    const [prompt, setPrompt] = useState("");
+    const { discoveryPrompt, discoveryRecipe } = (useLocation().state ?? {}) as { discoveryPrompt?: string; discoveryRecipe?: DiscoveryRecipe };
+    const [preset, setPreset] = useState(() => discoveryConfig(discoveryRecipe, "video"));
+    const effectiveConfig = discoveryRecipe?.model ? { ...baseConfig, ...preset } : baseConfig;
+    const updateConfig = <K extends keyof AiConfig,>(key: K, value: AiConfig[K]) => {
+        if (discoveryRecipe?.model) setPreset((previous) => ({ ...previous, [key]: value }));
+        else updateGlobalConfig(key, value);
+    };
+    const [prompt, setPrompt] = useState(typeof discoveryPrompt === "string" ? discoveryPrompt : "");
     const [references, setReferences] = useState<ReferenceImage[]>([]);
     const [results, setResults] = useState<GenerationResult[]>([]);
     const [logs, setLogs] = useState<GenerationLog[]>([]);

@@ -32,6 +32,10 @@ const PARAM_CONFIG_KEYS = [
     "videoGenerateAudio",
     "videoWatermark",
     "reasoningEffort",
+    "audioVoice",
+    "audioFormat",
+    "audioSpeed",
+    "audioInstructions",
 ] as const satisfies readonly (keyof AiConfig)[];
 
 export function dramaModelKey(capability: DramaModelCapability, selection: DramaModelSelection) {
@@ -64,7 +68,7 @@ function isCapabilityModel(config: AiConfig, option: string, capability: DramaMo
 
 function resolveInitialOption(config: AiConfig, capability: DramaModelCapability, preferred?: string) {
     if (preferred && isCapabilityModel(config, preferred, capability)) return preferred;
-    const globalDefault = capability === "text" ? config.textModel : capability === "image" ? config.imageModel : config.videoModel;
+    const globalDefault = capability === "text" ? config.textModel : capability === "image" ? config.imageModel : capability === "video" ? config.videoModel : config.audioModel;
     if (isCapabilityModel(config, globalDefault, capability)) return globalDefault;
     return firstSelectableOption(config, capability);
 }
@@ -75,9 +79,9 @@ function resolveInitialOption(config: AiConfig, capability: DramaModelCapability
  */
 export function buildDefaultDramaModelProfiles(config: AiConfig, settings?: Partial<StudioProjectSettings>): DramaModelProfiles {
     const profiles: DramaModelProfiles = { version: 1, selected: {}, paramsByKey: {} };
-    const capabilities: DramaModelCapability[] = ["text", "image", "video"];
+    const capabilities: DramaModelCapability[] = ["text", "image", "video", "audio"];
     for (const capability of capabilities) {
-        const preferred = capability === "text" ? settings?.textModel : capability === "image" ? settings?.imageModel : settings?.videoModel;
+        const preferred = capability === "text" ? settings?.textModel : capability === "image" ? settings?.imageModel : capability === "video" ? settings?.videoModel : settings?.audioModel;
         const option = resolveInitialOption(config, capability, preferred);
         const selection = dramaModelSelectionFromOption(option);
         if (selection) profiles.selected[capability] = selection;
@@ -93,8 +97,14 @@ export function projectModelOption(project: StudioProject, capability: DramaMode
     const selected = projectModelSelection(project, capability);
     if (selected) return dramaModelOption(selected);
     // 兼容阶段 1 之前创建的 V2 项目：旧 settings 可能是完整编码值。
-    const legacy = capability === "text" ? project.settings.textModel : capability === "image" ? project.settings.imageModel : project.settings.videoModel;
-    return dramaModelSelectionFromOption(legacy) ? legacy : "";
+    const legacy = capability === "text" ? project.settings.textModel : capability === "image" ? project.settings.imageModel : capability === "video" ? project.settings.videoModel : project.settings.audioModel;
+    if (dramaModelSelectionFromOption(legacy)) return legacy;
+    // 更早的项目可能只保存裸模型名；只从已注册渠道里反查，不凭空拼 channel。
+    const match = selectableModelsByCapability(config, capability).find((option) => {
+        const decoded = decodeChannelModel(option);
+        return decoded?.model === legacy;
+    });
+    return match ?? "";
 }
 
 /** 只改项目 profile；不调用 updateConfig，也不修改传入的全局 config。 */
@@ -117,6 +127,8 @@ export function updateProjectSettingsModels(settings: StudioProjectSettings, pro
         textModel: dramaModelOption(profiles.selected.text),
         imageModel: dramaModelOption(profiles.selected.image),
         videoModel: dramaModelOption(profiles.selected.video),
+        // 旧项目可能没有 audio profile；不能因为切换视频模型就把原有声音模型清空。
+        audioModel: profiles.selected.audio ? dramaModelOption(profiles.selected.audio) : settings.audioModel,
     };
 }
 
@@ -175,6 +187,7 @@ export function effectiveProjectConfig(
         if (capability === "text") next.textModel = option;
         if (capability === "image") next.imageModel = option;
         if (capability === "video") next.videoModel = option;
+        if (capability === "audio") next.audioModel = option;
         if (selection) next.channelMode = isCloudChannelId(selection.channelId) ? "cloud" : "local";
     }
     return next;

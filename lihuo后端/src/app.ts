@@ -2,6 +2,7 @@ import Fastify, { type FastifyInstance } from "fastify";
 import cookie from "@fastify/cookie";
 import multipart from "@fastify/multipart";
 import rateLimit from "@fastify/rate-limit";
+import { Redis } from "ioredis";
 
 import { env } from "./env.ts";
 import { queryOne } from "./dal/index.ts";
@@ -18,11 +19,18 @@ import chatRoutes from "./modules/chat.ts";
 import pointRoutes from "./modules/points.ts";
 import pointShopRoutes from "./modules/point-shop.ts";
 import membershipRoutes from "./modules/membership.ts";
+import alipayPaymentRoutes from "./modules/alipay-payment.ts";
+import commercialAdminRoutes from "./modules/commercial-admin.ts";
 import taskRoutes from "./modules/tasks.ts";
 import adminRoutes from "./modules/admin.ts";
 import channelRoutes from "./modules/channels.ts";
 import byokRoutes from "./modules/byok.ts";
 import byokQuotaRoutes from "./modules/byok-quota.ts";
+import assetCenterRoutes from "./modules/asset-center.ts";
+import dramaRoutes from "./modules/drama.ts";
+import discoveryRoutes from "./modules/discovery.ts";
+import agentSkillRoutes from "./modules/agent-skill.ts";
+import movraAgentRoutes from "./modules/movra-agent.ts";
 
 function corsOrigins(): string[] {
   return (process.env.LIHUO_CORS_ORIGINS ?? "")
@@ -50,7 +58,30 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(multipart, {
     limits: { fileSize: env.limits.maxUploadBytes, files: 6, fields: 60 },
   });
+  // 每个实例沿用相同的窗口和上限，多实例启动须共用同一计数器。
+  if (env.byokQuota.instanceCount > 1 && !env.byokQuota.redisUrl) {
+    throw new Error("多实例 HTTP 限流需要 LIHUO_REDIS_URL");
+  }
+  const limiterRedis = env.byokQuota.redisUrl ? new Redis(env.byokQuota.redisUrl, {
+    lazyConnect: true,
+    enableOfflineQueue: false,
+    autoResendUnfulfilledCommands: false,
+    maxRetriesPerRequest: 0,
+  }) : undefined;
+  if (limiterRedis) {
+    limiterRedis.on("error", () => app.log.warn("共享 HTTP 限流存储不可用"));
+    try {
+      await limiterRedis.connect();
+    } catch {
+      limiterRedis.disconnect();
+      throw new Error("共享 HTTP 限流存储连接失败");
+    }
+    app.addHook("onClose", async () => { limiterRedis.disconnect(); });
+  }
   await app.register(rateLimit, {
+    redis: limiterRedis,
+    nameSpace: `${env.byokQuota.keyPrefix}:http:ip:`,
+    skipOnError: false,
     max: env.limits.rateLimitPerMinute,
     timeWindow: "1 minute",
     allowList: (req) => req.url === "/health",
@@ -71,7 +102,7 @@ export async function buildApp(): Promise<FastifyInstance> {
       reply.header("access-control-allow-methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
       // X-CSRF-Token 是前端写操作的必备头：漏掉它会让预检失败，
       // 浏览器直接抛 "Failed to fetch"，表现为「连不上后端」。
-      reply.header("access-control-allow-headers", "Content-Type, Idempotency-Key, X-CSRF-Token");
+      reply.header("access-control-allow-headers", "Content-Type, Idempotency-Key, X-CSRF-Token, X-Movra-Admin-Proof");
       reply.header(
         "access-control-expose-headers",
         "X-Lihuo-Cost-Cents, X-Lihuo-Balance-Cents, X-Lihuo-Request-Id, X-Lihuo-Model",
@@ -161,11 +192,18 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(pointRoutes);
   await app.register(pointShopRoutes);
   await app.register(membershipRoutes);
+  await app.register(alipayPaymentRoutes);
+  await app.register(commercialAdminRoutes);
   await app.register(taskRoutes);
   await app.register(adminRoutes);
   await app.register(channelRoutes);
   await app.register(byokRoutes);
   await app.register(byokQuotaRoutes);
+  await app.register(assetCenterRoutes);
+  await app.register(dramaRoutes);
+  await app.register(discoveryRoutes);
+  await app.register(agentSkillRoutes);
+  await app.register(movraAgentRoutes);
 
   return app;
 }

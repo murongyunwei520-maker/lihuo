@@ -32,14 +32,19 @@
     "@fastify/cookie": "^11.0.0",
     "@fastify/multipart": "^9.0.0",
     "@fastify/rate-limit": "^10.0.0",
+    "@simplewebauthn/server": "14.1.0",
+    "alipay-sdk": "^4.14.0",
     "fastify": "^5.0.0",
     "ioredis": "^5.11.1",
+    "mammoth": "^1.8.0",
+    "pdf-parse": "^2.4.5",
     "pg": "^8.23.1",
     "sharp": "^0.35.5"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
     "@types/pg": "^8.23.1",
+    "pdf-lib": "^1.17.1",
     "typescript": "^5.9.0"
   }
 }

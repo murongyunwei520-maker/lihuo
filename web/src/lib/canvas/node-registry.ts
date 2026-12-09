@@ -14,6 +14,16 @@ function bump() {
     useNodeRegistryVersion.setState((state) => ({ version: state.version + 1 }));
 }
 
+export function assertPluginNodeOwnership(pluginId: string, defs: CanvasNodeDefinition[]) {
+    if (!pluginId || pluginId === "builtin" || pluginId === "lihuo") throw new Error("插件标识与宿主冲突");
+    for (const def of defs) {
+        const owner = ownerByType.get(def.type);
+        if (isBuiltinNodeType(def.type) || def.type.startsWith("lihuo:") || (owner && owner !== pluginId)) {
+            throw new Error("节点类型已归属其他插件或宿主");
+        }
+    }
+}
+
 export function registerNodeDefinitions(defs: CanvasNodeDefinition[], pluginId = "builtin") {
     defs.forEach((def) => {
         definitions.set(def.type, def);

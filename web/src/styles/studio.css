@@ -15,6 +15,13 @@
     --studio-nav-shadow: 0 1px 10px rgba(255, 255, 255, 0.38);
     --studio-error: 176 64 94;
     --studio-surface: 230 234 255;
+    --studio-home-dark: 29 30 61;
+    --studio-home-ink: 30 34 74;
+    --studio-home-mist: 237 233 255;
+    --studio-home-glass: rgb(var(--studio-hero-ink) / .1);
+    --studio-home-glass-hover: rgb(var(--studio-hero-ink) / .22);
+    --studio-home-glass-edge: rgb(var(--studio-hero-ink) / .64);
+    --studio-home-glass-light: inset 0 1px 3px rgb(var(--studio-hero-ink) / .26);
     --studio-glass: rgba(229, 233, 255, 0.48);
     --studio-glass-strong: rgba(235, 239, 255, 0.72);
     --studio-glass-soft: rgba(222, 229, 252, 0.28);
@@ -313,6 +320,13 @@
 
 .studio-app-sidebar {
     background: transparent;
+    border: 0;
+    box-shadow: none;
+}
+
+.studio-app-sidebar .studio-nav-item {
+    font-size: 13px;
+    box-shadow: none;
 }
 
 .studio-nav-item {
@@ -370,6 +384,9 @@
 }
 
 .studio-mobile-topbar .studio-auth-notice { max-width: 42vw; white-space: nowrap; }
+@media (max-width: 767px) {
+    .studio-app-topbar .studio-auth-notice { display: none; }
+}
 .studio-auth-notice span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .studio-auth-notice a { flex: none; font-weight: 600; color: rgb(var(--studio-nav-ink)); text-decoration: underline; text-underline-offset: 2px; }
 

@@ -6,13 +6,30 @@ function SvgContent({ ctx }: CanvasNodeContentProps) {
     const [editing, setEditing] = useState(false);
     const rootRef = useRef<HTMLDivElement>(null);
 
-    const stored = ctx.node.metadata?.content as string | undefined;
+    const content = ctx.node.metadata?.content;
+    const stored = typeof content === "string" ? content : undefined;
     const upstream = ctx
         .getUpstream()
         .map((node) => node.metadata?.content)
         .find((text): text is string => typeof text === "string" && text.trim().startsWith("<svg"));
     const value = stored ?? "";
     const svg = value.trim() || upstream || "";
+
+    const image = useRef<HTMLImageElement>(null);
+    useEffect(() => {
+        if (!image.current || !svg) return;
+        // 内联 SVG 可省略 xmlns，独立图像文档需要该命名空间。
+        const doc = new DOMParser().parseFromString(svg, "image/svg+xml");
+        if (doc.documentElement.localName !== "svg") return;
+        if (!doc.documentElement.hasAttribute("xmlns")) doc.documentElement.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+        const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(doc.documentElement)], { type: "image/svg+xml" }));
+        const element = image.current;
+        element.src = url;
+        return () => {
+            element.removeAttribute("src");
+            URL.revokeObjectURL(url);
+        };
+    }, [svg, editing]);
 
     // 无自身内容但有上游 SVG:自动采用上游源码
     useEffect(() => {
@@ -67,7 +84,7 @@ function SvgContent({ ctx }: CanvasNodeContentProps) {
                 />
             ) : svg ? (
                 // pointerEvents:none 让整块可拖动移动,双击/拖拽都命中外层节点
-                <div style={{ height: "100%", width: "100%", display: "flex", alignItems: "center", justifyContent: "center", padding: 12, boxSizing: "border-box", pointerEvents: "none" }} dangerouslySetInnerHTML={{ __html: svg }} />
+                <img ref={image} alt="SVG 预览" draggable={false} style={{ height: "100%", width: "100%", padding: 12, boxSizing: "border-box", objectFit: "contain", pointerEvents: "none" }} />
             ) : (
                 <div style={{ height: "100%", width: "100%", display: "flex", alignItems: "center", justifyContent: "center", padding: 16, boxSizing: "border-box", color: ctx.theme.node.placeholder, fontSize: 13, textAlign: "center", pointerEvents: "none" }}>双击编辑,粘贴 SVG 源码</div>
             )}
@@ -78,7 +95,7 @@ function SvgContent({ ctx }: CanvasNodeContentProps) {
 export default definePlugin({
     id: "svg",
     name: "SVG 节点",
-    version: "1.1.0",
+    version: "1.1.1",
     description: "透明背景渲染 SVG 矢量图,可接收上游文本节点的 SVG 源码",
     nodes: [
         {

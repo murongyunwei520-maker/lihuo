@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 
 import { canvasThemes } from "@/lib/canvas-theme";
 import { installPluginFromUrl, setPluginEnabled, uninstallPlugin, updatePlugin } from "@/lib/canvas/plugin-loader";
+import { PluginIntegrityError } from "@/lib/canvas/plugin-integrity";
 import { fetchOfficialPlugins, hasUpgrade, type OfficialPluginEntry } from "@/lib/canvas/plugin-registry";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { usePluginStore, type InstalledPlugin } from "@/stores/canvas/use-plugin-store";
@@ -61,10 +62,50 @@ export function CanvasPluginManagerModal({ open, onClose }: { open: boolean; onC
     const handleInstallOfficial = async (entry: OfficialPluginEntry) => {
         setBusyId(entry.id);
         try {
-            const plugin = await installPluginFromUrl(entry.url, { official: true });
+            const plugin = await installPluginFromUrl(entry.url, { official: true, integrity: entry.integrity, expect: { id: entry.id, version: entry.version } });
             message.success(t("canvas.plugins.installed", { name: plugin.name }));
         } catch (error) {
             message.error(t("canvas.plugins.installFailed", { error: error instanceof Error ? error.message : String(error) }));
+        } finally {
+            setBusyId(null);
+        }
+    };
+
+    // A URL can start serving different code at any time, so a changed digest is never applied silently:
+    // show both checksums and only retry after the user accepts the change.
+    const runUpdate = async (record: InstalledPlugin, acceptIntegrityChange = false) => {
+        setBusyId(record.id);
+        // 官方插件升级时按注册表声明的摘要与版本校验；第三方插件没有可信声明，只能靠"变更需确认"。
+        const declared = official.find((entry) => entry.id === record.id);
+        try {
+            await updatePlugin(record, {
+                acceptIntegrityChange,
+                integrity: declared?.integrity,
+                verified: declared ? Boolean(declared.integrity) : record.verified,
+                expect: declared ? { id: declared.id, version: declared.version } : undefined,
+            });
+            message.success(t("canvas.plugins.updated"));
+            return true;
+        } catch (error) {
+            if (error instanceof PluginIntegrityError && error.code === "changed") {
+                Modal.confirm({
+                    title: t("canvas.pluginErrors.integrityChangedTitle"),
+                    content: (
+                        <div className="space-y-2 text-xs">
+                            <p>{t("canvas.pluginErrors.integrityChangedBody")}</p>
+                            <p className="break-all font-mono opacity-70">
+                                {record.integrity?.slice(0, 34)}… → {error.actual.slice(0, 34)}…
+                            </p>
+                        </div>
+                    ),
+                    okText: t("canvas.pluginErrors.integrityChangedOk"),
+                    cancelText: t("canvas.pluginErrors.integrityChangedCancel"),
+                    onOk: () => runUpdate(record, true),
+                });
+                return false;
+            }
+            message.error(error instanceof Error ? error.message : String(error));
+            return false;
         } finally {
             setBusyId(null);
         }
@@ -86,6 +127,7 @@ export function CanvasPluginManagerModal({ open, onClose }: { open: boolean; onC
     // Highlight the update action when a newer remote version is available.
     const installedControls = (record: InstalledPlugin, upgradable = false) => (
         <>
+            {unverifiedTag(record)}
             <Switch size="small" checked={record.enabled} loading={busyId === record.id} onChange={(checked) => runOnPlugin(record, () => setPluginEnabled(record, checked), t(checked ? "canvas.plugins.enabled" : "canvas.plugins.disabled"))} />
             {!record.local && (
                 <>
@@ -95,7 +137,7 @@ export function CanvasPluginManagerModal({ open, onClose }: { open: boolean; onC
                         icon={<RefreshCw className="size-4" />}
                         loading={busyId === record.id}
                         title={t(upgradable ? "canvas.plugins.upgradeAvailable" : "canvas.plugins.updateFromSource")}
-                        onClick={() => runOnPlugin(record, async () => void (await updatePlugin(record)), t("canvas.plugins.updated"))}
+                        onClick={() => void runUpdate(record)}
                     />
                     <Popconfirm title={t("canvas.plugins.uninstallTitle")} okText={t("canvas.plugins.uninstall")} cancelText={t("canvas.editors.cancel")} onConfirm={() => uninstallPlugin(record.id)}>
                         <Button type="text" size="small" danger icon={<Trash2 className="size-4" />} title={t("canvas.plugins.uninstall")} />
@@ -113,6 +155,8 @@ export function CanvasPluginManagerModal({ open, onClose }: { open: boolean; onC
             <span className="absolute -right-1 -top-1 size-2 rounded-full" style={{ background: "#22c55e", boxShadow: `0 0 0 2px ${theme.node.fill}` }} title={t("canvas.plugins.newVersion")} />
         </span>
     );
+
+    const unverifiedTag = (record?: InstalledPlugin) => (record && record.verified === false ? <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-600 dark:text-amber-400">{t("canvas.plugins.unverified")}</span> : null);
 
     const versionTag = (version: string) => (
         <span className="shrink-0 rounded-full px-1.5 py-0.5 text-[10px]" style={{ background: theme.toolbar.activeBg, color: theme.node.muted }}>

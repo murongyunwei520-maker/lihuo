@@ -37,12 +37,14 @@ export function useVersionCheck() {
     const [open, setOpen] = useState(false);
     const hasNewVersion = isNewerVersion(latestVersion, currentVersion);
 
-    const checkLatestVersion = useCallback(async () => {
+    // 传入 AbortSignal：卸载或重复检查时可取消在途请求，避免拿旧响应覆盖新状态。
+    const checkLatestVersion = useCallback(async (signal?: AbortSignal) => {
         if (!latestVersionUrl) return false;
         try {
-            const response = await fetch(latestVersionUrl);
+            const response = await fetch(latestVersionUrl, signal ? { signal } : undefined);
             if (!response.ok) return false;
             const version = await response.text();
+            if (signal?.aborted) return false;
             setLatestVersion(version.trim() || currentVersion);
             return true;
         } catch {
@@ -80,7 +82,9 @@ export function useVersionCheck() {
     );
 
     useEffect(() => {
-        void checkLatestVersion();
+        const controller = new AbortController();
+        void checkLatestVersion(controller.signal);
+        return () => controller.abort();
     }, [checkLatestVersion]);
 
     const openReleaseModal = useCallback(() => {

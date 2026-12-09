@@ -7,12 +7,28 @@
  * 环境变量：VITE_LIHUO_SERVER_URL，默认 http://127.0.0.1:3100
  */
 
-const rawServerUrl = import.meta.env?.VITE_LIHUO_SERVER_URL as string | undefined;
-/** 未配置时走本地；显式配成空串表示同源部署（前端与 /api 同一个域名） */
-export const LIHUO_SERVER_URL = rawServerUrl === undefined ? "http://127.0.0.1:3100" : rawServerUrl.replace(/\/+$/, "");
+const rawServerUrl = RUNTIME_LIHUO_SERVER_URL || (import.meta.env?.VITE_LIHUO_SERVER_URL as string | undefined);
+/**
+ * 未配置时走本地；显式配成空串表示同源部署（前端与 /api 同一个域名）。
+ * 桌面端由 scripts/serve.mjs 动态注入 /config.js，普通用户不需要自行启动后端。
+ */
+/**
+ * 未显式配置时的本地后端地址：跟随页面主机名。
+ * 页面是 localhost 就用 localhost:3100，是 127.0.0.1 就用 127.0.0.1:3100。
+ * 否则两个主机名会被浏览器视为跨站，SameSite=Lax 的会话 Cookie 不会随请求发送，
+ * 表现为「登录成功但立刻提示登录已过期」。
+ */
+function fallbackServerUrl(): string {
+    if (typeof window === "undefined") return "http://127.0.0.1:3100";
+    return `${window.location.protocol}//${window.location.hostname}:3100`;
+}
+
+export const LIHUO_SERVER_URL = rawServerUrl === undefined ? fallbackServerUrl() : rawServerUrl.replace(/\/+$/, "");
 
 
 
+import { RUNTIME_LIHUO_SERVER_URL } from "@/constant/runtime-config";
+import { getAdminAssertion, registerAdminFactor, encodeAdminProof } from "./admin-webauthn";
 import { normalizeCloudPayload } from "@/lib/cloud-channel";
 
 export class ServerApiError extends Error {
@@ -20,7 +36,9 @@ export class ServerApiError extends Error {
     status: number;
     details: unknown;
     constructor(code: string, message: string, status: number, details?: unknown) {
-        super(message);
+        super(status === 0 || status >= 500 || !message.trim() || /(?:https?:\/\/[^\s"'<>]*:\d+|localhost:\d+|127\.0\.0\.1:\d+|Failed to fetch|ECONNREFUSED)/i.test(message)
+            ? "服务暂不可用，请稍后重试。"
+            : message);
         this.name = "ServerApiError";
         this.code = code;
         this.status = status;
@@ -51,6 +69,7 @@ export interface RegistryModel {
     capability: "text" | "image" | "video" | "audio" | "embedding";
     contextLength: number | null;
     maxOutputTokens: number | null;
+    accessTier?: "free" | "member" | "admin";
     streaming: boolean;
     toolCalling: boolean;
     vision: boolean;
@@ -110,7 +129,7 @@ async function csrfTokenFor(method: string): Promise<string | null> {
 }
 
 /** 统一的带会话请求（CSRF 自动处理）；BYOK 等模块也复用它 */
-export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function requestResponse(path: string, init: RequestInit = {}): Promise<Response> {
     const headers = new Headers(init.headers);
     if (init.body && !headers.has("Content-Type")) {
         headers.set("Content-Type", "application/json");
@@ -125,10 +144,23 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
             headers,
             credentials: "include", // 会话 Cookie
         });
-    } catch (e) {
-        throw new ServerApiError("network_error", `无法连接离火后端（${LIHUO_SERVER_URL}）：${(e as Error).message}`, 0);
+    } catch (error) {
+        if (error instanceof Error && error.name === "AbortError") throw error;
+        throw new ServerApiError("network_error", "", 0);
     }
 
+    if (res.status === 428 && path.startsWith("/api/admin/") && init.method && !["GET", "HEAD"].includes(init.method.toUpperCase())) {
+        const result = await res.clone().json().catch(() => null);
+        if (result?.error?.code === "admin_step_up_required" && result.error.options) {
+            const options: PublicKeyCredentialRequestOptionsJSON = result.error.options;
+            headers.set("X-Movra-Admin-Proof", encodeAdminProof(options.challenge, await getAdminAssertion(options)));
+            return fetch(`${LIHUO_SERVER_URL}${path}`, { ...init, headers, credentials: "include" });
+        }
+    }
+    return res;
+}
+
+export async function decodeResponse<T>(res: Response): Promise<T> {
     const text = await res.text();
     let body: unknown = null;
     try {
@@ -142,7 +174,7 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
     if (!res.ok || !payload?.ok) {
         throw new ServerApiError(
             payload?.error?.code ?? `http_${res.status}`,
-            payload?.error?.message ?? text ?? res.statusText,
+            payload?.error?.message ?? "请求未完成，请重试。",
             res.status,
             payload?.error?.details,
         );
@@ -150,13 +182,33 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
     return payload.data as T;
 }
 
+export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+    return decodeResponse<T>(await requestResponse(path, init));
+}
+
 /* ------------------------------ 会话 ------------------------------ */
 
-export function login(username: string, password: string): Promise<SessionUser> {
-    return request<SessionUser>("/api/auth/login", {
+type AdminLoginStep =
+    | { step: "register"; options: PublicKeyCredentialCreationOptionsJSON }
+    | { step: "authenticate"; options?: PublicKeyCredentialRequestOptionsJSON };
+
+export async function login(username: string, password: string, initializationToken?: string): Promise<SessionUser> {
+    const post = (extra?: object) => request<SessionUser | AdminLoginStep>("/api/auth/login", {
         method: "POST",
-        body: JSON.stringify({ username, password }),
+        body: JSON.stringify({ username, password, ...extra }),
     });
+    let result = await post({ initializationToken });
+    if ("step" in result && result.step === "register") {
+        const registration = await registerAdminFactor(result.options);
+        result = await post({ initializationToken, registration, challenge: result.options.challenge });
+        if ("step" in result && result.step === "authenticate" && !result.options) result = await post();
+    }
+    if ("step" in result && result.step === "authenticate" && result.options) {
+        const assertion = await getAdminAssertion(result.options);
+        result = await post({ challenge: result.options.challenge, assertion });
+    }
+    if ("step" in result || !result.id) throw new Error("管理员身份验证尚未完成，请重新登录。");
+    return result;
 }
 
 export function register(input: { username: string; password: string; email: string; inviteCode?: string }): Promise<SessionUser> {
@@ -166,8 +218,8 @@ export function register(input: { username: string; password: string; email: str
     });
 }
 
-export function verifyEmail(token: string): Promise<SessionUser> {
-    return request<SessionUser>("/api/auth/verify-email", { method: "POST", body: JSON.stringify({ token }) });
+export function verifyEmail(token: string): Promise<{ verified: boolean }> {
+    return request("/api/auth/verify-email", { method: "POST", body: JSON.stringify({ token }) });
 }
 
 export function resendVerification(): Promise<{ sent: boolean }> {
@@ -231,6 +283,7 @@ export interface PointPackage {
     points: number;
     bonusPoints: number;
     totalPoints: number;
+    creditCents: number;
     badge: string | null;
     highlights: string[];
     recommended: boolean;
@@ -238,7 +291,7 @@ export interface PointPackage {
     sortOrder: number;
 }
 
-export type PointOrderStatus = "pending" | "paid" | "cancelled" | "refunded";
+export type PointOrderStatus = "pending" | "paid" | "cancelled" | "refund_pending" | "refunded";
 
 export interface PointOrder {
     id: string;
@@ -255,11 +308,13 @@ export interface PointOrder {
 }
 
 /** paymentDriver=mock 表示点击即到账；manual 表示下单后由管理员确认 */
-export function listPointPackages(): Promise<{ items: PointPackage[]; paymentDriver: "mock" | "manual" }> {
+export type PaymentDriver = "mock" | "manual" | "alipay" | "unavailable";
+
+export function listPointPackages(): Promise<{ items: PointPackage[]; paymentDriver: PaymentDriver }> {
     return request("/api/point-packages");
 }
 
-export function createPointOrder(packageId: string): Promise<{ order: PointOrder; paymentDriver: "mock" | "manual" }> {
+export function createPointOrder(packageId: string): Promise<{ order: PointOrder; paymentDriver: PaymentDriver }> {
     return request("/api/point-orders", { method: "POST", body: JSON.stringify({ packageId }) });
 }
 
@@ -391,7 +446,7 @@ export async function chatStream(
         });
     } catch (e) {
         if ((e as Error).name === "AbortError") return;
-        throw new ServerApiError("network_error", `无法连接离火后端：${(e as Error).message}`, 0);
+        throw new ServerApiError("network_error", "", 0);
     }
 
     if (!res.ok) {
@@ -495,7 +550,7 @@ export interface GenerationBlobResult {
  */
 async function requestRaw(path: string, init: RequestInit): Promise<Response> {
     const headers = new Headers(init.headers);
-    if (init.body && !headers.has("Content-Type")) {
+    if (typeof init.body === "string" && !headers.has("Content-Type")) {
         headers.set("Content-Type", "application/json");
     }
     const csrf = await csrfTokenFor((init.method ?? "GET").toUpperCase());
@@ -508,8 +563,9 @@ async function requestRaw(path: string, init: RequestInit): Promise<Response> {
             headers,
             credentials: "include",
         });
-    } catch (e) {
-        throw new ServerApiError("network_error", `无法连接离火后端（${LIHUO_SERVER_URL}）：${(e as Error).message}`, 0);
+    } catch (error) {
+        if (error instanceof Error && error.name === "AbortError") throw error;
+        throw new ServerApiError("network_error", "", 0);
     }
 
     if (!res.ok) {
@@ -609,13 +665,19 @@ export interface UsageRecord {
     id: number;
     model: string;
     status: string;
-    costCents: number;
-    promptTokens: number;
-    completionTokens: number;
+    costCents: number | null;
+    promptTokens: number | null;
+    completionTokens: number | null;
     gatewayQuota: number | null;
     gatewayRequestId: string | null;
     isStream: boolean;
-    createdAt: number;
+    createdAt: number | null;
+}
+
+function nullableNumber(value: unknown): number | null {
+    if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) return null;
+    const number = Number(value);
+    return Number.isFinite(number) ? number : null;
 }
 
 export interface AuditLog {
@@ -628,6 +690,35 @@ export interface AuditLog {
     ip: string | null;
     createdAt: number;
 }
+
+export type CommerceOrder = {
+    id: string; kind: "points" | "membership"; userId: number; username: string | null; name: string;
+    priceCents: number; points: number; creditCents: number; status: string; provider: string | null;
+    environment: string | null; createdAt: number; paidAt: number | null; refundedAt: number | null;
+    days: number | null; entitlements: Record<string, number>;
+};
+type AlipayConfig = { appId: string; sellerId: string; callback: string | null; checks: Record<string, boolean>; ready: boolean; driver: string; environment: "sandbox" | "live"; enabled: boolean };
+type FinanceTotal = { kind: string; grossCents: number; refundedCents: number; pendingCents: number; netCents: number };
+export type FinanceEntry = { id: string; label: string | null; kind: string; amount: number; reference: string | null; createdAt: number };
+export type CallbackEntry = { id: string; target: string; createdAt: number; environment: string; result: string; status?: string; amountCents?: number };
+
+const commerce = "/api/admin/commerce";
+const commerceOrder = (id: string) => `${commerce}/orders/${encodeURIComponent(id)}`;
+
+export const commerceApi = {
+    configuration: () => request<AlipayConfig>(`${commerce}/alipay`),
+    toggle: (enabled: boolean) => request<AlipayConfig>(`${commerce}/alipay`, { method: "PATCH", body: JSON.stringify({ enabled }) }),
+    configCheck: () => request<AlipayConfig>(`${commerce}/alipay/check`, { method: "POST", body: "{}" }),
+    test: (orderId: string) => request<{ found: boolean; environment: string; status: string | null; amountCents: number | null }>(`${commerce}/alipay/test`, { method: "POST", body: JSON.stringify({ orderId }) }),
+    sandboxCheckout: (orderId: string) => request<{ checkoutUrl: string; environment: "sandbox" }>(`${commerce}/alipay/sandbox-checkout`, { method: "POST", body: JSON.stringify({ orderId }) }),
+    callbacks: (page: number, limit: number, q: string) => request<{ items: CallbackEntry[]; total: number }>(`${commerce}/alipay/callbacks?${new URLSearchParams({ page: String(page), limit: String(limit), q })}`),
+    orders: (query: Record<string, string>) => request<{ items: CommerceOrder[]; total: number }>(`${commerce}/orders?${new URLSearchParams(query)}`),
+    detail: (id: string) => request<CommerceOrder>(commerceOrder(id)),
+    check: (id: string) => request<{ order: CommerceOrder; found: boolean; source: string; status: string }>(`${commerceOrder(id)}/check`, { method: "POST", body: "{}" }),
+    refund: (id: string, reason: string, queryOnly = false) => request<CommerceOrder>(`${commerceOrder(id)}/refund`, { method: "POST", body: JSON.stringify({ reason, queryOnly }) }),
+    finance: () => request<{ items: FinanceTotal[] }>(`${commerce}/finance`),
+    entries: (type: string, page: number, limit: number, q: string) => request<{ items: FinanceEntry[]; total: number }>(`${commerce}/finance/entries?${new URLSearchParams({ type, page: String(page), limit: String(limit), q })}`),
+};
 
 export interface AdminModelList {
     gatewayError: string | null;
@@ -661,6 +752,9 @@ export interface ModelWrite {
     vision?: boolean;
     contextLength?: number | null;
     maxOutputTokens?: number | null;
+    accessTier?: RegistryModel["accessTier"];
+    supportsVision?: boolean;
+    supportsTools?: boolean;
     price?: { inCentsPer1k: number; outCentsPer1k: number };
 }
 
@@ -852,8 +946,8 @@ export const adminApi = {
     },
 
 
-    users(): Promise<{ total: number; items: AdminUser[] }> {
-        return request("/api/admin/users");
+    users(page = 1, limit = 20, keyword = ""): Promise<{ total: number; items: AdminUser[] }> {
+        return request(`/api/admin/users?${new URLSearchParams({ page: String(page), limit: String(limit), q: keyword })}`);
     },
     createUser(payload: {
         username: string;
@@ -912,6 +1006,7 @@ export const adminApi = {
         priceCents: number;
         points: number;
         bonusPoints?: number;
+        creditCents?: number;
         badge?: string;
         highlights?: string[];
         recommended?: boolean;
@@ -926,6 +1021,7 @@ export const adminApi = {
         priceCents: number;
         points: number;
         bonusPoints: number;
+        creditCents: number;
         badge: string;
         highlights: string[];
         recommended: boolean;
@@ -1055,18 +1151,25 @@ export const adminApi = {
             body: JSON.stringify(payload),
         });
     },
-    usage(limit = 100): Promise<{ items: UsageRecord[] }> {
-        return request(`/api/admin/usage?limit=${limit}`);
+    async usage(limit = 100, page = 1, keyword = ""): Promise<{ items: UsageRecord[]; total: number }> {
+        const query = new URLSearchParams({ limit: String(limit), page: String(page), q: keyword });
+        const { items, total } = await request<{ items: Record<string, unknown>[]; total: number }>(`/api/admin/usage?${query}`);
+        return { total, items: items.map((row) => ({ id: Number(row.id), model: String(row.model ?? "—"), status: String(row.status ?? "—"),
+            costCents: row.status === "settled" ? nullableNumber(row.cost_cents) : null,
+            promptTokens: nullableNumber(row.prompt_tokens), completionTokens: nullableNumber(row.completion_tokens),
+            gatewayQuota: nullableNumber(row.gateway_quota), gatewayRequestId: typeof row.gateway_request_id === "string" ? row.gateway_request_id : null,
+            isStream: row.endpoint === "chat/stream", createdAt: nullableNumber(row.created_at) })) };
     },
     audit(limit = 100): Promise<{ total: number; items: AuditLog[] }> {
-        return request(`/api/admin/audit-logs?limit=${limit}`);
+        return adminApi.auditPage(1, limit);
     },
     /** 分页版审计日志：后端支持 page/limit 并返回 total，供 CrudPage 使用。 */
-    auditPage(page: number, limit: number, filter: { action?: string; keyword?: string } = {}): Promise<{ items: AuditLog[]; total: number; page: number; limit: number }> {
+    async auditPage(page: number, limit: number, filter: { action?: string; keyword?: string } = {}): Promise<{ items: AuditLog[]; total: number; page: number; limit: number }> {
         const params = new URLSearchParams({ page: String(page), limit: String(limit) });
         if (filter.action) params.set("action", filter.action);
         if (filter.keyword) params.set("keyword", filter.keyword);
-        return request(`/api/admin/audit-logs?${params.toString()}`);
+        const result = await request<{ items: Array<Omit<AuditLog, "userId" | "createdAt"> & { user_id: number | null; created_at: number }>; total: number; page: number; limit: number }>(`/api/admin/audit-logs?${params.toString()}`);
+        return { ...result, items: result.items.map(({ user_id, created_at, ...row }) => ({ ...row, userId: user_id == null ? null : Number(user_id), createdAt: Number(created_at) })) };
     },
     gatewayHealth(): Promise<GatewayHealth> {
         return request("/api/gateway/health");
@@ -1105,9 +1208,29 @@ export interface CloudTaskResult {
 
 export interface CloudTask {
     id: string;
+    type: "video" | "image" | "audio" | "text" | string;
+    model: string;
     status: "queued" | "running" | "cancel_requested" | "succeeded" | "failed" | "canceled";
     result: CloudTaskResult | null;
     errorCode: string | null;
+    /** 成功后回填的资产 ID；旧任务或未产生资产时为 null */
+    assetId: string | null;
+    projectId: string | null;
+    nodeId: string | null;
+    attempts: number;
+    createdAt: number;
+    finishedAt: number | null;
+}
+
+export function listTasks(params: { status?: string; type?: string; page?: number; limit?: number } = {}): Promise<{ items: CloudTask[]; total: number }> {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) if (v) q.set(k, String(v));
+    return request(`/api/tasks?${q}`);
+}
+
+/** 重试失败/已取消的任务：服务端按原请求参数重新走统一提交入口 */
+export function retryTask(id: string): Promise<{ taskId: string; status: string; retriedFrom: string }> {
+    return request(`/api/tasks/${encodeURIComponent(id)}/retry`, { method: "POST" });
 }
 
 /** 视频任务：创建后由服务端 worker 轮询上游，前端只查我们的任务状态 */
@@ -1248,9 +1371,12 @@ export interface MembershipPlan {
     priceCents: number;
     days: number;
     creditCents: number;
+    points: number;
     tier: "member" | "pro";
     entitlements: Record<string, number>;
     badge: string | null;
+    enabled: boolean;
+    sortOrder: number;
 }
 
 export interface ActiveMembership {
@@ -1262,7 +1388,7 @@ export interface ActiveMembership {
     entitlements: Array<{ key: string; total: number; used: number; periodEnd: number }>;
 }
 
-export function membershipPlans(): Promise<{ items: MembershipPlan[] }> {
+export function membershipPlans(): Promise<{ items: MembershipPlan[]; paymentDriver: PaymentDriver }> {
     return request("/api/membership/plans");
 }
 
@@ -1273,6 +1399,17 @@ export function myMembership(): Promise<{ membership: ActiveMembership | null }>
 export function createMembershipOrder(planId: string): Promise<{ id: string; priceCents: number; status: string }> {
     return request("/api/membership/orders", { method: "POST", body: JSON.stringify({ planId }) });
 }
+
+export type MembershipOrder = { id: string; name: string; priceCents: number; status: string; provider: string; createdAt: number };
+
+export function myMembershipOrders(page = 1): Promise<{ items: MembershipOrder[]; total: number }> {
+    return request(`/api/membership/orders?page=${page}`);
+}
+
+export const paymentApi = {
+    checkout: (kind: "membership" | "points", id: string) => request<{ checkoutUrl: string }>(`/api/${kind === "membership" ? "membership/orders" : "point-orders"}/${encodeURIComponent(id)}/checkout`, { method: "POST", body: "{}" }),
+    check: (kind: "membership" | "points", id: string) => request<{ status: string }>(`/api/${kind === "membership" ? "membership/orders" : "point-orders"}/${encodeURIComponent(id)}/check`, { method: "POST", body: "{}" }),
+};
 
 export function mockPayMembershipOrder(orderId: string): Promise<{ orderId: string; status: string; duplicate: boolean }> {
     return request(`/api/membership/orders/${orderId}/mock-pay`, { method: "POST", body: "{}" });
@@ -1285,3 +1422,313 @@ export function cancelMembership(immediate = false): Promise<{ status: string }>
 export function restoreMembership(): Promise<{ status: string }> {
     return request("/api/membership/restore", { method: "POST", body: "{}" });
 }
+
+/* ------------------------------ v1.0：资产中心 / 短剧 / 案例广场 / Agent-Skill ------------------------------ */
+
+export type AssetType = "character" | "scene" | "prop" | "costume" | "image" | "video" | "audio" | "prompt" | "storyboard" | "text" | "other";
+
+export interface AssetCenterItem {
+    assetId: string;
+    assetType: AssetType;
+    title: string;
+    projectId: string | null;
+    coverMediaKey: string | null;
+    storageLocation: string | null;
+    tags: string[];
+    note: string | null;
+    metadata: Record<string, unknown>;
+    version: number;
+    legacyLocalId: string | null;
+    createdAt: number;
+    updatedAt: number;
+}
+
+export interface AssetMigrationItem {
+    localId: string;
+    assetId: string | null;
+    action: "created" | "skipped" | "conflict" | "failed";
+    detail?: string;
+}
+
+export const assetCenterApi = {
+    list(params: { assetType?: string; projectId?: string; keyword?: string; page?: number; limit?: number } = {}) {
+        const q = new URLSearchParams();
+        for (const [k, v] of Object.entries(params)) if (v) q.set(k, String(v));
+        return request<{ items: AssetCenterItem[]; total: number }>(`/api/asset-center?${q}`);
+    },
+    create: (body: Partial<AssetCenterItem> & { assetType: AssetType }) =>
+        request<AssetCenterItem>("/api/asset-center", { method: "POST", body: JSON.stringify(body) }),
+    update: (assetId: string, patch: Partial<AssetCenterItem>) =>
+        request<AssetCenterItem>(`/api/asset-center/${assetId}`, { method: "PATCH", body: JSON.stringify(patch) }),
+    versions: (assetId: string) => request<{ items: Array<{ version: number; snapshot: AssetCenterItem; createdAt: number }> }>(`/api/asset-center/${assetId}/versions`),
+    restore: (assetId: string, version: number) =>
+        request<AssetCenterItem>(`/api/asset-center/${assetId}/restore`, { method: "POST", body: JSON.stringify({ version }) }),
+    refs: (assetId: string) =>
+        request<{ items: Array<{ id: number; refType: string; refId: string; taskId: string | null; createdAt: number }> }>(`/api/asset-center/${assetId}/refs`),
+    link: (assetId: string, ref: { refType: string; refId: string; taskId?: string }) =>
+        request<{ linked: boolean }>(`/api/asset-center/${assetId}/refs`, { method: "POST", body: JSON.stringify(ref) }),
+    /** 本地资产批量迁移：items 为 localforage 里的旧记录；dryRun 只看计划 */
+    migrate: (items: Array<{ localId: string; assetType: AssetType; content: Record<string, unknown> }>, dryRun = false) =>
+        request<{ batchId: string | null; dryRun: boolean; items: AssetMigrationItem[] }>("/api/asset-center/migrate", {
+            method: "POST",
+            body: JSON.stringify({ items, dryRun }),
+        }),
+    revertMigration: (batchId: string) => request<{ reverted: number }>(`/api/asset-center/migrations/${batchId}`, { method: "DELETE" }),
+};
+
+export interface DramaShot {
+    id: string;
+    episodeId: string;
+    number: number;
+    status: string;
+    version: number;
+    data: Record<string, unknown>;
+    updatedAt: number;
+}
+
+export const dramaApi = {
+    projects: (page = 1) => request<{ items: Array<Record<string, unknown>>; total: number }>(`/api/drama/projects?page=${page}`),
+    createProject: (title: string, extra: Record<string, unknown> = {}) =>
+        request<{ id: string }>(`/api/drama/projects`, { method: "POST", body: JSON.stringify({ title, ...extra }) }),
+    project: (id: string) => request<Record<string, unknown>>(`/api/drama/projects/${id}`),
+    updateProject: (id: string, patch: Record<string, unknown>) =>
+        request<{ id: string }>(`/api/drama/projects/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
+    deleteProject: (id: string) => request<{ deleted: string }>(`/api/drama/projects/${id}`, { method: "DELETE" }),
+    importScript: (id: string, text: string, sourceType = "text") =>
+        request<{ chars: number; episodes: number }>(`/api/drama/projects/${id}/import`, { method: "POST", body: JSON.stringify({ text, sourceType }) }),
+    /** DOCX/PDF 服务端解析：mammoth / pdf-parse，返回提取出的剧本文本长度与估算集数 */
+    importDocument: async (id: string, file: File) => {
+        const form = new FormData();
+        form.append("file", file);
+        // request() 会自动补 CSRF；FormData 时不能手动设置 Content-Type
+        return request<{ id: string; sourceType: string; chars: number; episodes: number }>(`/api/drama/projects/${id}/import-file`, { method: "POST", body: form });
+    },
+    episodes: (projectId: string) => request<{ items: Array<Record<string, unknown>> }>(`/api/drama/projects/${projectId}/episodes`),
+    createEpisode: (projectId: string, body: Record<string, unknown> = {}) =>
+        request<Record<string, unknown>>(`/api/drama/projects/${projectId}/episodes`, { method: "POST", body: JSON.stringify(body) }),
+    updateEpisode: (episodeId: string, patch: Record<string, unknown>) =>
+        request<Record<string, unknown>>(`/api/drama/episodes/${episodeId}`, { method: "PATCH", body: JSON.stringify(patch) }),
+    assets: (projectId: string, kind?: string) => request<{ items: Array<Record<string, unknown>> }>(`/api/drama/projects/${projectId}/assets${kind ? `?kind=${kind}` : ""}`),
+    createAsset: (projectId: string, body: { kind: string; name: string; description?: string; assetId?: string; traits?: Record<string, unknown> }) =>
+        request<Record<string, unknown>>(`/api/drama/projects/${projectId}/assets`, { method: "POST", body: JSON.stringify(body) }),
+    updateAsset: (rowId: string, patch: Record<string, unknown>) =>
+        request<Record<string, unknown>>(`/api/drama/assets/${rowId}`, { method: "PATCH", body: JSON.stringify(patch) }),
+    shots: (episodeId: string) => request<{ items: DramaShot[] }>(`/api/drama/episodes/${episodeId}/shots`),
+    /** 写入分镜；expectedVersion 与服务端不一致会 409，调用方应刷新后重试 */
+    saveShots: (episodeId: string, shots: Array<{ id?: string; number?: number; data: Record<string, unknown>; expectedVersion?: number; status?: string }>) =>
+        request<{ saved: string[] }>(`/api/drama/episodes/${episodeId}/shots`, { method: "PUT", body: JSON.stringify({ shots }) }),
+    shotVersions: (shotId: string) =>
+        request<{ items: Array<{ version: number; data: Record<string, unknown>; createdAt: number }> }>(`/api/drama/shots/${shotId}/versions`),
+    restoreShot: (shotId: string, version: number) =>
+        request<DramaShot>(`/api/drama/shots/${shotId}/restore`, { method: "POST", body: JSON.stringify({ version }) }),
+    generate: (episodeId: string, body: { model: string; shotIds: string[]; promptField?: string; params?: Record<string, unknown> }) =>
+        request<{ items: Array<{ shotId: string; taskId?: string; recordId?: string; error?: string; code?: string }> }>(`/api/drama/episodes/${episodeId}/shots/generate`, {
+            method: "POST",
+            body: JSON.stringify(body),
+        }),
+    generations: (projectId: string, page = 1) =>
+        request<{ items: Array<Record<string, unknown>>; total: number }>(`/api/drama/projects/${projectId}/generations?page=${page}`),
+};
+
+export type DiscoveryStatus = "pending" | "approved" | "rejected" | "taken_down";
+
+export interface DiscoveryCase {
+    id: string;
+    title: string;
+    description: string;
+    category: string;
+    coverMediaKey: string | null;
+    videoMediaKey: string | null;
+    prompt: string;
+    model: string;
+    params?: Record<string, unknown>;
+    refAssets?: unknown[];
+    status: DiscoveryStatus;
+    favorited?: boolean;
+    favoriteCount?: number;
+    author?: string;
+    reviewNote?: string | null;
+}
+
+export type DiscoveryPublication = { title: string; category?: string; description?: string; coverMediaKey?: string; videoMediaKey?: string; prompt?: string; model?: string; params?: Record<string, unknown>; refAssets?: unknown[]; workflow: { nodes: unknown[]; edges?: unknown[] } };
+
+export const discoveryApi = {
+    list: (params: { category?: string; keyword?: string; model?: string; page?: number } = {}) => {
+        const q = new URLSearchParams();
+        for (const [k, v] of Object.entries(params)) if (v) q.set(k, String(v));
+        return request<{ items: DiscoveryCase[]; total: number }>(`/api/discovery/cases?${q}`);
+    },
+    detail: (id: string) => request<DiscoveryCase>(`/api/discovery/cases/${id}`),
+    mediaUrl: (id: string, kind: "cover" | "video") => `${LIHUO_SERVER_URL}/api/discovery/cases/${encodeURIComponent(id)}/media/${kind}`,
+    publish: (body: DiscoveryPublication) =>
+        request<{ id: string; status: string }>("/api/discovery/cases", { method: "POST", body: JSON.stringify(body) }),
+    mine: () => request<{ items: Array<{ id: string; title: string; status: DiscoveryStatus; reviewNote: string | null; createdAt: number }> }>("/api/discovery/me"),
+    favorite: (id: string, on: boolean) =>
+        request<{ favorited: boolean }>(`/api/discovery/cases/${id}/favorite`, { method: on ? "POST" : "DELETE", ...(on ? { body: "{}" } : {}) }),
+    /** 一键复用：返回已脱敏、节点/连线 ID 重映射后的工作流快照 */
+    reuse: (id: string) =>
+        request<{ caseId: string; nodes: Array<Record<string, unknown>>; edges: Array<Record<string, unknown>>; model: string; params: Record<string, unknown>; prompt: string }>(`/api/discovery/cases/${id}/reuse`),
+};
+
+/* ------------------------------ Agent / Skill 云端运行时（v1.0 G） ------------------------------ */
+
+/** 与后端 SKILL_PERMISSIONS 一一对应 */
+export type SkillPermission = "canvas.read" | "canvas.write" | "assets.read" | "assets.write" | "models.generate" | "network.fetch" | "local.files" | "local.bridge";
+export const SKILL_PERMISSIONS: readonly SkillPermission[] = ["canvas.read", "canvas.write", "assets.read", "assets.write", "models.generate", "network.fetch", "local.files", "local.bridge"];
+export type SkillStatus = "draft" | "published" | "disabled";
+export type AgentStatus = "draft" | "published" | "disabled";
+export type RunStatus = "queued" | "running" | "waiting_approval" | "succeeded" | "failed" | "cancelled";
+export type RunStepStatus = "succeeded" | "waiting_approval" | "rejected";
+export type ApprovalStatus = "pending" | "approved" | "rejected";
+
+/** 时间戳均为秒；金额为整数「分」 */
+export interface Skill {
+    id: string;
+    name: string;
+    description: string;
+    permissions: SkillPermission[];
+    scope: string[];
+    budgetCents: number;
+    status: SkillStatus;
+    createdAt: number;
+    updatedAt: number;
+}
+export type SkillPatch = Partial<Pick<Skill, "name" | "description" | "permissions" | "scope" | "budgetCents">>;
+export interface SkillVersion {
+    id: number;
+    version: number;
+    checksum: string;
+    publishedAt: number | null;
+    createdAt: number;
+}
+export interface AgentProfile {
+    id: string;
+    name: string;
+    description: string;
+    skillIds: string[];
+    config: Record<string, unknown>;
+    status: AgentStatus;
+    createdAt: number;
+    updatedAt: number;
+}
+export type AgentPatch = Partial<Pick<AgentProfile, "name" | "description" | "skillIds" | "status">>;
+export interface AgentRun {
+    id: string;
+    agentId: string;
+    status: RunStatus;
+    budgetCents: number;
+    spentCents: number;
+    context: unknown;
+    error: string | null;
+    createdAt: number;
+    finishedAt: number | null;
+}
+export interface RunStep {
+    id: number;
+    seq: number;
+    kind: string;
+    status: RunStepStatus;
+    input: unknown;
+    costCents: number;
+    createdAt: number;
+}
+export interface RunApproval {
+    id: number;
+    stepId: number;
+    status: ApprovalStatus;
+    note: string | null;
+    createdAt: number;
+    decidedAt: number | null;
+}
+/** GET /api/agent-runs/:id 的完整返回 */
+export interface AgentRunDetail extends AgentRun {
+    steps: RunStep[];
+    approvals: RunApproval[];
+}
+/** 执行器上报步骤的请求体 */
+export interface RunStepReport {
+    kind: string;
+    input?: unknown;
+    costCents?: number;
+    requiresApproval?: boolean;
+}
+
+export const agentSkillApi = {
+    skills: () => request<{ items: Array<Record<string, unknown>> }>("/api/skills"),
+    createSkill: (body: { name: string; description?: string; permissions?: string[]; scope?: string[]; budgetCents?: number }) =>
+        request<Record<string, unknown>>("/api/skills", { method: "POST", body: JSON.stringify(body) }),
+    addVersion: (skillId: string, manifest: Record<string, unknown>, publish = false) =>
+        request<{ id: number; checksum: string; published: boolean }>(`/api/skills/${skillId}/versions`, { method: "POST", body: JSON.stringify({ manifest, publish }) }),
+    agents: () => request<{ items: Array<Record<string, unknown>> }>("/api/agents"),
+    createAgent: (body: { name: string; description?: string; skillIds?: string[] }) =>
+        request<Record<string, unknown>>("/api/agents", { method: "POST", body: JSON.stringify(body) }),
+    createRun: (agentId: string, budgetCents = 0, context?: Record<string, unknown>) =>
+        request<{ id: string; status: string }>("/api/agent-runs", { method: "POST", body: JSON.stringify({ agentId, budgetCents, context }) }),
+    run: (id: string) => request<Record<string, unknown>>(`/api/agent-runs/${id}`),
+
+    // ---- 以下为精确类型版本（上面几个 Record 方法保持原样，供旧调用方使用） ----
+    /** Skill 列表：自己拥有的 + 他人已发布的 */
+    skillList: (): Promise<{ items: Skill[] }> => request("/api/skills"),
+    skill: (id: string): Promise<Skill> => request(`/api/skills/${encodeURIComponent(id)}`),
+    updateSkill: (id: string, patch: SkillPatch): Promise<Skill> =>
+        request(`/api/skills/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) }),
+    disableSkill: (id: string): Promise<{ id: string; status: "disabled" }> =>
+        request(`/api/skills/${encodeURIComponent(id)}/disable`, { method: "POST" }),
+    /** 版本列表：仅作者可见，非作者会 404 skill_not_found */
+    versions: (id: string): Promise<{ items: SkillVersion[] }> => request(`/api/skills/${encodeURIComponent(id)}/versions`),
+    agentList: (): Promise<{ items: AgentProfile[] }> => request("/api/agents"),
+    updateAgent: (id: string, patch: AgentPatch): Promise<AgentProfile> =>
+        request(`/api/agents/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) }),
+    runDetail: (id: string): Promise<AgentRunDetail> => request(`/api/agent-runs/${encodeURIComponent(id)}`),
+    reportStep: (id: string, body: RunStepReport): Promise<{ stepId: number; seq: number }> =>
+        request(`/api/agent-runs/${encodeURIComponent(id)}/steps`, { method: "POST", body: JSON.stringify(body) }),
+    /** 审批：通过后步骤计入预算并回到 running；拒绝则运行直接 failed */
+    approve: (id: string, approvalId: number, decision: "approve" | "reject", note?: string): Promise<{ runStatus: RunStatus }> =>
+        request(`/api/agent-runs/${encodeURIComponent(id)}/approvals/${approvalId}`, { method: "POST", body: JSON.stringify({ decision, note }) }),
+    finish: (id: string, status: "succeeded" | "failed" | "cancelled", error?: string): Promise<{ id: string; status: RunStatus; spentCents: number }> =>
+        request(`/api/agent-runs/${encodeURIComponent(id)}/finish`, { method: "POST", body: JSON.stringify({ status, error }) }),
+    /** 失败 / 已取消的运行恢复为 queued，保留已花预算与步骤记录 */
+    resume: (id: string): Promise<{ id: string; status: "queued" }> =>
+        request(`/api/agent-runs/${encodeURIComponent(id)}/resume`, { method: "POST" }),
+};
+
+export const adminMembershipApi = {
+    plans: () => request<{ items: MembershipPlan[] }>("/api/admin/membership/plans"),
+    upsertPlan: (body: Pick<MembershipPlan, "id" | "name" | "priceCents" | "days"> & Partial<MembershipPlan>) =>
+        request<Record<string, unknown>>("/api/admin/membership/plans", { method: "POST", body: JSON.stringify(body) }),
+    orders: (page = 1, limit = 20) => request<{ items: Array<Record<string, unknown>>; total: number }>(`/api/admin/membership/orders?limit=${limit}&offset=${(page - 1) * limit}`),
+    refund: (orderId: string, reason: string) =>
+        request<{ status: string }>(`/api/admin/membership/orders/${orderId}/refund`, { method: "POST", body: JSON.stringify({ reason }) }),
+    reclaim: () => request<{ memberships: number }>("/api/admin/membership/reclaim", { method: "POST", body: "{}" }),
+};
+
+export const adminDiscoveryApi = {
+    publish: (body: DiscoveryPublication) => request<{ id: string; status: DiscoveryStatus }>("/api/admin/discovery", { method: "POST", body: JSON.stringify(body) }),
+    cases: (status: string, page = 1) => request<{ items: DiscoveryCase[]; total: number }>(`/api/admin/discovery?status=${status}&page=${page}`),
+    reviews: (id: string) => request<{ items: Array<{ id: number; reviewer: string; action: string; note: string | null; createdAt: number }> }>(`/api/admin/discovery/${id}/reviews`),
+    review: (id: string, action: "approve" | "reject" | "takedown", note?: string) =>
+        request<{ id: string; status: string }>(`/api/admin/discovery/${id}/review`, { method: "POST", body: JSON.stringify({ action, note }) }),
+};
+
+export const requestAdminRecovery = (username: string, password: string) =>
+    request<{ requestId: string; claimSecret: string }>("/api/auth/login", {
+        method: "POST", body: JSON.stringify({ username, password, recovery: "request" }),
+    });
+
+export const claimAdminRecovery = (username: string, password: string, requestId: string, claimSecret: string) =>
+    request<{ initializationToken: string }>("/api/auth/login", {
+        method: "POST", body: JSON.stringify({ username, password, requestId, claimSecret, recovery: "claim" }),
+    });
+
+export const reviewAdminRecovery = (requestId: string, credentialId: string) =>
+    request<{ options: PublicKeyCredentialRequestOptionsJSON; target: string; requestId: string }>("/api/auth/admin-recovery/approval", {
+        method: "POST", body: JSON.stringify({ requestId, credentialId }),
+    });
+
+export async function approveAdminRecovery(requestId: string, credentialId: string, options: PublicKeyCredentialRequestOptionsJSON) {
+    const assertion = await getAdminAssertion(options);
+    await request("/api/auth/admin-recovery/approval", {
+        method: "POST", body: JSON.stringify({ requestId, credentialId, challenge: options.challenge, assertion }),
+    });
+}
+

@@ -38,6 +38,7 @@ import { cancelVideoTask, createVideoTask, fetchVideoContent, pollVideoTask, typ
 import { recordChannelAttempt } from "../core/channel/usage.ts";
 import { auditSystem } from "../core/audit.ts";
 import { markUsageReview, refund, reserve, settle } from "./billing.ts";
+import { allowsTier } from "./membership.ts";
 import { recordCompensation } from "./task-compensation.ts";
 import {
   abandonRequest,
@@ -62,7 +63,7 @@ import { ApiError, asObject, asString, ok, pageOf, requireUser } from "../http/c
 
 const POLL_INTERVAL_MS = 2000;
 /** 租约时长同时充当「下次轮询时间」：到期后任何实例都能接手 */
-const LEASE_SECONDS = 10;
+export const LEASE_SECONDS = 10;
 /** 单次上游轮询可能超过租约，期间必须续租，否则会被别的实例重复认领 */
 const HEARTBEAT_MS = 4000;
 /** 认领次数上限：正常任务几次就能完成，耗尽说明反复拿不到结果 */
@@ -150,7 +151,7 @@ function shape(row: TaskRow) {
 export async function activeTaskCount(userId: number): Promise<number> {
   const row = await queryOne<{ n: number }>(
     `SELECT COUNT(*) AS n FROM tasks
-      WHERE user_id = ? AND status IN ('creating','queued','running','cancel_requested')`,
+      WHERE user_id = ? AND type <> 'local_bridge' AND status IN ('creating','queued','running','cancel_requested')`,
     [userId],
   );
   return Number(row?.n ?? 0);
@@ -194,7 +195,7 @@ export async function admitTaskSlot(input: AdmissionInput): Promise<string> {
 
     const active = await tx.queryOne<{ n: number }>(
       `SELECT COUNT(*) AS n FROM tasks
-        WHERE user_id = ? AND status IN ('creating','queued','running','cancel_requested')`,
+        WHERE user_id = ? AND type <> 'local_bridge' AND status IN ('creating','queued','running','cancel_requested')`,
       [input.userId],
     );
     if (Number(active?.n ?? 0) >= env.limits.maxConcurrentPerUser) {
@@ -782,7 +783,7 @@ export async function claimTasks(owner: string, limit: number): Promise<ClaimedT
   return transaction(async (tx) => {
     const due = await tx.queryAll<TaskRow>(
       `SELECT * FROM tasks
-        WHERE status = 'running' AND (lease_until IS NULL OR lease_until <= ?)
+        WHERE type <> 'local_bridge' AND status = 'running' AND (lease_until IS NULL OR lease_until <= ?)
         ORDER BY created_at LIMIT ?`,
       [ts, limit],
       { lock: "update-skip-locked" },
@@ -1419,225 +1420,222 @@ async function replayIdempotentRequest(reply: FastifyReply, record: RequestRecor
   });
 }
 
+export interface SubmitMediaTaskInput {
+  userId: number;
+  requestId: string;
+  modelId: string;
+  /** 模型参数（已去掉业务字段） */
+  modelInput: Record<string, unknown>;
+  projectId?: string | null;
+  nodeId?: string | null;
+  idempotencyKey?: string | null;
+  /** 与 fastify req.log 兼容；无请求上下文时（如批量脚本）传 console */
+  role?: string;
+  log: { info: (obj: unknown, msg?: string) => void; warn: (obj: unknown, msg?: string) => void; error: (obj: unknown, msg?: string) => void };
+}
+
+export type SubmitMediaTaskResult =
+  | { kind: "replay"; record: RequestRecord }
+  | { kind: "created"; taskId: string; providerTaskId: string | null; status: "running" };
+
+/**
+ * 统一媒体任务提交入口（v1.0 E）。
+ * ------------------------------------------------------------
+ * 画布、短剧工坊等所有异步视频任务都从这里进入，复用同一套：
+ * 参数校验 → 幂等占键 → 预扣 → 准入占位 → 上游创建 → 转正式任务。
+ * 任务表、租约与 fencing token 不变；本函数不新建第二套任务系统。
+ * 失败一律以 ApiError 抛出，调用方按 status/code 处理。
+ */
+export async function submitMediaTask(input: SubmitMediaTaskInput): Promise<SubmitMediaTaskResult> {
+  const { userId, modelId, modelInput, log } = input;
+  const projectId = input.projectId ? input.projectId : null;
+  const nodeId = input.nodeId ? input.nodeId : null;
+  const endpoint = "video-generations";
+
+  const model = await requireUsableModel(modelId, "video");
+  const price = await generationPriceOf(modelId);
+  if (!price || !price.enabled) throw new ApiError(400, "model_not_priced", `模型 ${modelId} 未设置按次价格`);
+  const params = pickParams(model, modelInput, ["prompt"]);
+  // 会员档位在预扣之前判定：无有效会员直接 403，不产生费用（与同步端点一致）
+  if (!(await allowsTier(userId, input.role ?? "user", model.accessTier))) {
+    throw new ApiError(403, "membership_required", `模型 ${modelId} 需要会员权益`);
+  }
+
+  /* ---------- 1) 客户端请求幂等 ---------- */
+  const idemKey = normalizeIdempotencyKey(input.idempotencyKey ?? undefined);
+  let requestRecord: RequestRecord | null = null;
+  if (idemKey) {
+    const claim = await claimRequest({
+      userId,
+      endpoint,
+      key: idemKey,
+      fingerprint: fingerprintOf({ model: modelId, params, projectId, nodeId }),
+    });
+    if (claim.kind === "conflict") {
+      throw new ApiError(409, "idempotency_key_reused", "该 Idempotency-Key 已用于不同的请求参数", {
+        requestId: claim.record.id,
+        originalTaskId: claim.record.task_id,
+      });
+    }
+    if (claim.kind === "in_progress") {
+      throw new ApiError(409, "request_in_progress", "相同请求正在处理中，请稍后重试或查询原请求状态", {
+        requestId: claim.record.id,
+        taskId: claim.record.task_id,
+        retryAfterSeconds: 30,
+      });
+    }
+    if (claim.kind === "replay") return { kind: "replay", record: claim.record };
+    requestRecord = claim.record;
+  }
+
+  // 2) 预扣：失败时释放幂等占用
+  let recordId: number;
+  try {
+    ({ recordId } = await reserve({
+      userId,
+      cents: price.centsPerCall,
+      model: modelId,
+      endpoint,
+      idempotencyKey: idemKey ? `${endpoint}:${idemKey}:${requestRecord?.attempts ?? 1}` : null,
+    }));
+  } catch (err) {
+    if (requestRecord) await abandonRequest(requestRecord.id, err instanceof ApiError ? err.code : "reserve_failed");
+    throw err;
+  }
+
+  // 3) 事务内占名额；任务行与幂等记录在同一事务里绑定
+  let taskId: string;
+  try {
+    taskId = await admitTaskSlot({
+      userId,
+      projectId,
+      nodeId,
+      modelId,
+      requestJson: JSON.stringify(params),
+      usageRecordId: recordId,
+      idempotencyRecordId: requestRecord?.id ?? null,
+    });
+  } catch (err) {
+    await refund(recordId, err instanceof ApiError ? err.code : "admission_failed");
+    if (requestRecord) await abandonRequest(requestRecord.id, err instanceof ApiError ? err.code : "admission_failed");
+    throw err;
+  }
+
+  inflightAdmissions.add(taskId);
+  let outcome: UpstreamCreateOutcome;
+  try {
+    outcome = await createUpstreamTask({
+      userId,
+      modelId,
+      params,
+      requestId: input.requestId,
+      idempotencyKey: createIdempotencyKey(taskId),
+    });
+  } finally {
+    inflightAdmissions.delete(taskId);
+  }
+
+  // 3b) 上游明确未受理：有可靠证据才退款
+  if (outcome.kind === "not_accepted") {
+    const httpStatus = outcome.httpStatus && outcome.httpStatus >= 400 ? outcome.httpStatus : 502;
+    await abortTaskAdmission(taskId, userId, outcome.code);
+    await refund(recordId, outcome.code);
+    if (requestRecord) {
+      await markNotAccepted(requestRecord.id, { taskId, code: outcome.code, httpStatus, detail: outcome.detail });
+    }
+    await auditSystem("video.rejection_rule_applied", `task:${taskId}`, {
+      ruleId: outcome.rejectionRuleId ?? null,
+      httpStatus,
+      code: outcome.code,
+      providerType: "see_rule",
+    });
+    if (outcome.passthrough) throw outcome.passthrough;
+    throw new ApiError(httpStatus >= 500 ? 502 : httpStatus, "upstream_error", outcome.detail);
+  }
+
+  // 3c) 结果未知：任务置失败释放名额，但钱不能退
+  if (outcome.kind === "unknown") {
+    if (requestRecord) {
+      await markUnknown(requestRecord.id, { taskId, code: outcome.code, httpStatus: outcome.httpStatus, detail: outcome.detail, reason: "create_unknown" });
+    }
+    await handleCreateUnknown({
+      taskId,
+      userId,
+      recordId,
+      modelId,
+      requestId: input.requestId,
+      idempotencyKey: createIdempotencyKey(taskId),
+      verdict: { code: outcome.code, detail: outcome.detail, httpStatus: outcome.httpStatus },
+      source: "create",
+    });
+    throw new ApiError(503, "task_created_unknown", "上游结果未确认，费用已转入人工核对，请勿重复提交", {
+      taskId,
+      requestId: requestRecord?.id ?? null,
+    });
+  }
+
+  // 3d) 上游已创建：转正式任务
+  try {
+    const confirmed = await confirmTaskCreated(taskId, userId, {
+      providerTaskId: outcome.providerTaskId,
+      requestId: outcome.requestId,
+      channelId: outcome.channelId,
+      providerModel: outcome.providerModel,
+    });
+    if (!confirmed) throw new Error("准入占位已失效（可能已被回收）");
+  } catch (err) {
+    const cancel = await handlePersistFailure({
+      taskId,
+      userId,
+      recordId,
+      modelId,
+      requestId: input.requestId,
+      providerTaskId: outcome.providerTaskId,
+      providerRequestId: outcome.requestId,
+      channelId: outcome.channelId,
+      providerModel: outcome.providerModel,
+      providerType: outcome.providerType,
+      idempotencyKey: createIdempotencyKey(taskId),
+      cause: (err as Error).message,
+    });
+    log.error({ taskId, providerTaskId: outcome.providerTaskId, cancelOutcome: cancel.outcome, err: (err as Error).message }, "任务落库失败，已按取消结论处理账务");
+    throw new ApiError(503, "task_persist_failed", cancel.outcome === "cancelled" ? "任务创建失败，请稍后重试" : "任务创建结果待核对，费用已冻结");
+  }
+
+  if (requestRecord) {
+    await markAccepted(requestRecord.id, { taskId, providerType: outcome.providerType, providerTaskId: outcome.providerTaskId, responseStatus: 202 });
+  }
+  log.info({ taskId, providerTaskId: outcome.providerTaskId, providerRequestId: outcome.requestId, channelId: outcome.channelId, createAttempts: outcome.attempts, idempotentReuse: outcome.reused }, "视频任务已创建");
+  return { kind: "created", taskId, providerTaskId: outcome.providerTaskId, status: "running" };
+}
+
 /* ------------------------------ 路由 ------------------------------ */
 
 export default async function taskRoutes(app: FastifyInstance): Promise<void> {
-  /** 创建视频任务：同步调用上游创建，之后由 worker 轮询 */
+  /** 创建视频任务：薄包装，统一走 submitMediaTask（短剧批量等模块也走同一入口） */
   app.post("/api/generate/video-generations", { preHandler: requireUser }, async (req, reply) => {
     const body = asObject(req.body);
-    const userId = req.user!.id;
     const modelId = asString(body.model, "model", { max: 120 });
-
-    // 业务字段不参与模型参数校验
     const { projectId: rawProjectId, nodeId: rawNodeId, keySource, byokChannelId, apiKeyId, ...modelInput } = body;
     if (keySource === "byok") {
-      // 视频任务是异步任务：轮询要长期持有密钥，密钥生命周期与任务耦合风险高，本阶段不支持
       throw new ApiError(400, "byok_video_unsupported", "BYOK 目前不支持视频任务，请改用平台额度或自定义渠道");
     }
     if (byokChannelId || apiKeyId) {
       throw new ApiError(400, "key_source_mismatch", "byokChannelId 只能与 keySource=byok 一起使用");
     }
-
-    const model = await requireUsableModel(modelId, "video");
-    const price = await generationPriceOf(modelId);
-    if (!price || !price.enabled) throw new ApiError(400, "model_not_priced", `模型 ${modelId} 未设置按次价格`);
-
-    const params = pickParams(model, modelInput, ["prompt"]);
-    const projectId = rawProjectId ? asString(rawProjectId, "projectId", { max: 64 }) : null;
-    const nodeId = rawNodeId ? asString(rawNodeId, "nodeId", { max: 64 }) : null;
-    const endpoint = "video-generations";
-
-    /* ---------- 1) 客户端请求幂等（Phase 5.3I） ---------- */
-    // 顺序很重要：先占键，再动钱和任务。同键重试在这里就返回原结果，
-    // 不会走到 reserve / admitTaskSlot / 上游调用，因此不会创建第二个任务。
-    const idemKey = normalizeIdempotencyKey(req.headers["idempotency-key"] as string | undefined);
-    let requestRecord: RequestRecord | null = null;
-    if (idemKey) {
-      const claim = await claimRequest({
-        userId,
-        endpoint,
-        key: idemKey,
-        fingerprint: fingerprintOf({ model: modelId, params, projectId, nodeId }),
-      });
-      if (claim.kind === "conflict") {
-        throw new ApiError(409, "idempotency_key_reused", "该 Idempotency-Key 已用于不同的请求参数", {
-          requestId: claim.record.id,
-          originalTaskId: claim.record.task_id,
-        });
-      }
-      if (claim.kind === "in_progress") {
-        throw new ApiError(409, "request_in_progress", "相同请求正在处理中，请稍后重试或查询原请求状态", {
-          requestId: claim.record.id,
-          taskId: claim.record.task_id,
-          retryAfterSeconds: 30,
-        });
-      }
-      if (claim.kind === "replay") return replayIdempotentRequest(reply, claim.record);
-      requestRecord = claim.record;
-    }
-
-    // 2) 预扣：失败时释放幂等占用，避免「余额不足一次就永久占住这个键」
-    let recordId: number;
-    try {
-      ({ recordId } = await reserve({
-        userId,
-        cents: price.centsPerCall,
-        model: modelId,
-        endpoint,
-        // 按键类 + 尝试次数隔离：
-        // - 不同接口用同一个客户端键时不会互相顶掉；
-        // - 同一键被安全重试（abandoned 后重占）时不会撞上上一次的预扣记录。
-        idempotencyKey: idemKey ? `${endpoint}:${idemKey}:${requestRecord?.attempts ?? 1}` : null,
-      }));
-    } catch (err) {
-      if (requestRecord) await abandonRequest(requestRecord.id, err instanceof ApiError ? err.code : "reserve_failed");
-      throw err;
-    }
-
-    // 3) 事务内占名额；任务行与幂等记录在同一事务里绑定
-    let taskId: string;
-    try {
-      taskId = await admitTaskSlot({
-        userId,
-        projectId,
-        nodeId,
-        modelId,
-        requestJson: JSON.stringify(params),
-        usageRecordId: recordId,
-        idempotencyRecordId: requestRecord?.id ?? null,
-      });
-    } catch (err) {
-      await refund(recordId, err instanceof ApiError ? err.code : "admission_failed");
-      if (requestRecord) await abandonRequest(requestRecord.id, err instanceof ApiError ? err.code : "admission_failed");
-      throw err;
-    }
-
-    // 3) 上游创建在数据库事务之外。
-    //    整个「创建 + 结果判定」由 createUpstreamTask 负责：结果未知且渠道声明幂等时，
-    //    会用同一个幂等键重放一次，把「未知」变成确定结论。
-    inflightAdmissions.add(taskId);
-    let outcome: UpstreamCreateOutcome;
-    try {
-      outcome = await createUpstreamTask({
-        userId,
-        modelId,
-        params,
-        requestId: req.id,
-        idempotencyKey: createIdempotencyKey(taskId),
-      });
-    } finally {
-      // 回收器据此跳过「本进程仍在等待上游」的占位
-      inflightAdmissions.delete(taskId);
-    }
-
-    // 3b) 上游明确未受理：有可靠证据，才允许退款
-    if (outcome.kind === "not_accepted") {
-      const httpStatus = outcome.httpStatus && outcome.httpStatus >= 400 ? outcome.httpStatus : 502;
-      await abortTaskAdmission(taskId, userId, outcome.code);
-      await refund(recordId, outcome.code);
-      if (requestRecord) {
-        await markNotAccepted(requestRecord.id, {
-          taskId,
-          code: outcome.code,
-          httpStatus,
-          detail: outcome.detail,
-        });
-      }
-      await auditSystem("video.rejection_rule_applied", `task:${taskId}`, {
-        ruleId: outcome.rejectionRuleId ?? null,
-        httpStatus,
-        code: outcome.code,
-        providerType: outcome.kind === "not_accepted" ? "see_rule" : null,
-      });
-      // 选路/配置错误原样抛出，前端可以据此提示「模型未配置视频渠道」而不是「上游故障」
-      if (outcome.passthrough) throw outcome.passthrough;
-      throw new ApiError(httpStatus >= 500 ? 502 : httpStatus, "upstream_error", outcome.detail);
-    }
-
-    // 3c) 结果未知：任务置失败释放名额，但**钱不能退** —— 上游可能已经在跑
-    if (outcome.kind === "unknown") {
-      if (requestRecord) {
-        await markUnknown(requestRecord.id, {
-          taskId,
-          code: outcome.code,
-          httpStatus: outcome.httpStatus,
-          detail: outcome.detail,
-          reason: "create_unknown",
-        });
-      }
-      await handleCreateUnknown({
-        taskId,
-        userId,
-        recordId,
-        modelId,
-        requestId: req.id,
-        idempotencyKey: createIdempotencyKey(taskId),
-        verdict: { code: outcome.code, detail: outcome.detail, httpStatus: outcome.httpStatus },
-        source: "create",
-      });
-      throw new ApiError(503, "task_created_unknown", "上游结果未确认，费用已转入人工核对，请勿重复提交", {
-        taskId,
-        requestId: requestRecord?.id ?? null,
-      });
-    }
-
-    // 3d) 上游已创建：转正式任务。落库失败时不能再"先退款再说"，
-    //     必须先取消并依据取消结论决定钱怎么走。
-    try {
-      const confirmed = await confirmTaskCreated(taskId, userId, {
-        providerTaskId: outcome.providerTaskId,
-        requestId: outcome.requestId,
-        channelId: outcome.channelId,
-        providerModel: outcome.providerModel,
-      });
-      if (!confirmed) throw new Error("准入占位已失效（可能已被回收）");
-    } catch (err) {
-      const cancel = await handlePersistFailure({
-        taskId,
-        userId,
-        recordId,
-        modelId,
-        requestId: req.id,
-        providerTaskId: outcome.providerTaskId,
-        providerRequestId: outcome.requestId,
-        channelId: outcome.channelId,
-        providerModel: outcome.providerModel,
-        providerType: outcome.providerType,
-        idempotencyKey: createIdempotencyKey(taskId),
-        cause: (err as Error).message,
-      });
-      req.log.error(
-        { taskId, providerTaskId: outcome.providerTaskId, cancelOutcome: cancel.outcome, err: (err as Error).message },
-        "任务落库失败，已按取消结论处理账务",
-      );
-      throw new ApiError(
-        503,
-        "task_persist_failed",
-        cancel.outcome === "cancelled" ? "任务创建失败，请稍后重试" : "任务创建结果待核对，费用已冻结",
-      );
-    }
-
-    if (requestRecord) {
-      await markAccepted(requestRecord.id, {
-        taskId,
-        providerType: outcome.providerType,
-        providerTaskId: outcome.providerTaskId,
-        responseStatus: 202,
-      });
-    }
-
-    req.log.info(
-      {
-        taskId,
-        providerTaskId: outcome.providerTaskId,
-        providerRequestId: outcome.requestId,
-        channelId: outcome.channelId,
-        createAttempts: outcome.attempts,
-        idempotentReuse: outcome.reused,
-      },
-      "视频任务已创建",
-    );
-    return ok(reply, { taskId, providerTaskId: outcome.providerTaskId, status: "running" }, 202);
+    const result = await submitMediaTask({
+      userId: req.user!.id,
+      role: req.user!.role,
+      requestId: req.id,
+      modelId,
+      modelInput,
+      projectId: rawProjectId ? asString(rawProjectId, "projectId", { max: 64 }) : null,
+      nodeId: rawNodeId ? asString(rawNodeId, "nodeId", { max: 64 }) : null,
+      idempotencyKey: req.headers["idempotency-key"] as string | undefined,
+      log: req.log,
+    });
+    if (result.kind === "replay") return replayIdempotentRequest(reply, result.record);
+    return ok(reply, { taskId: result.taskId, providerTaskId: result.providerTaskId, status: result.status }, 202);
   });
 
   app.get("/api/tasks", { preHandler: requireUser }, async (req, reply) => {
@@ -1645,7 +1643,7 @@ export default async function taskRoutes(app: FastifyInstance): Promise<void> {
     const query = req.query as Record<string, unknown>;
     const status = String(query.status ?? "");
     const type = String(query.type ?? "");
-    const clauses = ["user_id = ?"];
+    const clauses = ["user_id = ?", "type <> 'local_bridge'"];
     const params: unknown[] = [req.user!.id];
     if (status) {
       clauses.push("status = ?");
@@ -1664,7 +1662,7 @@ export default async function taskRoutes(app: FastifyInstance): Promise<void> {
 
   app.get("/api/tasks/:id", { preHandler: requireUser }, async (req, reply) => {
     const { id } = req.params as { id: string };
-    const row = await queryOne<TaskRow>(`SELECT * FROM tasks WHERE id = ? AND user_id = ?`, [id, req.user!.id]);
+    const row = await queryOne<TaskRow>(`SELECT * FROM tasks WHERE id = ? AND user_id = ? AND type <> 'local_bridge'`, [id, req.user!.id]);
     if (!row) throw new ApiError(404, "task_not_found", "任务不存在");
     return ok(reply, shape(row));
   });
@@ -1699,9 +1697,31 @@ export default async function taskRoutes(app: FastifyInstance): Promise<void> {
     });
   });
 
+  /** 重试已失败/已取消的任务：按原请求参数重新走统一入口，不新建任务系统 */
+  app.post("/api/tasks/:id/retry", { preHandler: requireUser }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const userId = req.user!.id;
+    const row = await queryOne<TaskRow>(`SELECT * FROM tasks WHERE id = ? AND user_id = ? AND type <> 'local_bridge'`, [id, userId]);
+    if (!row) throw new ApiError(404, "task_not_found", "任务不存在");
+    if (!["failed", "canceled"].includes(row.status)) throw new ApiError(409, "not_retryable", "只有失败或已取消的任务可以重试");
+    const request = parseJson<Record<string, unknown>>(row.request, {});
+    const result = await submitMediaTask({
+      userId,
+      role: req.user!.role,
+      requestId: req.id,
+      modelId: row.model,
+      modelInput: request,
+      projectId: row.project_id,
+      nodeId: row.node_id,
+      log: req.log,
+    });
+    if (result.kind === "replay") return replayIdempotentRequest(reply, result.record);
+    return ok(reply, { taskId: result.taskId, providerTaskId: result.providerTaskId, status: result.status, retriedFrom: id }, 202);
+  });
+
   app.post("/api/tasks/:id/cancel", { preHandler: requireUser }, async (req, reply) => {
     const { id } = req.params as { id: string };
-    const row = await queryOne<TaskRow>(`SELECT * FROM tasks WHERE id = ? AND user_id = ?`, [id, req.user!.id]);
+    const row = await queryOne<TaskRow>(`SELECT * FROM tasks WHERE id = ? AND user_id = ? AND type <> 'local_bridge'`, [id, req.user!.id]);
     if (!row) throw new ApiError(404, "task_not_found", "任务不存在");
     if (!["queued", "running"].includes(row.status)) throw new ApiError(409, "not_cancelable", "该任务已结束");
 

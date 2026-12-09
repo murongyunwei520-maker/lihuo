@@ -23,8 +23,12 @@ import {
     type DoubaoWindowStatus,
     DOUBAO_BRIDGE_URL,
 } from "@/services/api/doubao-bridge";
+import { listProjects } from "@/services/api/lihuo-server";
+import { useBridgeProject } from "@/stores/use-bridge-project";
+import { useAuthStore } from "@/stores/use-auth-store";
 import { APP_BRAND } from "@/constant/app";
 import { useDoubaoAccountStore } from "@/stores/use-doubao-account-store";
+import type { DesktopBridgeStatus } from "@/constant/runtime-config";
 
 // 豆包账号中心：账号池由用户管理，系统只负责读取真实状态与推荐。
 export default function DoubaoAccountPage() {
@@ -45,7 +49,31 @@ export default function DoubaoAccountPage() {
     const [loginMode, setLoginMode] = useState<"window" | "qr">("qr");
     const [windowStatus, setWindowStatus] = useState<DoubaoWindowStatus>({ state: "starting" });
     const [qrStatus, setQrStatus] = useState<DoubaoQrStatus>({ state: "starting" });
-    const [qrBust, setQrBust] = useState(() => Date.now());
+    const projectId = useBridgeProject(state => state.projectId);
+    const selectProject = useBridgeProject(state => state.select);
+    const userId = useAuthStore(state => state.user?.id);
+    const [projects, setProjects] = useState<{ value: string; label: string }[]>([]);
+    useEffect(() => {
+        let active = true;
+        setProjects([]);
+        setJobs([]);
+        if (userId) {
+            async function loadProjects() {
+                const options: { value: string; label: string }[] = [];
+                for (let page = 1; active; page++) {
+                    const { items, total } = await listProjects(page);
+                    options.push(...items.map(item => ({ value: item.id, label: item.title })));
+                    if (!items.length || options.length >= total) break;
+                }
+                if (active) setProjects(options);
+            }
+            void loadProjects().catch(() => { if (active) message.error("无法读取已登记项目"); });
+        }
+        return () => { active = false; };
+    }, [userId, message]);
+    const desktopBridge = window.lihuoDesktopBridge;
+    const [desktopStatus, setDesktopStatus] = useState<DesktopBridgeStatus>();
+    const [retrying, setRetrying] = useState(false);
 
     const refresh = useCallback(async () => {
         try {
@@ -53,13 +81,29 @@ export default function DoubaoAccountPage() {
             setOnline(true);
             const [nextAccounts, nextJobs] = await Promise.all([listAccounts(), listJobs(8).catch(() => [])]);
             setAccounts(nextAccounts);
-            setJobs(nextJobs);
+            if (useBridgeProject.getState().projectId === projectId && useAuthStore.getState().user?.id === userId) setJobs(nextJobs);
         } catch {
             setOnline(false);
+            if (desktopBridge) {
+                setDesktopStatus(await desktopBridge.status().catch(() => undefined));
+            }
         } finally {
             setLoading(false);
         }
-    }, []);
+    }, [desktopBridge, projectId, userId]);
+
+    const retryDesktopBridge = async () => {
+        if (!desktopBridge) return;
+        setRetrying(true);
+        try {
+            setDesktopStatus(await desktopBridge.retry());
+            await refresh();
+        } catch {
+            message.error("无法重试内置桥接");
+        } finally {
+            setRetrying(false);
+        }
+    };
 
     useEffect(() => {
         void refresh();
@@ -93,10 +137,8 @@ export default function DoubaoAccountPage() {
         // 默认就在当前页面出二维码，不开窗口
         setLoginMode("qr");
         setQrStatus({ state: "starting", message: "正在向豆包申请二维码…" });
-        setQrBust(Date.now());
         try {
             await startQrLogin(account.id);
-            setQrBust(Date.now());
         } catch (error) {
             message.error(error instanceof Error ? error.message : "获取二维码失败");
         } finally {
@@ -133,14 +175,13 @@ export default function DoubaoAccountPage() {
             void fetchQrStatus(qrAccount.id)
                 .then(({ status }) => {
                     setQrStatus(status);
-                    setQrBust(Date.now());
                     if (status.state === "logged_in") {
                         message.success(`「${qrAccount.name}」登录成功`);
                         setQrAccount(null);
                         void refresh();
                     } else if (status.state === "error" && /过期/.test(status.message || "")) {
                         // 过期就自动再申请一张，不用手动点
-                        void startQrLogin(qrAccount.id).then(() => setQrBust(Date.now()));
+                        void startQrLogin(qrAccount.id, true).catch(() => undefined);
                     }
                 })
                 .catch(() => undefined);
@@ -152,10 +193,8 @@ export default function DoubaoAccountPage() {
         if (!qrAccount) return;
         setLoginMode("qr");
         setQrStatus({ state: "starting", message: "正在申请二维码…" });
-        setQrBust(Date.now());
         await startWindowLoginCancel(qrAccount.id);
         await startQrLogin(qrAccount.id).catch(() => undefined);
-        setQrBust(Date.now());
     };
 
     const startWindowLoginCancel = async (accountId: string) => {
@@ -227,15 +266,25 @@ export default function DoubaoAccountPage() {
             <div className="mx-auto w-full max-w-[1080px] px-6 py-8">
                 <div className="flex flex-wrap items-end justify-between gap-4">
                     <div>
-                        <p className="font-mono text-[11px] uppercase tracking-[0.28em] text-[#6b57a8] dark:text-[#b9ace8]">LIHUO · DOUBAO</p>
-                        <h1 className="mt-2 text-2xl font-semibold tracking-tight">{APP_BRAND.nameEn} · 豆包账号中心</h1>
+                        <h1 className="mt-2 text-2xl font-semibold tracking-tight">{APP_BRAND.name} · 豆包账号中心</h1>
                     </div>
                     <Tag color={online === null ? "default" : online ? "green" : "red"} className="!m-0">
-                        {online === null ? "检测中" : online ? "桥接服务已连接" : "桥接服务未运行"}
+                        {online === null ? "检测中" : online ? (desktopBridge ? "内置桥接已连接" : "桥接服务已连接") : "桥接服务未运行"}
                     </Tag>
                 </div>
 
-                {online === false ? (
+                <label className="mt-4 flex items-center gap-3">
+                    服务端项目
+                    <Select aria-label="服务端项目" className="min-w-52" allowClear showSearch optionFilterProp="label"
+                        placeholder="请选择任务所属项目" disabled={!userId} options={projects}
+                        value={projectId || undefined} onChange={value => { selectProject(value || null); setJobs([]); }} />
+                </label>
+                {online === false && desktopBridge ? (
+                    <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-background p-4" role="status">
+                        <span>{desktopStatus?.message || "内置桥接尚未连接"}</span>
+                        <Button loading={retrying || desktopStatus?.state === "starting"} onClick={() => void retryDesktopBridge()}>重试启动</Button>
+                    </div>
+                ) : online === false ? (
                     <div className="mt-5 rounded-2xl border border-red-200 bg-red-50 p-4 text-[13px] leading-6 text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">
                         <p className="font-medium">本地桥接服务没有运行</p>
                         <p className="mt-1">
@@ -472,8 +521,8 @@ export default function DoubaoAccountPage() {
                     ) : (
                         <>
                             <div className="grid size-[240px] place-items-center overflow-hidden rounded-xl border border-slate-200 bg-white p-1.5 dark:border-white/10">
-                                {qrAccount && ["starting", "waiting"].includes(qrStatus.state) ? (
-                                    <img src={qrImageUrl(qrAccount.id, qrBust)} alt="豆包登录二维码" className="size-full object-contain" />
+                                {qrAccount && qrStatus.state === "waiting" && qrStatus.shot ? (
+                                    <img src={qrImageUrl(qrAccount.id, Number(qrStatus.shot))} alt="豆包登录二维码" className="size-full object-contain" />
                                 ) : qrStatus.state === "logged_in" ? (
                                     <CheckCircle2 className="size-10 text-emerald-500" />
                                 ) : (
@@ -487,10 +536,8 @@ export default function DoubaoAccountPage() {
                                     size="small"
                                     onClick={() => {
                                         if (!qrAccount) return;
-                                        void startQrLogin(qrAccount.id).then(() => {
-                                            setQrStatus({ state: "starting", message: "正在重新申请二维码…" });
-                                            setQrBust(Date.now());
-                                        });
+                                        setQrStatus({ state: "starting", message: "正在重新申请二维码…" });
+                                        void startQrLogin(qrAccount.id, true).catch(() => message.error("刷新二维码失败"));
                                     }}
                                 >
                                     刷新二维码

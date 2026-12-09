@@ -60,6 +60,7 @@ import {
 import { ReviewShotDrawer } from "./review-shot-drawer";
 import { ContinuityPanel } from "./continuity-panel";
 import { AiReviewPanel } from "./ai-review-panel";
+import { Stage4FinalPanel } from "./stage4f-final-panel";
 import { runStoryboardAiReviewAction } from "@/lib/studio/stage4d-actions";
 
 type Stage4EpisodeSummary = {
@@ -164,11 +165,15 @@ export function Stage4ReviewWorkspace({
     episode,
     onOpenEpisode,
     onGoStoryboard,
+    onGoVideo,
+    unsavedReason,
 }: {
     project: StudioProject;
     episode: StudioEpisode;
     onOpenEpisode: (episodeId: string) => void;
     onGoStoryboard: () => void;
+    onGoVideo: () => void;
+    unsavedReason?: string;
 }) {
     const { message, modal } = App.useApp();
     const [view, setView] = useState<ReviewView>("grid");
@@ -610,6 +615,15 @@ export function Stage4ReviewWorkspace({
                                 <StatCard label="锁定" value={stats?.locked ?? 0} />
                                 <StatCard label="总时长" value={durationText(stats?.duration ?? 0)} />
                             </div>
+
+                            <Stage4FinalPanel
+                                project={project}
+                                episode={currentEpisode}
+                                analysis={analysis}
+                                unsavedReason={unsavedReason}
+                                onGoVideo={onGoVideo}
+                                onGoStoryboard={onGoStoryboard}
+                            />
 
                             <div className="stage4-issue-strip">
                                 <div className="stage4-issue-strip__title"><ScanSearch className="size-4" /><strong>确定性检查</strong><small>Error / Warning / Suggestion 来自当前正式数据</small></div>

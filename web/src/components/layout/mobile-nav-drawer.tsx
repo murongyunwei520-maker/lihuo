@@ -1,3 +1,4 @@
+import { APP_BRAND } from "@/constant/app";
 import { Drawer } from "antd";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -15,7 +16,7 @@ export function MobileNavDrawer({ open, onClose }: MobileNavDrawerProps) {
     const items = useSidebarItems();
 
     return (
-        <Drawer title={<span className="lihuo-signature text-lg text-[#6b57a8] dark:text-[#b9ace8]">lihuo</span>} placement="left" width={260} open={open} onClose={onClose}>
+        <Drawer title={<span>{APP_BRAND.name}</span>} placement="left" width={260} open={open} onClose={onClose}>
             <div className="space-y-1">
                 {items.map((item) => {
                     const Icon = item.icon;

@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ImgHTMLAttributes, type ReactNode } from "react";
 import { App, Button, Image, Modal, Popover } from "antd";
 import { Brain, CheckCircle2, ChevronDown, ChevronRight, Circle, CircleAlert, Copy, ExternalLink, FilePenLine, FileText, FolderOpen, ListChecks, LoaderCircle, Search, ShieldAlert, TerminalSquare, Wrench, XCircle } from "lucide-react";
 import { Streamdown, type LinkSafetyModalProps } from "streamdown";
@@ -8,7 +8,7 @@ import i18n from "@/i18n";
 import { useCopyText } from "@/hooks/use-copy-text";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { useAgentStore, type AgentCanvasReference, type AgentPendingApproval, type AgentSkillReference } from "@/stores/use-agent-store";
-import { resolveAgentMessageAssetUrl, revealAgentLocalFile } from "@/services/api/canvas-agent";
+import { fetchAgentMessageAsset, revealAgentLocalFile } from "@/services/api/canvas-agent";
 import { AgentCanvasReferencePreview, canvasReferenceIcon, canvasReferenceKindLabel } from "./agent-canvas-reference-preview";
 import { agentInlineTokenClass, agentInlineTokenIconClass, agentInlineTokenMediaClass, agentReferenceMarker, parseAgentInlineTokens } from "./agent-chat-inline-tokens";
 
@@ -157,9 +157,7 @@ function AgentSkillMention({ skill, theme }: { skill: AgentSkillReference; theme
 
 function AgentCanvasMention({ reference, theme }: { reference: AgentCanvasReference; theme: (typeof canvasThemes)[keyof typeof canvasThemes] }) {
     const node = useAgentStore((state) => state.canvasContext?.snapshot.nodes.find((item) => item.id === reference.nodeId));
-    const endpoint = useAgentStore((state) => state.url);
-    const token = useAgentStore((state) => state.token);
-    const previewUrl = resolveAgentMessageAssetUrl(endpoint, token, reference.previewUrl || node?.metadata?.content || "");
+    const previewUrl = useAgentAssetUrl(reference.previewUrl || node?.metadata?.content || "");
     const previewText = reference.text || node?.metadata?.content || node?.metadata?.prompt;
     const Icon = canvasReferenceIcon(reference.kind);
     return (
@@ -492,6 +490,34 @@ function AgentDetailBlock({ detail, theme }: { detail: UserDetail; theme: (typeo
     );
 }
 
+function useAgentAssetUrl(value: string) {
+    const endpoint = useAgentStore((state) => state.url);
+    const token = useAgentStore((state) => state.token);
+    const clientId = useAgentStore((state) => state.clientId);
+    const [asset, setAsset] = useState<{ endpoint: string; token: string; clientId: string; value: string; url: string } | null>(null);
+    useEffect(() => {
+        if (!value.startsWith("agent-asset:") || !token || !clientId) return;
+        const controller = new AbortController();
+        let url = "";
+        void fetchAgentMessageAsset(endpoint, token, clientId, value, controller.signal).then(blob => {
+            if (controller.signal.aborted) return;
+            url = URL.createObjectURL(blob);
+            setAsset({ endpoint, token, clientId, value, url });
+        }).catch(() => {});
+        return () => {
+            controller.abort();
+            if (url) URL.revokeObjectURL(url);
+        };
+    }, [value, endpoint, token, clientId]);
+    if (!value.startsWith("agent-asset:")) return value;
+    return asset?.value === value && asset.endpoint === endpoint && asset.token === token && asset.clientId === clientId ? asset.url : "";
+}
+
+export function AgentAttachmentImage({ src, ...props }: ImgHTMLAttributes<HTMLImageElement> & { src: string }) {
+    const url = useAgentAssetUrl(src);
+    return <img {...props} src={url || undefined} />;
+}
+
 function AgentMessageAttachments({ attachments, alignRight }: { attachments: AgentChatAttachment[]; alignRight?: boolean }) {
     const { t } = useTranslation();
     const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -499,14 +525,14 @@ function AgentMessageAttachments({ attachments, alignRight }: { attachments: Age
         <>
             <div className={`mt-1.5 flex flex-wrap gap-1.5 ${alignRight ? "justify-end" : "justify-start"}`}>
                 {attachments.map((item) => (
-                    <img
+                    <AgentAttachmentImage
                         key={item.id}
                         src={item.url}
                         alt={item.name}
                         title={t("agent.message.viewLarge")}
                         className="size-10 cursor-zoom-in rounded-lg object-cover"
                         draggable={false}
-                        onClick={() => setPreviewUrl(item.url)}
+                        onClick={event => { if (event.currentTarget.getAttribute("src")) setPreviewUrl(event.currentTarget.src); }}
                     />
                 ))}
             </div>

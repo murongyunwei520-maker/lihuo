@@ -14,6 +14,8 @@ export function redact(text) {
     [/\bAKIA[0-9A-Z]{12,}/g, "[REDACTED_KEY]"],
     [/\bAIza[0-9A-Za-z_-]{20,}/g, "[REDACTED_KEY]"],
     [/\bBearer\s+[A-Za-z0-9._~+/-]{12,}=*/gi, "Bearer [REDACTED]"],
+    [/(\b(?:set-cookie|cookie)\s*:\s*)[^\r\n]+/gi, "$1[REDACTED]"],
+    [/((?:["']?)(?:sessionid(?:_ss)?|sid_guard|sid_tt|session_key|passport_csrf_token|odin_tt)(?:["']?)\s*[:=]\s*)("[^"]*"|'[^']*'|[^;\s,}]+)/gi, "$1[REDACTED]"],
     [/((?:api[_-]?key|secret|password|passwd|access[_-]?token|refresh[_-]?token)\s*[:=]\s*)\S+/gi, "$1[REDACTED]"],
   ];
   for (const [re, rep] of shapes) out = out.replace(re, rep);

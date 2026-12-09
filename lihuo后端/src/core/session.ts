@@ -90,10 +90,12 @@ function SESSION_TTL_SECONDS(): number {
 /** 解析会话；封禁/注销/过期一律视为未登录 */
 export async function resolveSession(token: string | null): Promise<SessionUser | null> {
   if (!token) return null;
-  const row = await queryOne<{ session_id: string; expires_at: number; user_id: number }>(
-    `SELECT s.id AS session_id, s.expires_at, s.user_id FROM sessions s
+  const row = await queryOne<UserRow & { session_id: string; expires_at: number }>(
+    `SELECT s.id AS session_id, s.expires_at, u.id, u.username, u.role, u.status, u.quota_cents, u.points,
+            u.display_name, u.email, u.email_verified_at, u.avatar_media_key, u.created_at FROM sessions s
      JOIN users u ON u.id = s.user_id
-     WHERE s.token_hash = ? AND u.status = 'active' AND u.deleted_at IS NULL`,
+     WHERE s.token_hash = ? AND u.status = 'active' AND u.deleted_at IS NULL
+       AND (u.role <> 'admin' OR EXISTS (SELECT 1 FROM admin_verified_sessions v WHERE v.session_id = s.id))`,
     [sha256(token)],
   );
   if (!row) return null;
@@ -113,12 +115,7 @@ export async function resolveSession(token: string | null): Promise<SessionUser 
     ]);
   }
 
-  const user = await queryOne<UserRow>(
-    `SELECT id, username, role, status, quota_cents, points, display_name, email, email_verified_at, avatar_media_key, created_at
-     FROM users WHERE id = ?`,
-    [row.user_id],
-  );
-  return user ? toSessionUser(user) : null;
+  return toSessionUser(row);
 }
 
 export async function revokeSession(token: string): Promise<void> {

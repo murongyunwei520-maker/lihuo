@@ -14,6 +14,7 @@
 //   {"type":"failed","message":"..."}
 import fs from "node:fs";
 import path from "node:path";
+import { createHash } from "node:crypto";
 
 import { launchProfileContext, loadDbbBrowser } from "./lib/doubao-context.mjs";
 
@@ -78,7 +79,6 @@ async function openLoginDialog(page) {
     });
     if (!box) return false;
     await page.mouse.click(box.x, box.y);
-    await sleep(3000);
     return true;
 }
 
@@ -89,6 +89,11 @@ async function openLoginDialog(page) {
 async function readQr(page) {
     const dataUrl = await page
         .evaluate(() => {
+            const canvas = [...document.querySelectorAll("canvas")].find((item) =>
+                item.getClientRects().length && item.closest("[class*='qrcode'], [class*='qr-code'], [class*='QRCode']"));
+            if (canvas) {
+                try { return canvas.toDataURL("image/png"); } catch { /* 受限画布改用截图 */ }
+            }
             const imgs = [...document.querySelectorAll("img")]
                 .filter((img) => img.src.startsWith("data:image") && img.getClientRects().length > 0)
                 .map((img) => {
@@ -103,11 +108,11 @@ async function readQr(page) {
     if (dataUrl) return { key: dataUrl.length + ":" + dataUrl.slice(-64), base64: dataUrl.split(",")[1] || "" };
 
     // 兜底：二维码元素截图
-    const handle = await page.$("[class*='qrcode'], [class*='qr-code'], [class*='QRCode']").catch(() => null);
+    const handle = await page.$(":is([class*='qrcode'], [class*='qr-code'], [class*='QRCode']):visible").catch(() => null);
     if (handle) {
         try {
             const buffer = await handle.screenshot({ type: "png" });
-            return { key: `shot:${buffer.length}`, base64: buffer.toString("base64") };
+            return { key: createHash("sha256").update(buffer).digest("hex"), base64: buffer.toString("base64") };
         } catch {
             return null;
         }
@@ -134,15 +139,12 @@ try {
     let loaded = false;
     for (let attempt = 1; attempt <= 2 && !loaded; attempt += 1) {
         loaded = await page
-            .goto(siteUrl, { waitUntil: "domcontentloaded", timeout: 60000 })
+            .goto(siteUrl, { waitUntil: "commit", timeout: 60000 })
             .then(() => true)
             .catch(() => false);
         if (!loaded) await sleep(2000);
     }
     if (!loaded) await finish({ type: "failed", message: `打不开 ${siteUrl}（网络或站点不可达）` });
-
-    await sleep(4000);
-    await dismissNotices(page);
 
     // 1) 已经登录了：直接导出
     const existing = (await ctx.cookies()).filter((cookie) => SESSION_COOKIE_RE.test(cookie.name));
@@ -156,10 +158,7 @@ try {
 
     // 2) 打开登录弹窗，等二维码出现
     emit({ type: "status", state: "waiting", message: `正在向 ${HOST_LABEL} 申请登录二维码…` });
-    const opened = await openLoginDialog(page);
-    if (!opened) {
-        emit({ type: "status", state: "waiting", message: "页面上没有找到「登录」按钮，请在弹出窗口里手动登录" });
-    }
+    let opened = false;
 
     let lastKey = "";
     const started = Date.now();
@@ -197,9 +196,9 @@ try {
             lastKey = qr.key;
             emit({ type: "qr", base64: qr.base64 });
             emit({ type: "status", state: "waiting", message: `请用 ${HOST_LABEL} App 扫码并在手机上确认` });
-        } else if (!qr && !opened && Date.now() - started > 15000) {
-            // 弹窗没开出来且拿不到二维码：再试一次点击
-            await openLoginDialog(page).catch(() => undefined);
+        } else if (!qr && !opened) {
+            await dismissNotices(page);
+            opened = await openLoginDialog(page).catch(() => false);
         }
         await sleep(1500);
     }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { ChangeEvent as ReactChangeEvent, DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Group, PanelLeftClose, PanelLeftOpen, PanelTopOpen, UsersRound, Video } from "lucide-react";
@@ -36,6 +36,8 @@ import { CanvasNodeCropDialog, type CanvasImageCropRect } from "@/components/can
 import { CanvasNodeMaskEditDialog, type CanvasImageMaskEditPayload } from "@/components/canvas/canvas-node-mask-edit-dialog";
 import { CanvasNodeSplitDialog, type CanvasImageSplitParams } from "@/components/canvas/canvas-node-split-dialog";
 import { CanvasNodeUpscaleDialog, type CanvasImageUpscaleParams } from "@/components/canvas/canvas-node-upscale-dialog";
+import { useVideoUpgrade } from "./use-video-upgrade";
+import { generateCanvasVideo } from "./generate-bridge-video";
 import { buildNodeGenerationContext, buildNodeGenerationInputs, buildNodeResponseMessages, hydrateNodeGenerationContext, type NodeGenerationInput } from "@/components/canvas/canvas-node-generation";
 import { CanvasNodeHoverToolbar, CanvasNodeInfoModal } from "@/components/canvas/canvas-node-hover-toolbar";
 import { CanvasSelectionToolbar } from "@/components/canvas/canvas-selection-toolbar";
@@ -107,7 +109,7 @@ import type { ReferenceAudio, ReferenceVideo } from "@/types/media";
 
 // Register built-in nodes in the shared registry once when the module loads.
 registerBuiltinNodes();
-// Register first-party nodes (朱笺 / 提示词工坊) into the same registry.
+// Register first-party nodes (提示词工坊等自研节点) into the same registry.
 registerLihuoNodes();
 
 type CanvasClipboard = {
@@ -188,9 +190,6 @@ function InfiniteCanvasPage() {
     const navigate = useNavigate();
     const [searchParams] = useSearchParams();
     const projectId = params.id || "";
-    const localAgentConnected = useAgentStore((state) => state.connected);
-    const localAgentActivity = useAgentStore((state) => state.activity);
-    const localAgentEnabled = useAgentStore((state) => state.enabled);
     const agentPanelOpen = useAgentStore((state) => state.panelOpen);
     const toggleAgentPanel = useAgentStore((state) => state.togglePanel);
     const closeAgentPanel = useAgentStore((state) => state.closePanel);
@@ -249,6 +248,7 @@ function InfiniteCanvasPage() {
     const toggleSidePanel = useCanvasSidePanelStore((state) => state.togglePanel);
     const [nodes, setNodes] = useState<CanvasNodeData[]>([]);
     const [connections, setConnections] = useState<CanvasConnection[]>([]);
+    const videoUpgrade = useVideoUpgrade(projectId, nodes, setNodes, setConnections);
     const [chatSessions, setChatSessions] = useState<CanvasAssistantSession[]>([]);
     const [activeChatId, setActiveChatId] = useState<string | null>(null);
     const [viewport, setViewport] = useState<ViewportTransform>({ x: 0, y: 0, k: 1 });
@@ -307,6 +307,7 @@ function InfiniteCanvasPage() {
     const pendingConnectionCreateRef = useRef(pendingConnectionCreate);
     const generationRequestsRef = useRef(new Map<string, CanvasGenerationRequest>());
     const videoPollIdsRef = useRef(new Set<string>());
+    const restoredSnapshotRef = useRef<CanvasHistoryEntry | null>(null);
 
     const createHistoryEntry = useCallback(
         (): CanvasHistoryEntry => ({
@@ -341,13 +342,14 @@ function InfiniteCanvasPage() {
 
     const completeVideoNodeTask = useCallback(
         async (nodeId: string, config: Parameters<typeof buildGenerationConfig>[0], prompt: string, images: Parameters<typeof createVideoGenerationTask>[2], signal: AbortSignal, extra: CanvasNodeData["metadata"] = {}, videos: ReferenceVideo[] = [], audios: ReferenceAudio[] = [], idempotencyKey?: string) => {
-            const task = await createVideoGenerationTask(config, prompt, images, { signal, videos, audios, nodeId, idempotencyKey });
-            if (task.provider !== "plugin") {
+            const { task, result } = await generateCanvasVideo(config, prompt, images, { signal, videos, audios, nodeId, idempotencyKey }, (task) => {
+              if (task.provider !== "plugin") {
                 const provider = task.provider;
                 // 创建瞬间被取消时不把 taskId 落到节点，避免下次刷新又把已取消的任务拉起来。
                 setNodes((prev) => prev.map((item) => (item.id === nodeId && !signal.aborted ? { ...item, metadata: { ...item.metadata, videoTaskId: task.id, videoTaskProvider: provider, model: config.model } } : item)));
-            }
-            const video = await storeGeneratedVideo(await waitForVideoGenerationTask(config, task, { signal }));
+              }
+            });
+            const video = await storeGeneratedVideo(result);
             if (signal.aborted) return;
             setNodes((prev) =>
                 prev.map((item) => {
@@ -541,9 +543,39 @@ function InfiniteCanvasPage() {
             const reason = (event as CustomEvent<{ reason?: string }>).detail?.reason || "未知原因";
             message.error(`画布保存失败：${reason}。刷新后可能丢数据，请先导出画布。`);
         };
+        // 本地读取失败：写入会被拦住（保护磁盘数据），所以要明确告诉用户「别在此基础上继续画」
+        const onReadError = (event: Event) => {
+            const reason = (event as CustomEvent<{ reason?: string }>).detail?.reason || "未知原因";
+            message.error(`本地画布读取失败：${reason}。为避免覆盖原有数据，本次会话不会写入本地，请先导出或备份。`);
+        };
         window.addEventListener("lihuo:canvas-save-error", onSaveError);
-        return () => window.removeEventListener("lihuo:canvas-save-error", onSaveError);
+        window.addEventListener("lihuo:canvas-read-error", onReadError);
+        return () => {
+            window.removeEventListener("lihuo:canvas-save-error", onSaveError);
+            window.removeEventListener("lihuo:canvas-read-error", onReadError);
+        };
     }, [message]);
+
+    // P1：模型参数以注册中心的真实面板能力为准（比例/时长/清晰度），拿到后重建一次参数面板
+    const [, bumpCapability] = useReducer((value: number) => value + 1, 0);
+    useEffect(() => {
+        let cancelled = false;
+        void (async () => {
+            try {
+                const [{ loadModelCatalog }, { applyCapabilityCatalog }] = await Promise.all([
+                    import("@/services/api/model-catalog"),
+                    import("@/stores/model-schema"),
+                ]);
+                const providers = await loadModelCatalog();
+                if (!cancelled && providers && applyCapabilityCatalog(providers)) bumpCapability();
+            } catch {
+                /* 注册中心不可用时继续用内置 Schema */
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, []);
 
     useEffect(() => {
         // 每次进入画布都是沉浸模式：顶栏、底部任务栏、左侧账号栏、右侧检查器、右侧 Agent 面板全部收起。
@@ -555,18 +587,22 @@ function InfiniteCanvasPage() {
 
     useEffect(() => {
         if (!hydrated) return;
+        let cancelled = false;
         setProjectLoaded(false);
 
         const restore = async () => {
             // 云端模式下先等列表同步完，再按需拉取完整快照；本地模式直接读缓存
             await waitForCloudReady();
             const project = await loadProject(projectId);
+            if (cancelled) return;
             if (!project) {
                 navigate("/canvas", { replace: true });
                 return;
             }
-            const restoredNodes = await hydrateCanvasImages(resetInterruptedGeneration(project.nodes));
+            const normalizedNodes = resetInterruptedGeneration(project.nodes);
+            const restoredNodes = await hydrateCanvasImages(normalizedNodes);
             const restoredSessions = await hydrateAssistantImages(project.chatSessions || []);
+            if (cancelled) return;
             setNodes(restoredNodes);
             setConnections(project.connections);
             setChatSessions(restoredSessions);
@@ -579,7 +615,7 @@ function InfiniteCanvasPage() {
                 clearTimeout(historyCommitTimerRef.current);
                 historyCommitTimerRef.current = null;
             }
-            lastHistoryRef.current = {
+            const initialEntry: CanvasHistoryEntry = {
                 nodes: restoredNodes,
                 connections: project.connections,
                 chatSessions: restoredSessions,
@@ -587,10 +623,21 @@ function InfiniteCanvasPage() {
                 backgroundMode: project.backgroundMode,
                 showImageInfo: project.showImageInfo || false,
             };
+            lastHistoryRef.current = initialEntry;
+            // 若恢复阶段没有把中断状态写新值，就跳过首次自动回写，避免只读打开画布也触发云端 version +1。
+            const needsPersistAfterRestore = normalizedNodes.some((node, index) => node !== project.nodes[index] ||
+                node.metadata?.storageKey !== restoredNodes[index]?.metadata?.storageKey ||
+                node.metadata?.doubaoVideoSource?.assetId !== restoredNodes[index]?.metadata?.doubaoVideoSource?.assetId);
+            restoredSnapshotRef.current = needsPersistAfterRestore ? null : initialEntry;
             setHistoryState({ canUndo: false, canRedo: false });
             setProjectLoaded(true);
         };
-        void restore();
+        void restore().catch((error: unknown) => {
+            if (!cancelled) message.error(`画布恢复失败，已停止写入：${error instanceof Error ? error.message : String(error)}`);
+        });
+        return () => {
+            cancelled = true;
+        };
     }, [hydrated, loadProject, navigate, projectId, waitForCloudReady]);
 
     useEffect(() => {
@@ -645,6 +692,19 @@ function InfiniteCanvasPage() {
 
     useEffect(() => {
         if (!projectLoaded || historyPausedRef.current) return;
+        const restored = restoredSnapshotRef.current;
+        if (
+            restored &&
+            restored.nodes === nodes &&
+            restored.connections === connections &&
+            restored.chatSessions === chatSessions &&
+            restored.activeChatId === activeChatId &&
+            restored.backgroundMode === backgroundMode &&
+            restored.showImageInfo === showImageInfo
+        ) {
+            return;
+        }
+        restoredSnapshotRef.current = null;
         updateProject(projectId, { nodes, connections, chatSessions, activeChatId, backgroundMode, showImageInfo });
     }, [activeChatId, backgroundMode, chatSessions, connections, nodes, projectId, projectLoaded, showImageInfo, updateProject]);
 
@@ -919,7 +979,10 @@ function InfiniteCanvasPage() {
         return map;
     }, [connections, nodeById]);
     const referenceConnectedNodeIds = useMemo(() => new Set([referencePickerNodeId, ...(referencePickerNodeId ? connectedNodesByNodeId.get(referencePickerNodeId)?.flatMap((node) => node.type === CanvasNodeType.Group ? [node.id, ...getGroupResourceNodes(node.id, nodes).map((child) => child.id)] : [node.id]) || [] : [])].filter((id): id is string => Boolean(id))), [connectedNodesByNodeId, nodes, referencePickerNodeId]);
+    const focusNodeRef = useRef<(nodeId: string) => void>(() => undefined);
+    const focusAgentNode = useCallback((id: string) => focusNodeRef.current(id), []);
     const { applyAgentOps } = useAgentBridge({
+        focusNode: focusAgentNode,
         projectId,
         title: currentProject?.title,
         nodes,
@@ -1252,7 +1315,6 @@ function InfiniteCanvasPage() {
         [size.height, size.width],
     );
 
-    const focusNodeRef = useRef(focusNode);
     useEffect(() => {
         focusNodeRef.current = focusNode;
     }, [focusNode]);
@@ -2482,16 +2544,20 @@ function InfiniteCanvasPage() {
                 const controller = startGenerationRequest(nodeId, nodeId, nodeId);
                 setNodes((prev) => prev.map((node) => (node.id === nodeId ? { ...node, metadata: { ...node.metadata, prompt: scene, status: NODE_STATUS_LOADING, errorDetails: undefined } } : node)));
                 try {
-                    const fullPrompt = (builtinPanel.promptPrefix || "") + scene;
+                    const fullPrompt = (typeof builtinPanel.promptPrefix === "function" ? builtinPanel.promptPrefix(sourceNode) : builtinPanel.promptPrefix || "") + scene;
                     const context = await hydrateNodeGenerationContext(buildNodeGenerationContext(nodeId, nodesRef.current, connectionsRef.current, fullPrompt));
                     const refs = context.referenceImages;
-                    const image = refs.length
-                        ? await requestEdit({ ...generationConfig, count: "1" }, context.prompt, refs, { signal: controller.signal, nodeId, idempotencyKey: generationKey }).then((items) => items[0])
-                        : await requestGeneration({ ...generationConfig, count: "1" }, context.prompt, { signal: controller.signal, nodeId, idempotencyKey: generationKey }).then((items) => items[0]);
-                    const uploaded = await uploadImage(image.dataUrl, { signal: controller.signal });
+                    const config = { ...generationConfig, count: sourceNode.type === "lihuo:storyboard" ? generationConfig.count : "1" };
+                    const results = refs.length
+                        ? await requestEdit(config, context.prompt, refs, { signal: controller.signal, nodeId, idempotencyKey: generationKey })
+                        : await requestGeneration(config, context.prompt, { signal: controller.signal, nodeId, idempotencyKey: generationKey });
+                    if (!results.length) throw new Error("未返回图片产物");
+                    const uploadedImages = await Promise.all(results.map((image) => uploadImage(image.dataUrl, { signal: controller.signal })));
+                    const uploaded = uploadedImages[0];
+                    const images = uploadedImages.map((image, index) => ({ id: `${generationKey}-${index}`, content: image.url, storageKey: image.storageKey, naturalWidth: image.width, naturalHeight: image.height, bytes: image.bytes, mimeType: image.mimeType, status: "success" as const }));
                     if (controller.signal.aborted) return;
                     setNodes((prev) =>
-                        prev.map((node) => (node.id === nodeId ? { ...node, metadata: { ...node.metadata, ...imageMetadata(uploaded), prompt: scene, model: generationConfig.model, status: NODE_STATUS_SUCCESS, errorDetails: undefined } } : node)),
+                        prev.map((node) => (node.id === nodeId ? { ...node, metadata: { ...node.metadata, ...imageMetadata(uploaded), ...(sourceNode.type === "lihuo:storyboard" ? { images } : {}), prompt: scene, model: generationConfig.model, status: NODE_STATUS_SUCCESS, errorDetails: undefined } } : node)),
                     );
                     setDialogNodeId(null);
                 } catch (error) {
@@ -3349,7 +3415,6 @@ function InfiniteCanvasPage() {
                         onUndo={undoCanvas}
                         onRedo={redoCanvas}
                         agentOpen={agentPanelOpen}
-                        compactAgentStatus={{ connected: localAgentConnected, enabled: localAgentEnabled, activity: localAgentActivity }}
                         onToggleAgent={toggleAgentPanel}
                         onHideTopBar={() => setTopBarOpen(false)}
                         onOpenAccounts={() => setAccountsOpen(true)}
@@ -3442,6 +3507,7 @@ function InfiniteCanvasPage() {
                             showImageInfo={showImageInfo}
                             mentionReferences={mentionReferencesByNodeId.get(node.id) || EMPTY_REFERENCES}
                             pluginHost={pluginHost}
+                            upstreamNodes={node.type === "lihuo:video-merge" ? connectedNodesByNodeId.get(node.id) ?? [] : undefined}
                             registryVersion={nodeRegistryVersion}
                             renderPanel={renderNodePanel}
                             renderNodeContent={renderNodeContentPanel}
@@ -3538,6 +3604,7 @@ function InfiniteCanvasPage() {
                     onUpscale={(node) => setUpscaleNodeId(node.id)}
                     onSuperResolve={(node) => setSuperResolveNodeId(node.id)}
                     onAngle={(node) => setAngleNodeId(node.id)}
+                    onUpgradeVideo={videoUpgrade.open}
                     onViewImage={handleNodeViewImage}
                     onReversePrompt={createImageReversePromptNodes}
                     onRetry={(node) => void handleRetryNode(node)}
@@ -3619,6 +3686,7 @@ function InfiniteCanvasPage() {
                 <input ref={imageInputRef} type="file" multiple accept="image/*,video/*,audio/mpeg,audio/wav,audio/x-wav,.mp3,.wav" className="hidden" onChange={handleImageInputChange} />
 
                 <CanvasNodeInfoModal node={infoNode} open={Boolean(infoNode)} onClose={() => setInfoNodeId(null)} />
+                {videoUpgrade.dialog}
                 <CanvasPluginManagerModal open={pluginManagerOpen} onClose={() => setPluginManagerOpen(false)} />
 
                 {cropNode?.metadata?.content ? <CanvasNodeCropDialog dataUrl={cropNode.metadata.content} open={Boolean(cropNode)} onClose={() => setCropNodeId(null)} onConfirm={(crop) => void cropImageNode(cropNode!, crop)} /> : null}

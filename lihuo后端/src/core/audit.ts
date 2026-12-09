@@ -15,6 +15,7 @@ export async function audit(
   action: string,
   target: string,
   detail: unknown,
+  required = false,
 ): Promise<void> {
   try {
     await execute(
@@ -29,7 +30,8 @@ export async function audit(
         now(),
       ],
     );
-  } catch {
+  } catch (error) {
+    if (required) throw error;
     // 审计写失败不能阻断业务，但也不吞掉异常栈（日志层由 Fastify 记录请求）
   }
 }

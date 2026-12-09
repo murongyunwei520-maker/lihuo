@@ -227,9 +227,11 @@ async function main() {
   const indexes = await queryOne(
     `SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'index' AND name NOT LIKE 'sqlite_%'`,
   );
-  // Phase 5.3 新增 worker_leases（33 表）与 idx_usage_status（39 索引用）
-  check("表数量为 37（含错误规则表）", Number(tables?.n) === 37, String(tables?.n));
-  check("索引数量为 47（补偿 + 幂等 + 能力 + 规则）", Number(indexes?.n) === 47, String(indexes?.n));
+  // Movra Agent 的 0014 迁移增加两张表和一个项目查询索引。
+  const agentObjects = await queryAll("SELECT name FROM sqlite_master WHERE name IN ('movra_agent_threads','movra_agent_settings','idx_movra_agent_threads_project')");
+  check("Movra Agent 会话、设置和项目索引齐全", agentObjects.length === 3);
+  check("业务表数量为 63", Number(tables?.n) === 63, String(tables?.n));
+  check("业务索引数量为 63", Number(indexes?.n) === 63, String(indexes?.n));
   check("测试前写入的同步数据仍在", (await countOf("dal-sync")) === 1);
 
   console.log("\n[11] 同步业务接口已移除");

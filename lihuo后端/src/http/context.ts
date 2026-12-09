@@ -43,10 +43,13 @@ export function requireUser(req: FastifyRequest, _reply: FastifyReply, done: (er
   done();
 }
 
-export function requireAdmin(req: FastifyRequest, _reply: FastifyReply, done: (err?: Error) => void): void {
-  if (!req.user) return done(new ApiError(401, "unauthenticated", "未登录或会话已过期"));
-  if (req.user.role !== "admin") return done(new ApiError(403, "forbidden", "需要管理员权限"));
-  done();
+export async function requireAdmin(req: FastifyRequest, reply: FastifyReply) {
+  if (!req.user) throw new ApiError(401, "unauthenticated", "未登录或会话已过期");
+  if (req.user.role !== "admin") throw new ApiError(403, "forbidden", "需要管理员权限");
+  if (req.method === "GET" || req.method === "HEAD") return;
+  const { adminWriteProof } = await import("../core/admin-login-factor.ts");
+  const options = await adminWriteProof(req);
+  if (options) return reply.code(428).send({ok:false,error:{code:"admin_step_up_required",message:"请验证本次管理操作",options}});
 }
 
 /* ------------------------------ 入参小工具 ------------------------------ */

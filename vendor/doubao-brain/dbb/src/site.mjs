@@ -108,6 +108,7 @@ export async function dismissBlockingDialogs(page, { rounds = 6, waitMs = 900 } 
         const aria = new RegExp(ariaSrc, "i");
         const text = new RegExp(textSrc);
         for (const d of dlgs) {
+          if (/安全验证|人机验证|滑块|验证码|登录|captcha|sign in|log in/i.test(d.innerText || "")) continue;
           const visible = (b) => b.getClientRects().length > 0;
           const btn =
             [...d.querySelectorAll("button")].find((b) => visible(b) && aria.test((b.getAttribute("aria-label") ?? "").trim())) ??
@@ -323,6 +324,11 @@ export async function sendPrompt(page) {
       new Error(`发送按钮被页面弹窗遮挡且无法自动关闭${dlg.screenshot ? `（截图 ${dlg.screenshot}）` : ""}`),
       { code: "POPUP_BLOCKING", screenshot: dlg.screenshot }
     );
+  }
+  const doubaoSend = page.getByTestId("chat_input_send_button");
+  if (await doubaoSend.count() === 1 && await doubaoSend.isVisible()) {
+    await doubaoSend.click({ timeout: 5000 });
+    return { ok: true, method: "button" };
   }
   // 离火补丁：后台标签页里 locator.press 会卡在可操作性检查上，退回直接按键
   try {

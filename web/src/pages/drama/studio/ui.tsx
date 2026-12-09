@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Button, Tag, Tooltip } from "antd";
-import { AudioLines, Film, Image as ImageIcon, Loader2, Play } from "lucide-react";
+import { AudioLines, Film, Image as ImageIcon, Loader2, Maximize2, Play, X } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { modelOptionName, selectableModelsByCapability, type AiConfig } from "@/stores/use-config-store";
@@ -55,6 +57,8 @@ const STATUS_META: Record<StudioMediaStatus | StudioTaskStatus, { color: string;
     running: { color: "processing", label: "生成中" },
     succeeded: { color: "success", label: "已完成" },
     failed: { color: "error", label: "失败" },
+    failed_before_remote: { color: "warning", label: "本地失败（未提交远端）" },
+    result_invalid: { color: "error", label: "结果无效（未入正式）" },
     interrupted: { color: "warning", label: "已中断" },
     unknown: { color: "warning", label: "结果未知" },
     stale: { color: "warning", label: "需确认" },
@@ -81,11 +85,11 @@ export function StudioLoading({ text }: { text?: string }) {
     );
 }
 
-export function StudioModelSelect(props: { config: AiConfig; capability: "text" | "image" | "video" | "audio"; value?: string; onChange: (value: string) => void; allowAuto?: boolean; disabled?: boolean; className?: string }) {
+export function StudioModelSelect(props: { config: AiConfig; capability: "text" | "image" | "video" | "audio"; value?: string; onChange: (value: string) => void; allowAuto?: boolean; placeholder?: string; disabled?: boolean; className?: string }) {
     const values = selectableModelsByCapability(props.config, props.capability);
     return (
         <select className={cn("studio-select", props.className)} value={props.value ?? ""} disabled={props.disabled} onChange={(event) => props.onChange(event.target.value)}>
-            {props.allowAuto !== false ? <option value="">跟随项目 / 自动</option> : null}
+            {props.allowAuto !== false ? <option value="">跟随项目 / 自动</option> : props.placeholder ? <option value="" disabled>{props.placeholder}</option> : null}
             {values.map((value) => (
                 <option key={value} value={value}>
                     {modelOptionName(value)}
@@ -166,6 +170,42 @@ export function StudioMediaPreview({ storageKey, kind, className, controls = fal
         return <audio className={cn("studio-audio", className)} src={url} controls />;
     }
     return <img className={cn("studio-media", className)} src={url} alt="" />;
+}
+
+/** 点击放大查看资产图：整幅按原图比例显示，Esc / 点背景 / 右上角关闭。 */
+export function StudioZoomableImage({ storageKey, label, className }: { storageKey?: string; label?: string; className?: string }) {
+    const [open, setOpen] = useState(false);
+    const urls = useMediaUrls(storageKey ? [storageKey] : []);
+    const url = storageKey ? urls[storageKey] : "";
+    useEffect(() => {
+        if (!open) return;
+        const onKey = (event: KeyboardEvent) => {
+            if (event.key === "Escape") setOpen(false);
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [open]);
+    if (!url) return <StudioMediaPreview storageKey={storageKey} kind="image" className={className} />;
+    return (
+        <>
+            <button type="button" className={cn("studio-zoomable", className)} title="点击放大查看" onClick={() => setOpen(true)}>
+                <img className="studio-media" src={url} alt={label ?? ""} />
+                <span className="studio-zoomable__hint"><Maximize2 className="size-3.5" />放大查看</span>
+            </button>
+            {open ? createPortal(
+                <div className="studio-lightbox" role="dialog" aria-label={label ?? "资产图预览"} onClick={() => setOpen(false)}>
+                    <figure className="studio-lightbox__figure" onClick={(event) => event.stopPropagation()}>
+                        <img src={url} alt={label ?? ""} />
+                        <figcaption>
+                            <span>{label ?? "资产参考图"}</span>
+                            <Button size="small" type="text" icon={<X className="size-4" />} onClick={() => setOpen(false)}>关闭</Button>
+                        </figcaption>
+                    </figure>
+                </div>,
+                document.body,
+            ) : null}
+        </>
+    );
 }
 
 export function StudioStat({ label, value, hint }: { label: string; value: ReactNode; hint?: ReactNode }) {

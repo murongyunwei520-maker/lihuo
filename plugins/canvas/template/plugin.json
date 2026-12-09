@@ -1,0 +1,9 @@
+{
+    "sdk": 2,
+    "id": "template",
+    "name": "模板节点",
+    "version": "2.0.0",
+    "nodes": [
+        { "type": "template:node", "title": "模板", "text": "编辑节点文本", "editable": true }
+    ]
+}

@@ -2,8 +2,10 @@
 // 所有失败都在写入前抛出；模型截断/缺字段不会留下半成品。
 
 import { simpleHash } from "./novel-chapters";
-import { adaptationHandoff } from "./adaptation-workspace";
+import { isLegacyStudioEpisode } from "./legacy-content";
+import { validateStage2BHandoff } from "./stage2b-handoff";
 import { createAsset, nowIso } from "./factory";
+import { productionGateReason } from "./flow";
 import { generateScriptDialogueDraft, generateScriptDraft, generateStoryboardSceneDraft, generateStoryboardShotDraft } from "./production-ai";
 import {
     canReplaceSceneStoryboard,
@@ -42,6 +44,9 @@ import {
 import { scriptDialogueRegeneratePrompt, scriptPrompt, scriptSceneRegeneratePrompt, storyboardScenePrompt, storyboardShotPrompt, STAGE3_SCRIPT_PROMPT_VERSION, STAGE3_STORYBOARD_PROMPT_VERSION } from "./production-prompts";
 import { mergeDialogueIntoScript, mergeSceneIntoScript, normalizeDialogueReplacement, normalizeScriptDocument, normalizeSingleScriptScene, normalizeShotReplacement, normalizeStoryboardScene, replaceSceneInStoryboard, replaceShotInStoryboard } from "./production-schema";
 import { createStoryboardSnapshot, planStoryboardDraftApply, planStoryboardDraftFromSnapshot, planStoryboardSnapshotApply, storyboardContentHash, validateStoryboardDraftDocument } from "./storyboard-snapshots";
+import { planStoryboardReviewRefresh } from "./review-engine";
+import { buildContinuityCheck } from "./continuity-engine";
+import { createCommittedRestoreRecord, planStoryboardRestore, type StudioStoryboardRestoreChecks, type StudioStoryboardRestorePlan } from "./storyboard-restore";
 import { validateStoryboardAssetReferences } from "./storyboard-asset-validation";
 import { commitFormalStoryboardWrite, type FormalStoryboardWriteResult } from "./storyboard-write-protocol";
 import { commitStoryboardSnapshotDiscard, type StudioStateStore } from "@/lib/studio-store-persistence";
@@ -72,6 +77,7 @@ import type {
     StudioScriptVersion,
     StudioStoryboardDocument,
     StudioStoryboardDraft,
+    StudioStoryboardRestoreRecord,
     StudioStoryboardVersion,
 } from "@/types/studio-production";
 import type { StudioEpisode, StudioProject, StudioScene, StudioShot, StudioTaskStatus } from "@/types/studio";
@@ -99,6 +105,14 @@ export type Stage3ActionResult = {
     conflict?: { baseVersion: number; currentVersion: number; preservedVersionId?: string };
 };
 
+export type Stage4ERestoreResult = Stage3ActionResult & {
+    checks?: StudioStoryboardRestoreChecks;
+    requiresManualOverride?: boolean;
+    restoreId?: string;
+    continuityCheckId?: string;
+    manualOverride?: boolean;
+};
+
 const acting = new Set<string>();
 const queueControllers = new Map<string, { paused: boolean; stopped: boolean; activeTaskId?: string; activeJobId?: string }>();
 
@@ -116,7 +130,8 @@ function safeMessage(error: unknown, fallback: string) {
 
 function currentHandoff(project: StudioProject): StudioAdaptationHandoff | undefined {
     if (!project.adaptation) return undefined;
-    return adaptationHandoff(project.adaptation, project.id, project.novelAnalysis?.version ?? 0);
+    const validation = validateStage2BHandoff(project);
+    return validation.ok ? validation.handoff : undefined;
 }
 
 function planFor(handoff: StudioAdaptationHandoff | undefined, episodeNumber: number) {
@@ -124,7 +139,9 @@ function planFor(handoff: StudioAdaptationHandoff | undefined, episodeNumber: nu
 }
 
 function previousScript(project: StudioProject, episodeNumber: number) {
-    return project.episodes.find((item) => item.no === episodeNumber - 1)?.production?.script;
+    return project.episodes
+        .filter((item) => !isLegacyStudioEpisode(item))
+        .find((item) => item.no === episodeNumber - 1)?.production?.script;
 }
 
 export function buildProductionAssetIndex(project: StudioProject, plan: StudioEpisodePlan): StudioProductionAssetIndex {
@@ -498,7 +515,7 @@ export function ensureStage3Episodes(projectId: string) {
     if (!project) return { ok: false, error: "项目不存在" };
     const handoff = currentHandoff(project);
     if (!handoff) return { ok: false, error: "2B handoff 不完整" };
-    const missing = handoff.episodePlans.filter((plan) => !project.episodes.some((episode) => episode.no === plan.episodeNumber));
+    const missing = handoff.episodePlans.filter((plan) => !project.episodes.some((episode) => episode.no === plan.episodeNumber && !isLegacyStudioEpisode(episode)));
     if (!missing.length) return { ok: true, created: 0 };
     const createdIds: string[] = [];
     for (const plan of missing) {
@@ -536,6 +553,8 @@ export async function runEpisodeScript(
     const project = findProject(projectId);
     const episode = findEpisode(projectId, episodeId);
     if (!project || !episode) return { ok: false, error: "项目或分集不存在" };
+    const assetGate = productionGateReason(project);
+    if (assetGate) return { ok: false, error: assetGate, blocked: true };
     const handoff = currentHandoff(project);
     const plan = planFor(handoff, episode.no);
     if (!handoff || !plan) return { ok: false, error: "2B handoff 不完整：缺少全剧蓝图或当前集分集规划", blocked: true };
@@ -733,6 +752,8 @@ export async function runStoryboardScene(projectId: string, episodeId: string, s
     const project = findProject(projectId);
     const episode = findEpisode(projectId, episodeId);
     if (!project || !episode) return { ok: false, error: "项目或分集不存在" };
+    const assetGate = productionGateReason(project);
+    if (assetGate) return { ok: false, error: assetGate, blocked: true };
     const handoff = currentHandoff(project);
     const plan = planFor(handoff, episode.no);
     const script = episode.production?.script;
@@ -879,6 +900,8 @@ export async function runEpisodeStoryboard(projectId: string, episodeId: string,
     const project = findProject(projectId);
     const episode = findEpisode(projectId, episodeId);
     if (!project || !episode) return { ok: false, error: "项目或分集不存在" };
+    const assetGate = productionGateReason(project);
+    if (assetGate) return { ok: false, error: assetGate, blocked: true };
     const handoff = currentHandoff(project);
     const plan = planFor(handoff, episode.no);
     const script = episode.production?.script;
@@ -1016,6 +1039,8 @@ export async function runStoryboardShot(projectId: string, episodeId: string, sh
     const project = findProject(projectId);
     const episode = findEpisode(projectId, episodeId);
     if (!project || !episode) return { ok: false, error: "项目或分集不存在" };
+    const assetGate = productionGateReason(project);
+    if (assetGate) return { ok: false, error: assetGate, blocked: true };
     const handoff = currentHandoff(project);
     const plan = planFor(handoff, episode.no);
     const script = episode.production?.script;
@@ -1250,15 +1275,163 @@ export async function discardStoryboardSnapshot(projectId: string, episodeId: st
 }
 
 /**
- * 将快照作为一次新的正式变更写回：先备份当前正式版本，正式版本 +1，记录 restoredFromSnapshotId。
- * expectedVersion 必须等于当前正式版本；不一致就拒绝，避免用旧冲突结果覆盖最新内容。
+ * Stage 4E 安全恢复：在 commitFormalStoryboardWrite 之上先做人工编辑 / 资产 / 审核 / 连续性检查，
+ * 备份由正式协议强制校验；恢复后的 continuity 结果在同一事务内绑定新版本。
+ */
+export async function restoreStoryboardVersionSafe(
+    projectId: string,
+    episodeId: string,
+    snapshotId: string,
+    options: {
+        expectedVersion: number;
+        acknowledgeManualOverwrite?: boolean;
+        store?: StudioStateStore;
+    },
+): Promise<Stage4ERestoreResult> {
+    const episode = findEpisode(projectId, episodeId);
+    const project = findProject(projectId);
+    const production = episode?.production;
+    const current = production?.storyboard;
+    const snapshot = production?.storyboardVersions.find((item) => item.snapshotId === snapshotId || item.id === snapshotId);
+    if (!project || !episode || !production || !current) return { ok: false, error: "当前分镜不存在，不能恢复" };
+    if (!snapshot) return { ok: false, error: "目标快照不存在" };
+    const preflight = planStoryboardRestore({
+        projectId,
+        episodeId,
+        current,
+        snapshots: production.storyboardVersions ?? [],
+        snapshot,
+        assets: project.assets,
+        script: production.script,
+        review: production.storyboardReview,
+        previews: production.storyboardPreviews,
+        expectedVersion: options.expectedVersion,
+        acknowledgeManualOverwrite: options.acknowledgeManualOverwrite === true,
+    });
+    if (!preflight.checks.currentVersion || preflight.checks.currentVersion !== options.expectedVersion) {
+        return {
+            ok: false,
+            error: preflight.ok ? "当前正式版本已变化" : preflight.error,
+            blocked: true,
+            conflict: { baseVersion: options.expectedVersion, currentVersion: preflight.checks.currentVersion },
+            checks: preflight.checks,
+            newVersion: preflight.checks.currentVersion,
+        };
+    }
+    const operationId = `sba-${simpleHash(`${projectId}:${episodeId}:${snapshot.snapshotId}:${options.expectedVersion}:${Date.now()}`)}`;
+    let lastChecks: StudioStoryboardRestoreChecks | undefined;
+    let lastPlan: Extract<StudioStoryboardRestorePlan, { ok: true }> | undefined;
+    let lastRequiresManualOverride = false;
+    const result = await commitFormalStoryboardWrite({
+        projectId,
+        episodeId,
+        operationId,
+        operationType: "snapshot_apply",
+        expectedVersion: options.expectedVersion,
+        scope: { kind: "episode" },
+        sourceSnapshotId: snapshot.snapshotId,
+        candidateDocument: snapshot.document,
+        store: options.store,
+        fallbackProjects: useStudioStore.getState().projects,
+        apply: ({ production: currentProduction, project: currentProject, current: latest, currentVersion }) => {
+            if (!latest) return { ok: false, error: "当前分镜不存在，不能恢复" };
+            const plan = planStoryboardRestore({
+                projectId,
+                episodeId,
+                current: latest,
+                snapshots: currentProduction.storyboardVersions ?? [],
+                snapshot: currentProduction.storyboardVersions.find((item) => item.snapshotId === snapshot.snapshotId) ?? snapshot,
+                assets: currentProject.assets,
+                script: currentProduction.script,
+                review: currentProduction.storyboardReview,
+                previews: currentProduction.storyboardPreviews,
+                expectedVersion: currentVersion,
+                acknowledgeManualOverwrite: options.acknowledgeManualOverwrite === true,
+                operationId,
+            });
+            lastChecks = plan.checks;
+            lastRequiresManualOverride = plan.checks.requiresManualOverride && options.acknowledgeManualOverwrite !== true;
+            if (!plan.ok) {
+                return {
+                    ok: false,
+                    error: plan.error,
+                    conflict: plan.conflict || plan.checks.currentVersion !== currentVersion,
+                };
+            }
+            lastPlan = plan;
+            const continuity = buildContinuityCheck({ document: plan.restored, script: currentProduction.script, scope: { type: "episode" } });
+            if (continuity.storyboardVersion !== plan.restored.storyboardVersion) throw new Error("恢复后的连续性检查未绑定新正式版本");
+            const nextReview = planStoryboardReviewRefresh({
+                document: plan.restored,
+                script: currentProduction.script,
+                review: currentProduction.storyboardReview,
+                scope: { type: "episode" },
+                continuity,
+            });
+            const restoreRecord = createCommittedRestoreRecord({
+                plan,
+                projectId,
+                episodeId,
+                actor: "local-user",
+                manualOverride: plan.checks.manualConflicts.length > 0 && options.acknowledgeManualOverwrite === true,
+            });
+            const checks = currentProduction.script ? validateStoryboardDocument(plan.restored, currentProduction.script) : [];
+            const scriptChecks = currentProduction.checks.filter((check) => check.category === "剧本结构" || check.category === "时长" || check.category === "剧本对白");
+            return {
+                ok: true,
+                production: {
+                    ...currentProduction,
+                    storyboard: plan.restored,
+                    storyboardReview: nextReview,
+                    storyboardVersions: [plan.backup, plan.formal, ...currentProduction.storyboardVersions].slice(0, 20),
+                    storyboardRestoreRecords: [restoreRecord, ...(currentProduction.storyboardRestoreRecords ?? [])].slice(0, 20),
+                    checks: mergeChecks([...scriptChecks, ...checks], checks),
+                    updatedAt: nowIso(),
+                },
+                document: plan.restored,
+                backup: plan.backup,
+                result: {
+                    checks: emptyCounts(checks),
+                    restoreId: plan.restoreId,
+                    continuityCheckId: continuity.checkId,
+                },
+            };
+        },
+    });
+    applyCommittedProduction(projectId, episodeId, result.production);
+    if (result.production) syncAfterFormalWrite(projectId, episodeId, result.production);
+    const enhanced = result.result as { checks?: { error: number; warning: number; suggestion: number }; restoreId?: string; continuityCheckId?: string } | undefined;
+    return {
+        ok: result.ok,
+        error: result.error,
+        blocked: Boolean(result.conflict) || Boolean(lastRequiresManualOverride),
+        requiresManualOverride: lastRequiresManualOverride,
+        backupSnapshotId: result.backupSnapshotId,
+        newVersion: result.newVersion,
+        conflict: protocolConflict(result),
+        checks: lastChecks,
+        restoreId: enhanced?.restoreId ?? lastPlan?.restoreId,
+        continuityCheckId: enhanced?.continuityCheckId,
+        manualOverride: Boolean(lastPlan && lastPlan.checks.manualConflicts.length > 0 && options.acknowledgeManualOverwrite === true),
+        counts: enhanced?.checks,
+    };
+}
+
+/**
+ * 旧 Stage 3 恢复动作，仅保留给历史确定性测试夹具复现旧协议。
+ * 生产页面必须使用 restoreStoryboardVersionSafe；未显式传入 legacyTestOnly 时直接拒绝，
+ * 防止任何业务入口重新绕过 4E 的人工编辑、审核 stale、恢复记录与连续性重跑。
+ * @internal test-only
  */
 export async function applyStoryboardSnapshot(
     projectId: string,
     episodeId: string,
     snapshotId: string,
-    options: { expectedVersion: number; mode: "apply" | "copy"; store?: StudioStateStore },
+    options: { expectedVersion: number; mode: "apply" | "copy"; store?: StudioStateStore; legacyTestOnly?: boolean },
 ): Promise<Stage3ActionResult> {
+    if (options.legacyTestOnly !== true) {
+        return { ok: false, error: "旧恢复入口已停用：生产页面必须使用 Stage 4E 安全恢复", blocked: true };
+    }
     if (options.mode === "copy") return copyStoryboardSnapshotToDraft(projectId, episodeId, snapshotId);
     const episode = findEpisode(projectId, episodeId);
     const production = episode?.production;
@@ -1323,12 +1496,6 @@ export async function applyStoryboardSnapshot(
         newVersion: result.newVersion,
         conflict: protocolConflict(result),
     };
-}
-
-export async function restoreStoryboardVersion(projectId: string, episodeId: string, versionId: string): Promise<Stage3ActionResult> {
-    const current = findEpisode(projectId, episodeId)?.production?.storyboard;
-    if (!current) return { ok: false, error: "当前分镜不存在" };
-    return applyStoryboardSnapshot(projectId, episodeId, versionId, { expectedVersion: current.storyboardVersion, mode: "apply" });
 }
 
 /** 快照复制为独立草稿：只新增 storyboardDrafts，不改正式分镜、正式版本号或原快照。 */
@@ -1719,6 +1886,8 @@ type StudioDetailShot = NonNullable<StudioStoryboardDocument["shots"]>[number];
 export function enqueueProductionJobs(projectId: string, kind: StudioProductionJobKind, episodeIds: string[], sceneIds: string[] = []): Stage3ActionResult {
     const project = findProject(projectId);
     if (!project) return { ok: false, error: "项目不存在" };
+    const assetGate = productionGateReason(project);
+    if (assetGate) return { ok: false, error: assetGate, blocked: true };
     const handoff = currentHandoff(project);
     if (!handoff) return { ok: false, error: "2B handoff 不完整，不能入队", blocked: true };
     const summary = projectTextModelSummary(project);
@@ -1967,6 +2136,11 @@ export async function processProductionQueue(projectId: string) {
     queueControllers.set(projectId, controller);
     const project = findProject(projectId);
     if (!project) {
+        queueControllers.delete(projectId);
+        return;
+    }
+    // 队列启动前再核一次资产门禁：入队后若剧本被换掉、资产确认失效，不得继续消耗额度。
+    if (productionGateReason(project)) {
         queueControllers.delete(projectId);
         return;
     }

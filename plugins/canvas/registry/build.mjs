@@ -2,6 +2,7 @@
 // 官方插件目录本身不各自安装依赖:统一从本目录 node_modules 解析 SDK(nodePaths)。
 // CI(publish-plugins.yml)把 dist/ 强推到 plugins-dist 分支,前端经 jsDelivr 远程拉取。
 // 本地自测:`npm install && npm run build`,再把 VITE_PLUGIN_REGISTRY_URL 指向本地 dist。
+import { createHash } from "node:crypto";
 import { build } from "esbuild";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -51,6 +52,13 @@ for (const plugin of OFFICIAL) {
     console.log(`built ${plugin.id}.js`);
 }
 
+async function moduleIntegrity(id) {
+    const bytes = await readFile(join(outDir, id + ".js"));
+    const digest = createHash("sha512").update(bytes).digest();
+    await writeFile(join(outDir, digest.toString("base64url") + ".js"), bytes);
+    return "sha512-" + digest.toString("base64");
+}
+
 const manifest = {
     // 清单结构版本;entry 为相对本清单的 bundle 文件名,由前端解析成绝对 URL
     version: 1,
@@ -62,6 +70,7 @@ const manifest = {
             description: plugin.description,
             icon: plugin.icon,
             entry: `${plugin.id}.js`,
+            integrity: await moduleIntegrity(plugin.id),
         })),
     ),
 };

@@ -1,3 +1,4 @@
+import { ownedCover } from "../core/asset-ownership.ts";
 import type { FastifyInstance } from "fastify";
 
 import { now, parseJson } from "../db.ts";
@@ -77,7 +78,7 @@ export default async function assetRoutes(app: FastifyInstance): Promise<void> {
         id,
         kind,
         asString(body.title, "标题", { max: 120, optional: true }) || "未命名素材",
-        body.coverMediaKey ? asString(body.coverMediaKey, "coverMediaKey", { max: 120 }) : null,
+        await ownedCover(userId, body.coverMediaKey),
         JSON.stringify(normalizeTags(body.tags)),
         body.source ? asString(body.source, "来源", { max: 200 }) : null,
         body.note ? asString(body.note, "备注", { max: 2000 }) : null,
@@ -114,7 +115,7 @@ export default async function assetRoutes(app: FastifyInstance): Promise<void> {
     }
     if (body.coverMediaKey !== undefined) {
       sets.push("cover_media_key = ?");
-      values.push(body.coverMediaKey ? asString(body.coverMediaKey, "coverMediaKey", { max: 120 }) : null);
+      values.push(await ownedCover(userId, body.coverMediaKey));
     }
     if (body.tags !== undefined) {
       sets.push("tags = ?");

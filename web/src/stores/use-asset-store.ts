@@ -4,8 +4,9 @@ import { persist, type PersistStorage, type StorageValue } from "zustand/middlew
 
 import { nanoid } from "nanoid";
 import { localForageStorage } from "@/lib/localforage-storage";
-import { cleanupUnusedImages, ensureImagePreview, previewUrlFor, resolveImageUrl, uploadImage } from "@/services/image-storage";
-import { cleanupUnusedMedia, resolveMediaUrl } from "@/services/file-storage";
+import { ensureImagePreview, previewUrlFor, resolveImageUrl, uploadImage } from "@/services/image-storage";
+import { resolveMediaUrl } from "@/services/file-storage";
+import type { AssetType } from "@/services/api/lihuo-server";
 
 export type AssetKind = "text" | "image" | "video";
 export type TextAsset = AssetBase<"text"> & { data: { content: string } };
@@ -96,11 +97,8 @@ export const useAssetStore = create<AssetStore>()(
                 }),
             replaceAssets: (assets) => set({ assets }),
             cleanupImages: (extra) => {
-                window.setTimeout(async () => {
-                    const { useCanvasStore } = await import("@/stores/canvas/use-canvas-store");
-                    await cleanupUnusedImages({ assets: get().assets, projects: useCanvasStore.getState().projects, extra });
-                    await cleanupUnusedMedia({ assets: get().assets, projects: useCanvasStore.getState().projects, extra });
-                }, 0);
+                // 局部快照无法证明共享媒体不被其他项目、历史或进行中任务引用。
+                void extra;
             },
         }),
         {
@@ -113,3 +111,41 @@ export const useAssetStore = create<AssetStore>()(
         },
     ),
 );
+
+/* ------------------------ 本地 → 云端迁移（只读，不改动本地存储与导入导出） ------------------------ */
+
+export type LocalMigrationSource = { localId: string; assetType: AssetType; content: Record<string, unknown> };
+
+const LEGACY_TYPE_KEYWORDS: Array<[AssetType, string[]]> = [
+    ["character", ["角色", "人物", "character"]],
+    ["scene", ["场景", "scene"]],
+    ["prop", ["道具", "prop"]],
+    ["costume", ["服装", "造型", "costume"]],
+    ["prompt", ["提示词", "prompt"]],
+    ["storyboard", ["分镜", "storyboard"]],
+];
+
+function inferLegacyAssetType(asset: Asset): AssetType {
+    if (asset.kind === "image" || asset.kind === "video") return asset.kind;
+    const text = [asset.title, asset.source || "", ...(asset.tags || [])].join(" ").toLowerCase();
+    return LEGACY_TYPE_KEYWORDS.find(([, words]) => words.some((word) => text.includes(word)))?.[0] || "other";
+}
+
+/** 把本地记录映射成后端 `/api/asset-center/migrate` 需要的载荷；同一记录多次调用结果一致，供后端做内容 hash 比对。 */
+export function legacyAssetContent(asset: Asset): Record<string, unknown> {
+    const base = { title: asset.title, tags: asset.tags || [], note: asset.note, source: asset.source };
+    if (asset.kind === "text") return { ...base, metadata: { ...asset.metadata, kind: "text", content: asset.data.content } };
+    // dataUrl / blob: 地址每次启动都会变，不进 hash，只保留稳定的 storageKey 与尺寸信息
+    const rawUrl = asset.kind === "image" ? asset.data.dataUrl : asset.data.url;
+    const remoteUrl = rawUrl.startsWith("http") ? rawUrl : undefined;
+    return {
+        ...base,
+        coverMediaKey: asset.data.storageKey || remoteUrl,
+        metadata: { ...asset.metadata, kind: asset.kind, storageKey: asset.data.storageKey, remoteUrl, width: asset.data.width, height: asset.data.height, bytes: asset.data.bytes, mimeType: asset.data.mimeType },
+    };
+}
+
+/** 读取全部本地资产并映射为迁移载荷；只读，不写入、不删除本地记录。assetType 由 kind / 标题 / 标签推断，推断不出用 other。 */
+export function collectLocalMigrationItems(): LocalMigrationSource[] {
+    return useAssetStore.getState().assets.map((asset) => ({ localId: asset.id, assetType: inferLegacyAssetType(asset), content: legacyAssetContent(asset) }));
+}

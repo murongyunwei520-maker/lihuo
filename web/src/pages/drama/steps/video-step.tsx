@@ -171,6 +171,12 @@ export function VideoStep({ sequence, settings, config, patch, patchSetting, go,
     const previewPlan = useMemo(() => (previewShot ? buildVideoPlan({ sequence, shot: previewShot, settings, capability }) : null), [sequence, previewShot, settings, capability]);
 
     const generate = async (shot: DramaShot, quiet = false) => {
+        // Stage 5.2 起旧视频入口只能查看 / 续查历史任务，不能绕过第五步 4F handoff 创建新任务。
+        const legacyVideoCreationAllowed = false;
+        if (!legacyVideoCreationAllowed) {
+            if (!quiet) message.warning("旧视频入口已停用新建任务：请到第五步 Video Studio 完成正式交接、预检和确认。");
+            return false;
+        }
         const localCapability = resolveVideoCapability(settings.videoModel);
         const plan = buildVideoPlan({ sequence, shot, settings, capability: localCapability });
         if (plan.blocked) {
@@ -376,10 +382,12 @@ export function VideoStep({ sequence, settings, config, patch, patchSetting, go,
                                                 key={version.storageKey}
                                                 type="button"
                                                 className={cn("drama-version-thumb", shot.videoRef === version.storageKey && "is-active")}
-                                                title="设为正式版本"
+                                                // Stage 5.3.1 R5：旧版视频页不是正式生产入口，禁止在这里绕过
+                                                // handoff / storyboard 版本校验直接改 videoRef；正式版本只能在第五步视频工作台设置。
+                                                title="旧版视频页已停用版本切换；请在第五步视频工作台按正式交接流程设置正式视频"
+                                                disabled
                                                 onClick={(event) => {
                                                     event.stopPropagation();
-                                                    patchShot(shot.id, { videoRef: version.storageKey });
                                                 }}
                                             >
                                                 <span className="grid size-full place-items-center text-[11px] text-stone-500">v{shot.videoVersions!.length - index}</span>

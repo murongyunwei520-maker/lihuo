@@ -50,6 +50,15 @@ export function buildDoubaoImageRequestedParams(input: {
     };
 }
 
+export function doubaoVideoResolution(value?: string): string | undefined {
+    const text = String(value ?? "").trim();
+    if (!text || text === "自动" || text.toLowerCase() === "auto") return undefined;
+    if (text === "low") return "480p";
+    if (text === "high" || text === "medium") return "720p";
+    const resolution = text.replace(/p$/i, "") || "720";
+    return `${resolution}p`;
+}
+
 /** 视频入口：模型、比例、时长、清晰度、模式、参考素材数量一次组装完整。 */
 export function buildDoubaoVideoRequestedParams(input: {
     model: string;

@@ -2,7 +2,7 @@ import axios from "axios";
 
 import i18n from "@/i18n";
 import { buildApiUrl, resolveModelRequestConfig, resolveModelScript, withLocalProxy, type AiConfig, type ModelChannel } from "@/stores/use-config-store";
-import { normalizePluginImages, runModelPlugin } from "./model-plugin";
+import { pluginCloudConfig } from "./model-plugin";
 import { cloudAsk, cloudGenerateImages, isCloudMode } from "./cloud-generation";
 import { nanoid } from "nanoid";
 import { dataUrlToFile } from "@/lib/image-utils";
@@ -98,7 +98,7 @@ type GeminiPayload = {
     promptFeedback?: { blockReason?: string };
 };
 type GeminiStreamState = { buffer: string; text: string; toolCalls: ResponseToolCall[]; error?: string };
-type RequestOptions = { signal?: AbortSignal; nodeId?: string; temperature?: number; maxTokens?: number; idempotencyKey?: string };
+type RequestOptions = { signal?: AbortSignal; nodeId?: string; temperature?: number; maxTokens?: number; idempotencyKey?: string; executionMode?: "serial" | "parallel" };
 
 function responseSamplingOptions(options?: RequestOptions) {
     const temperature = Number(options?.temperature);
@@ -729,31 +729,15 @@ export async function requestGeneration(config: AiConfig, prompt: string, option
             signal: options?.signal,
             accountId,
             nodeId: options?.nodeId,
+            requestId: options?.idempotencyKey,
+            ...(options?.executionMode ? { executionMode: options.executionMode } : {}),
             params: { ratio, size: config.size || "auto", resolution: inferMediaScale(config.size), count, mode: "text-to-image" },
         });
     }
     const requestConfig = resolveModelRequestConfig(config, config.model || config.imageModel);
     const n = Math.max(1, Math.min(15, Math.floor(Math.abs(Number(config.count)) || 1)));
     const script = resolveModelScript(config, config.model || config.imageModel);
-    if (script) {
-        const quality = normalizeQuality(config.quality);
-        const requestSize = resolveRequestSize(config.size);
-        const background = normalizeBackground(config.background);
-        try {
-            const result = await runModelPlugin({
-                capability: "image",
-                script,
-                config: requestConfig,
-                prompt: withSystemPrompt(requestConfig, prompt),
-                images: [],
-                params: { size: requestSize, resolution: inferMediaScale(config.size), quality, count: n, ...(background ? { background } : {}) },
-                signal: options?.signal,
-            });
-            return normalizePluginImages(result).map((dataUrl) => ({ id: nanoid(), dataUrl }));
-        } catch (error) {
-            throw new Error(readAxiosError(error, apiText("requestFailed")));
-        }
-    }
+    if (script) return cloudGenerateImages(pluginCloudConfig(script, "image", config), prompt, [], options);
     if (requestConfig.apiFormat === "gemini") {
         try {
             return await requestGeminiImages(requestConfig, prompt, [], n, options);
@@ -805,6 +789,8 @@ export async function requestEdit(config: AiConfig, prompt: string, references: 
             signal: options?.signal,
             accountId,
             nodeId: options?.nodeId,
+            requestId: options?.idempotencyKey,
+            ...(options?.executionMode ? { executionMode: options.executionMode } : {}),
             params: {
                 ratio: normalizeBuiltinRatio(inferMediaRatio(config.size || "auto"), "image"),
                 size: config.size || "auto",
@@ -818,26 +804,7 @@ export async function requestEdit(config: AiConfig, prompt: string, references: 
     const n = Math.max(1, Math.min(15, Math.floor(Math.abs(Number(config.count)) || 1)));
     const requestPrompt = buildImageReferencePromptText(prompt, references);
     const script = resolveModelScript(config, config.model || config.imageModel);
-    if (script) {
-        const quality = normalizeQuality(config.quality);
-        const requestSize = resolveRequestSize(config.size);
-        const background = normalizeBackground(config.background);
-        const refs = await Promise.all(references.map((image) => imageToDataUrl(image)));
-        try {
-            const result = await runModelPlugin({
-                capability: "image",
-                script,
-                config: requestConfig,
-                prompt: withSystemPrompt(requestConfig, requestPrompt),
-                images: refs,
-                params: { size: requestSize, resolution: inferMediaScale(config.size), quality, count: n, ...(background ? { background } : {}) },
-                signal: options?.signal,
-            });
-            return normalizePluginImages(result).map((dataUrl) => ({ id: nanoid(), dataUrl }));
-        } catch (error) {
-            throw new Error(readAxiosError(error, apiText("requestFailed")));
-        }
-    }
+    if (script) return cloudGenerateImages(pluginCloudConfig(script, "image", config), prompt, references, options);
     if (requestConfig.apiFormat === "gemini") {
         try {
             return await requestGeminiImages(requestConfig, requestPrompt, references, n, options);
@@ -903,23 +870,7 @@ export async function requestImageQuestion(config: AiConfig, messages: AiTextMes
     }
     const requestConfig = resolveModelRequestConfig(config, config.model || config.textModel);
     const script = resolveModelScript(config, config.model || config.textModel);
-    if (script) {
-        try {
-            const answer = await runModelPlugin<string>({
-                capability: "text",
-                script,
-                config: requestConfig,
-                messages: withSystemMessage(requestConfig, messages),
-                signal: options?.signal,
-                onDelta,
-            });
-            const text = String(answer ?? "").trim() || apiText("noContent");
-            if (text === apiText("noContent")) onDelta(text);
-            return text;
-        } catch (error) {
-            throw new Error(readAxiosError(error, apiText("requestFailed")));
-        }
-    }
+    if (script) return cloudAsk(pluginCloudConfig(script, "text", config), messages, onDelta, options);
     try {
         if (requestConfig.apiFormat === "gemini") {
             const answer = (await requestGeminiStreamingResponse(requestConfig, toGeminiBody(requestConfig, messages, geminiSamplingOptions(options)), onDelta, options)).content || apiText("noContent");

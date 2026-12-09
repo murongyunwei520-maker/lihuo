@@ -24,6 +24,7 @@ const { CanvasNodeType } = await import("../src/types/canvas");
 
 const config: AiConfig = {
     ...defaultConfig,
+    channelMode: "remote",
     videoModel: "replacement::video-b",
     channels: [
         {

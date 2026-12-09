@@ -114,6 +114,51 @@ export type ModelParamsCache = {
  * 从旧 ChannelModel 升级为 ModelDefinition
  * 旧模型没有 Schema 时返回 null，走旧面板
  */
+
+/* ------------------------------------------------------------------ *
+ * 注册中心覆盖层（P1）
+ * 这里的内置 Schema 原来是写死的；现在优先用桥接 /api/model-catalog 返回的真实面板能力。
+ * 没有探测数据时回退到下面的默认值，保证离线也能用。
+ * ------------------------------------------------------------------ */
+export type LiveCapability = {
+    ratio?: string[];
+    duration?: { min: number; max: number };
+    resolution?: { supported: boolean; options: string[] };
+};
+const liveCapabilities: Record<string, { video?: LiveCapability; image?: LiveCapability }> = {};
+
+function providerOf(modelId: string): string {
+    if (modelId.startsWith("builtin-dola::")) return "dola";
+    if (modelId.startsWith("builtin-doubao::")) return "doubao";
+    return "";
+}
+
+function ratioLabel(value: string): string {
+    if (value === "auto" || value === "自动") return "自动";
+    return value;
+}
+
+/** 把注册中心的能力写进覆盖层；返回是否有变化（用于触发一次重渲染）。 */
+export function applyCapabilityCatalog(providers: Array<{ provider: string; capabilities: Record<string, unknown> }>): boolean {
+    let changed = false;
+    for (const provider of providers) {
+        const pick = (cap: unknown): LiveCapability | undefined => {
+            if (!cap || typeof cap !== "object") return undefined;
+            const parameters = (cap as { parameters?: Record<string, { options?: string[]; min?: number; max?: number; supported?: boolean }> }).parameters || {};
+            return {
+                ratio: parameters.ratio?.options?.length ? parameters.ratio.options : undefined,
+                duration: typeof parameters.duration?.min === "number" ? { min: parameters.duration.min, max: parameters.duration.max ?? parameters.duration.min } : undefined,
+                resolution: parameters.resolution ? { supported: parameters.resolution.supported !== false, options: parameters.resolution.options || [] } : undefined,
+            };
+        };
+        const next = { video: pick(provider.capabilities?.video), image: pick(provider.capabilities?.image) };
+        const prev = liveCapabilities[provider.provider];
+        if (JSON.stringify(prev) !== JSON.stringify(next)) changed = true;
+        liveCapabilities[provider.provider] = next;
+    }
+    return changed;
+}
+
 export function upgradeChannelModel(
     channelId: string,
     model: { name: string; capability: string; script?: string },
@@ -152,6 +197,10 @@ function getModelSchema(modelId: string): {
     // 取值范围来自豆包网页端真实能力（账号态 state/video-caps.json）：
     // 比例 = 自动/1:1/3:4/4:3/16:9/9:16/21:9，时长 = 4~15s
     if ((modelId.startsWith("builtin-doubao::") || modelId.startsWith("builtin-dola::")) && (modelId.includes("Seedance") || modelId.includes("视频"))) {
+        const live = liveCapabilities[providerOf(modelId)]?.video;
+        const ratioValues = live?.ratio?.length ? live.ratio : ["auto", "1:1", "3:4", "4:3", "16:9", "9:16", "21:9"];
+        const durationMin = live?.duration?.min ?? 4;
+        const durationMax = live?.duration?.max ?? 15;
         return {
             parameterSchema: [
                 {
@@ -159,15 +208,7 @@ function getModelSchema(modelId: string): {
                     type: "select",
                     label: "画面比例",
                     defaultValue: "auto",
-                    options: [
-                        { value: "auto", label: "自动" },
-                        { value: "1:1", label: "1:1（方形）" },
-                        { value: "3:4", label: "3:4（竖版）" },
-                        { value: "4:3", label: "4:3（横版）" },
-                        { value: "16:9", label: "16:9（横屏）" },
-                        { value: "9:16", label: "9:16（竖屏）" },
-                        { value: "21:9", label: "21:9（宽银幕）" },
-                    ],
+                    options: ratioValues.map((value) => ({ value, label: ratioLabel(value) })),
                     group: "画面",
                     configKey: "size",
                 },
@@ -176,8 +217,8 @@ function getModelSchema(modelId: string): {
                     type: "slider",
                     label: "时长（秒）",
                     defaultValue: 6,
-                    min: 4,
-                    max: 15,
+                    min: durationMin,
+                    max: durationMax,
                     step: 1,
                     group: "画面",
                     configKey: "videoSeconds",
@@ -199,7 +240,9 @@ function getModelSchema(modelId: string): {
     // if (modelId === "builtin-doubao::Seedance 2.5") { ... }
 
     // 豆包 Seedream 5.0 图片模型（Dola 同名模型同样适用）
-    if (modelId === "builtin-doubao::Seedream 5.0" || modelId === "builtin-dola::Seedream 5.0") {
+    if ((modelId.startsWith("builtin-doubao::") || modelId.startsWith("builtin-dola::")) && modelId.includes("Seedream")) {
+        const live = liveCapabilities[providerOf(modelId)]?.image;
+        const ratioValues = live?.ratio?.length ? live.ratio : ["1:1", "16:9", "9:16"];
         return {
             parameterSchema: [
                 {
@@ -207,11 +250,7 @@ function getModelSchema(modelId: string): {
                     type: "select",
                     label: "画面比例",
                     defaultValue: "1:1",
-                    options: [
-                        { value: "1:1", label: "1:1（方形）" },
-                        { value: "16:9", label: "16:9（横屏）" },
-                        { value: "9:16", label: "9:16（竖屏）" },
-                    ],
+                    options: ratioValues.map((value) => ({ value, label: ratioLabel(value) })),
                     group: "画面",
                 },
             ],

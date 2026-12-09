@@ -1,4 +1,5 @@
 import { PLUGIN_REGISTRY_URL } from "@/constant/env";
+import { isPluginIntegrity } from "@/lib/canvas/plugin-integrity";
 
 // An official registry item whose entry has been resolved to an absolute URL.
 export type OfficialPluginEntry = {
@@ -8,9 +9,11 @@ export type OfficialPluginEntry = {
     description?: string;
     icon?: string;
     url: string;
+    /** undefined 表示未声明，null 表示声明无效、安装和更新均须拒绝。 */
+    integrity?: string | null;
 };
 
-type RawEntry = { id?: string; name?: string; version?: string; description?: string; icon?: string; entry?: string; url?: string };
+type RawEntry = { id?: string; name?: string; version?: string; description?: string; icon?: string; entry?: string; url?: string; integrity?: unknown; sha512?: unknown };
 type RawManifest = { plugins?: RawEntry[] };
 
 // Fetch the official registry and resolve relative entries against its URL for the existing URL installation flow.
@@ -27,8 +30,22 @@ export async function fetchOfficialPlugins(registryUrl: string = PLUGIN_REGISTRY
             version: item.version || "0.0.0",
             description: item.description,
             icon: item.icon,
-            url: item.url ? item.url : new URL(item.entry as string, registryUrl).toString(),
+            url: item.url ? item.url : new URL(item.entry as string, response.url).toString(),
+            integrity: declaredIntegrity(item),
         }));
+}
+
+function declaredIntegrity(item: RawEntry): string | null | undefined {
+    let digest: string | undefined;
+    for (const value of [item.integrity, item.sha512]) {
+        if (value === undefined) continue;
+        if (typeof value !== "string") return null;
+        const raw = value.trim();
+        const normalized = raw.startsWith("sha512-") ? raw : `sha512-${raw}`;
+        if (!isPluginIntegrity(normalized) || (digest !== undefined && digest !== normalized)) return null;
+        digest = normalized;
+    }
+    return digest;
 }
 
 // Compare semantic versions: positive means a is newer, negative means b is newer, and zero means equal.

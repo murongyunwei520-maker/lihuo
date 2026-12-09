@@ -95,7 +95,15 @@ ADMIN_PASS="$(grep '^LIHUO_ADMIN_PASSWORD=' .env.docker | cut -d= -f2)" INVITE_C
 - 模型没有绑定任何渠道时，调用继续走 `NEW_API_*` 单网关（legacy），协议不变；一旦绑定，按优先级/权重/健康/并发选路
 - 渠道密钥只写不读：接口只返回末 4 位 `apiKeyHint`，换钥后版本 +1，旧密文立即被覆盖
 
-内测时建议采用 `PAYMENT_DRIVER=manual`：用户下单后由运营核验实际收款，再调用管理员确认接口。当前没有接入第三方支付回调，不能把人工确认接口暴露给普通用户。
+`PAYMENT_DRIVER=manual` 用于人工核验积分充值。支付宝上线时设置 `PAYMENT_DRIVER=alipay`，为电脑网站支付和手机网站支付开通对应产品，并填写 `.env.example` 中的 `ALIPAY_*`。应用私钥使用 PKCS8，验签使用同环境的支付宝公钥。沙箱使用 `ALIPAY_SANDBOX=true` 和对应的商户配置。
+
+将 `LIHUO_PUBLIC_ORIGIN` 设置为用户访问的 HTTPS 站点，确保其 `/api/payments/alipay/notify` 转发至业务后端。支付宝异步通知和服务端查单核对通过后才向会员或充值订单入账。
+
+后台「支付渠道管理」通过 `/api/admin/commerce/alipay` 查看环境变量对应的配置状态并控制新收银台。`/check` 检查本地格式，`/test` 向当前环境的支付宝查一笔已有订单，`/sandbox-checkout` 为待支付沙箱订单生成测试收银台，`/callbacks` 查询脱敏通知记录。暂停售卖时，已发出的收银台仍可支付并入账。
+
+后台「退款管理」处理整单原路退款。平台先回收订单对应的积分、可回收额度及当前权益，再调用支付宝。只有支付宝签名查单确认成功才标记已退款。等待确认时在原退款单查询或重试。支付宝沙箱、Mock 和环境未经核实的历史支付宝订单不进入正式现金收入。
+
+邮件生产环境使用 `MAIL_DRIVER=webhook`，邮件服务接收 `from`、`to`、`subject`、`text` 四个字段。开放注册由 `LIHUO_ALLOW_REGISTER` 和 `LIHUO_INVITE_CODE` 控制，邮箱验证码与验证链接共用同一个一次性令牌。
 
 ---
 
@@ -206,7 +214,7 @@ S3 模式启动时会自动 `HeadBucket`，不存在则创建。
 > | 密钥 | `STORAGE_SECRET` ≥ 32 位随机值；管理员口令 ≥ 12 位，禁止默认值 |
 > | 支付 | 禁止 `PAYMENT_DRIVER=mock`，只能 `manual`（管理员确认）或真实渠道 |
 > | 邮件 | 禁止 `MAIL_DRIVER=console`（避免重置链接进日志），必须 webhook |
-> | 网关 | 上游必须 https（内网自建需显式 `NEW_API_ALLOW_INSECURE=true`） |
+> | 网关 | 生产上游必须 HTTPS；私有 CA 通过 `NODE_EXTRA_CA_CERTS` 加入信任链。生产 PostgreSQL 使用 `PGSSL=verify-full` |
 >
 > 默认防护：写操作校验 Origin/Referer + `lihuo_csrf`/`x-csrf-token`（double-submit，前端已自动处理）；
 > 上传签发意图 + magic bytes + 图片完整解码（尺寸/像素上限）；产物下载走 SSRF 防护（https-only、拒绝私网与云元数据、逐跳重定向校验）；

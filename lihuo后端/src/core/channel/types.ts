@@ -18,6 +18,7 @@ export type Capability = "text" | "image" | "video" | "audio" | "embedding";
 
 /** 一个上游请求的完整描述：适配器产出，channel-fetch 执行 */
 export interface UpstreamRequest {
+  signal?: AbortSignal;
   url: string;
   method: string;
   headers: Record<string, string>;

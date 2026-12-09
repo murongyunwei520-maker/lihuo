@@ -6,19 +6,25 @@ import { modelOptionLabel, useConfigStore } from "@/stores/use-config-store";
 import { useStudioStore } from "@/stores/use-studio-store";
 import type { NovelAnalysisRun, NovelImportProgress, StudioNovel } from "@/types/novel";
 import { NOVEL_RUN_STATUS_LABEL } from "@/types/novel";
-import { DRAMA_STEP_LABEL, DRAMA_STEP_NUMBER, type StudioProject } from "@/types/studio";
+import { type StudioProject } from "@/types/studio";
 
+import { exportStudioProject } from "@/lib/studio/export";
+import { confirmAnalysis } from "@/lib/studio/flow-actions";
+import { resolveStudioFlow, scriptConfirmed } from "@/lib/studio/flow";
+import { legacyContentSummary } from "@/lib/studio/legacy-content";
 import { dramaModelParams, projectModelOption, projectModelSelection } from "@/lib/studio/model-profile";
 import { createNovelAnalysisRun, executeNovelAnalysis, isActiveAnalysisRun, prepareRetryRun } from "@/lib/studio/novel-analysis-runner";
 import { makeFailedNovel, makePastedNovel, parseNovelFile } from "@/lib/studio/novel-import";
-import { applyNovelAnalysisOverrides } from "@/lib/studio/novel-merge";
+import { applyNovelAnalysisOverrides, estimateNovelAnalysisCalls } from "@/lib/studio/novel-merge";
 import { novelModelParameters, novelTextModelRuntime, type NovelModelParameter } from "@/lib/studio/novel-model";
 import { StudioAdaptationWorkspace } from "./adaptation";
+import { StudioAssetPlanPanel } from "./asset-plan-panel";
+import { StudioScriptOriginPanel } from "./script-origin-panel";
 import { NovelImportPanel } from "./analysis/novel-import-panel";
 import { NovelReader } from "./analysis/novel-reader";
 import { NovelRunPanel } from "./analysis/novel-run-panel";
 import { AnalysisEmpty, AnalysisStatsSection, CharactersSection, EventsSection, ForeshadowingSection, OverviewSection, RelationshipsSection, ScenesSection, WorldSection, type OverrideKind } from "./analysis/analysis-results";
-import { StudioPanel, StudioStepProgress } from "./ui";
+import { StudioPanel, StudioModelSelect, StudioStepProgress } from "./ui";
 
 const PROJECT_STATUS_LABEL: Record<string, string> = {
     draft: "草稿",
@@ -38,10 +44,10 @@ const PROJECT_STATUS_LABEL: Record<string, string> = {
 };
 
 /**
- * 阶段 2A 第一步：小说原文、原著结构化分析与人工审核。
- * 这里只做原著事实与证据；短剧化改编、分集规划留给阶段 2B。
+ * 第一步「剧本」：上传或灵感创作剧本 → 用户确认 → AI 分析完整剧本 → 用户确认分析 → 提取资产清单。
+ * 原著事实与证据仍带原文追溯；短剧化改编、分集规划留给阶段 2B。
  */
-export function StudioAnalysisWorkspace({ project, onOpenSettings }: { project: StudioProject; onOpenSettings: () => void }) {
+export function StudioAnalysisWorkspace({ project, onOpenSettings, onGoAssets }: { project: StudioProject; onOpenSettings: () => void; onGoAssets: () => void }) {
     const { message, modal } = App.useApp();
     const config = useConfigStore((state) => state.config);
     const setNovel = useStudioStore((state) => state.setNovel);
@@ -50,11 +56,15 @@ export function StudioAnalysisWorkspace({ project, onOpenSettings }: { project: 
     const upsertAnalysisRun = useStudioStore((state) => state.upsertAnalysisRun);
     const updateAnalysisRun = useStudioStore((state) => state.updateAnalysisRun);
     const setAnalysisRunId = useStudioStore((state) => state.setAnalysisRunId);
+    const setAnalysisFailure = useStudioStore((state) => state.setAnalysisFailure);
     const setStepState = useStudioStore((state) => state.setStepState);
     const setProjectStatus = useStudioStore((state) => state.setProjectStatus);
     const updateOverrides = useStudioStore((state) => state.updateNovelAnalysisOverrides);
-    const [tab, setTab] = useState("reader");
+    const setProjectModel = useStudioStore((state) => state.setProjectModel);
+    const updateProject = useStudioStore((state) => state.updateProject);
+    const [tab, setTab] = useState(project.novel?.status === "ready" ? "reader" : "origin");
     const [mode, setMode] = useState<"archive" | "adaptation">("archive");
+    const [legacyOpen, setLegacyOpen] = useState(false);
     const [importing, setImporting] = useState(false);
     const [progress, setProgress] = useState<NovelImportProgress | null>(null);
     const [importError, setImportError] = useState("");
@@ -77,6 +87,8 @@ export function StudioAnalysisWorkspace({ project, onOpenSettings }: { project: 
     const textParamValues = textSelection ? dramaModelParams(project.modelProfiles, "text", textSelection) : {};
     // accountId 是内置桥接模型的账号选择，不是温度/输出上限参数，不应触发“无效参数”警告。
     const textParamKeys = Object.keys(textParamValues).filter((key) => key !== "accountId");
+    const legacy = useMemo(() => legacyContentSummary(project), [project]);
+    const flow = useMemo(() => resolveStudioFlow(project), [project]);
 
     useEffect(() => {
         let cancelled = false;
@@ -91,7 +103,7 @@ export function StudioAnalysisWorkspace({ project, onOpenSettings }: { project: 
     }, [project.id, project.modelProfiles, config]);
 
     useEffect(() => {
-        if (!novel && tab !== "reader") setTab("reader");
+        if (!novel && tab !== "reader" && tab !== "origin") setTab("origin");
     }, [novel, tab]);
 
     if (mode === "adaptation") {
@@ -116,6 +128,18 @@ export function StudioAnalysisWorkspace({ project, onOpenSettings }: { project: 
         message.success("已恢复 AI 原始结果");
     };
 
+    function recordFailure(phase: "import" | "preflight" | "task" | "persistence", reason: string, runId?: string) {
+        setAnalysisFailure(project.id, {
+            phase,
+            message: reason,
+            at: new Date().toISOString(),
+            novelId: novel?.id,
+            novelHash: novel?.file.hash,
+            runId,
+            retryable: true,
+        });
+    }
+
     async function commitNovel(nextNovel: StudioNovel, sourceLabel: string) {
         if (novel?.status === "ready" && novel.file.hash === nextNovel.file.hash) {
             message.info("这本书已经导入，原文和分析保持不变");
@@ -127,12 +151,14 @@ export function StudioAnalysisWorkspace({ project, onOpenSettings }: { project: 
             setNovel(project.id, nextNovel);
             setStepState(project.id, "analysis", "pending");
             setProjectStatus(project.id, "draft");
+            setAnalysisFailure(project.id, undefined);
             message.success(`已替换为${sourceLabel}；旧分析、任务和人工修正已清空`);
             return true;
         }
         setNovel(project.id, nextNovel);
         setStepState(project.id, "analysis", "pending");
         setProjectStatus(project.id, "draft");
+        setAnalysisFailure(project.id, undefined);
         message.success(`${sourceLabel}已导入，共 ${nextNovel.chapterCount} 章`);
         return true;
     }
@@ -164,6 +190,8 @@ export function StudioAnalysisWorkspace({ project, onOpenSettings }: { project: 
             setImportError(reason);
             if (!novel || novel.status !== "ready") setNovel(project.id, makeFailedNovel(file, error));
             if (!novel || novel.status !== "ready") setStepState(project.id, "analysis", "failed");
+            // setNovel 会清空 analysisFailure；失败原因必须在最后一次写入之后再持久化。
+            recordFailure("import", reason);
         } finally {
             setImporting(false);
             window.setTimeout(() => setProgress(null), 1200);
@@ -183,7 +211,9 @@ export function StudioAnalysisWorkspace({ project, onOpenSettings }: { project: 
                 setPasteText("");
             }
         } catch (error) {
-            setImportError(error instanceof Error ? error.message : String(error));
+            const reason = error instanceof Error ? error.message : String(error);
+            setImportError(reason);
+            recordFailure("import", reason);
         }
     };
 
@@ -197,14 +227,40 @@ export function StudioAnalysisWorkspace({ project, onOpenSettings }: { project: 
                 deleteNovel(project.id);
                 setTab("reader");
                 setImportError("");
+                setAnalysisFailure(project.id, undefined);
                 message.success("小说原文与全部分析已删除");
             },
         });
     };
 
+    function confirmRunCost(run: NovelAnalysisRun) {
+        return new Promise<boolean>((resolve) => {
+            modal.confirm({
+                title: "开始真实小说分析？",
+                content: (
+                    <div>
+                        <p>模型：{run.model.label}；已准备 {run.chunksTotal} 个章节分块。</p>
+                        <p>预计 <b>{estimateNovelAnalysisCalls(run.chunksTotal)}</b> 次模型调用（{run.chunksTotal} 个分块 + 合并/收尾步骤）；真实请求会消耗该项目文本模型的额度。</p>
+                        <p>{run.currentLabel}。取消不会创建任务，也不会发起模型调用。</p>
+                    </div>
+                ),
+                okText: "确认并开始",
+                cancelText: "取消",
+                onOk: () => resolve(true),
+                onCancel: () => resolve(false),
+            });
+        });
+    }
+
     async function beginAnalysis(retry?: NovelAnalysisRun) {
         if (!novel || novel.status !== "ready") {
-            message.warning("先导入可解析的小说原文");
+            message.warning("先导入可解析的剧本原文");
+            setTab("origin");
+            return;
+        }
+        if (!scriptConfirmed(project)) {
+            message.warning("请先确认剧本；确认前不会发起任何分析调用");
+            setTab("origin");
             return;
         }
         if (busy || activeRun) {
@@ -222,6 +278,12 @@ export function StudioAnalysisWorkspace({ project, onOpenSettings }: { project: 
             const runtime = await novelTextModelRuntime(project);
             const version = (project.novelAnalysis?.version ?? 0) + 1;
             const run = retry ? prepareRetryRun(retry, runtime) : createNovelAnalysisRun({ novel, runtime, existingVersion: project.novelAnalysis?.version });
+            const confirmed = await confirmRunCost(run);
+            if (!confirmed) {
+                message.info("已取消；没有创建分析任务，也没有发起真实模型请求");
+                return;
+            }
+            setAnalysisFailure(project.id, undefined);
             createdRun = run;
             upsertAnalysisRun(project.id, run);
             setAnalysisRunId(project.id, run.id);
@@ -250,10 +312,12 @@ export function StudioAnalysisWorkspace({ project, onOpenSettings }: { project: 
             } else if (result.run.status === "failed") {
                 setStepState(project.id, "analysis", result.analysis ? "partial" : "failed");
                 setProjectStatus(project.id, result.analysis ? "paused" : "failed");
+                recordFailure("task", result.run.error ?? "分析未完整完成，可重试失败分块", result.run.id);
                 message.warning(result.run.error ?? "分析未完整完成，可重试失败分块");
             } else {
                 setStepState(project.id, "analysis", "completed");
                 setProjectStatus(project.id, "analysis_ready");
+                setAnalysisFailure(project.id, undefined);
                 message.success("原著分析完成，请审核证据与人工修正");
             }
             if (result.analysis) setTab("overview");
@@ -261,6 +325,7 @@ export function StudioAnalysisWorkspace({ project, onOpenSettings }: { project: 
             const reason = error instanceof Error ? error.message : String(error);
             setActionError(reason);
             if (createdRun) updateAnalysisRun(project.id, createdRun.id, { status: "failed", error: reason, currentLabel: "分析任务失败", finishedAt: new Date().toISOString() });
+            recordFailure(createdRun ? "task" : "preflight", reason, createdRun?.id);
             if (project.novelAnalysis) {
                 setStepState(project.id, "analysis", project.novelAnalysis.status === "complete" ? "completed" : "partial");
                 setProjectStatus(project.id, "paused");
@@ -300,6 +365,23 @@ export function StudioAnalysisWorkspace({ project, onOpenSettings }: { project: 
     } : null;
 
     const tabItems = [
+        {
+            key: "origin",
+            label: <TabLabel icon={<FileText className="size-3.5" />} label="剧本起点" />,
+            children: (
+                <StudioScriptOriginPanel
+                    project={project}
+                    novel={novel}
+                    importing={importing}
+                    progress={progress}
+                    error={importError}
+                    onFile={(file) => void handleFile(file)}
+                    onPaste={() => setPasteOpen(true)}
+                    onDelete={handleDelete}
+                    onDismissError={() => setImportError("")}
+                />
+            ),
+        },
         { key: "reader", label: <TabLabel icon={<FileText className="size-3.5" />} label="原文与章节" count={novel?.chapterCount} />, children: readerContent },
         {
             key: "overview",
@@ -313,6 +395,12 @@ export function StudioAnalysisWorkspace({ project, onOpenSettings }: { project: 
         { key: "scenes", label: <TabLabel icon={<BookOpenText className="size-3.5" />} label="地点场景" count={analysis?.scenes.length} />, disabled: !analysis, children: sectionProps ? <ScenesSection {...sectionProps} /> : null },
         { key: "events", label: <TabLabel icon={<BookOpenText className="size-3.5" />} label="事件与因果" count={analysis?.events.length} />, disabled: !analysis, children: sectionProps ? <EventsSection {...sectionProps} /> : null },
         { key: "foreshadowings", label: <TabLabel icon={<BookOpenText className="size-3.5" />} label="伏笔与悬念" count={analysis?.foreshadowings.length} />, disabled: !analysis, children: sectionProps ? <ForeshadowingSection {...sectionProps} /> : null },
+        {
+            key: "assetPlan",
+            label: <TabLabel icon={<Sparkles className="size-3.5" />} label="资产清单" count={project.assetPlan?.items.length} />,
+            disabled: !analysis,
+            children: <StudioAssetPlanPanel project={project} onGoAssets={onGoAssets} />,
+        },
         { key: "tasks", label: <TabLabel icon={<Sparkles className="size-3.5" />} label="分析任务" />, children: <AnalysisTasks project={project} novel={novel} activeRun={activeRun} latestRun={latestRun} sectionProps={sectionProps} supportedParams={supportedParams} paramWarnings={paramWarnings} textModelLabel={textOption ? modelOptionLabel(config, textOption) : "未选择"} textParamKeys={textParamKeys} textParamValues={textParamValues} busy={busy} onStart={() => void beginAnalysis()} onRetry={(run) => void beginAnalysis(run)} onCancel={handleCancel} onOpenSettings={onOpenSettings} onStats={() => setTab("overview")} /> },
     ];
 
@@ -320,13 +408,21 @@ export function StudioAnalysisWorkspace({ project, onOpenSettings }: { project: 
         <div className="studio-analysis studio-analysis--novel">
             <header className="studio-analysis__hero">
                 <div>
-                    <span className="studio-analysis__eyebrow">01 · {DRAMA_STEP_LABEL.analysis} · 阶段 2A</span>
+                    <span className="studio-analysis__eyebrow">01 · 剧本 · 起点与解析</span>
                     <h2>{project.title}</h2>
-                    <p>导入小说，提取可追溯的原著档案：人物身份、关系、世界观、地点、事件因果与伏笔。短剧化改编和分集规划不在本阶段生成。</p>
+                    <p>上传已有剧本或写一段灵感，确认后由 AI 读完整剧本，提取人物、关系、场景、道具、世界观与事件因果，再整理成可审核的资产清单。</p>
                 </div>
                 <div className="studio-analysis__hero-actions">
                     <Tag bordered={false} color={activeRun ? "processing" : project.novelAnalysis?.status === "complete" ? "success" : "default"}>{PROJECT_STATUS_LABEL[project.projectStatus] ?? project.projectStatus}</Tag>
-                    {analysis ? <Button icon={<Sparkles className="size-4" />} onClick={() => setMode("adaptation")}>短剧改编 · 2B</Button> : null}
+                    {analysis && !flow.analysisConfirmed ? (
+                        <Button type="primary" ghost onClick={() => {
+                            const result = confirmAnalysis(project.id);
+                            if (result.ok) { message.success("分析结果已确认，可以提取资产清单"); setTab("assetPlan"); }
+                            else message.error(result.error ?? "确认失败");
+                        }}>确认分析结果</Button>
+                    ) : null}
+                    {analysis && flow.analysisConfirmed ? <Tag bordered={false} color="success">分析已确认</Tag> : null}
+                    {analysis ? <Button icon={<Sparkles className="size-4" />} onClick={() => setMode("adaptation")}>短剧改编 · 分集规划</Button> : null}
                     <Button icon={<Settings2 className="size-4" />} onClick={onOpenSettings}>项目模型与设置</Button>
                     {novel?.status === "ready" ? (
                         activeRun ? (
@@ -344,21 +440,91 @@ export function StudioAnalysisWorkspace({ project, onOpenSettings }: { project: 
                 <StudioStepProgress project={project} activeStep="analysis" />
                 <div className="studio-analysis__model-inline">
                     <span>项目文本模型</span>
-                    <strong>{textOption ? modelOptionLabel(config, textOption) : "未选择"}</strong>
+                    <StudioModelSelect
+                        config={config}
+                        capability="text"
+                        value={textOption}
+                        allowAuto={false}
+                        onChange={(value) => {
+                            setProjectModel(project.id, "text", value);
+                            message.success("已切换项目文本模型；画布全局默认模型不受影响");
+                        }}
+                    />
+                    {textOption ? <small>{modelOptionLabel(config, textOption)}</small> : <small>未选择</small>}
                     {paramWarnings[0] ? <Tooltip title={paramWarnings[0]}><TriangleAlert className="size-3.5" /></Tooltip> : null}
                 </div>
             </div>
 
+            {legacy.episodeCount ? (
+                <Alert
+                    type="warning"
+                    showIcon
+                    message={`旧项目遗留内容 · ${legacy.episodeCount} 集 / ${legacy.shotCount} 镜`}
+                    description={
+                        <div>
+                            <p>这些分集、镜头、图片和视频来自旧项目，会原样保留，不参与当前小说的 2A 分析、2B 改编和 3 分集规划，也不会被自动删除、覆盖或合并。当前原著只以已导入的小说原文为准。</p>
+                            <p>{legacy.acknowledgedAt ? `已确认保留：${new Date(legacy.acknowledgedAt).toLocaleString()}。` : "尚未确认处理方式；在确认前不会把旧内容认定为新小说的正式剧情。"}</p>
+                            <div className="studio-button-row">
+                                <Button size="small" onClick={() => setLegacyOpen(true)}>查看旧分集</Button>
+                                <Button size="small" onClick={() => { exportStudioProject(project); message.success("旧项目完整 JSON 已导出"); }}>导出旧项目备份</Button>
+                                {!legacy.acknowledgedAt ? (
+                                    <Button size="small" type="primary" onClick={() => modal.confirm({
+                                        title: "确认保留旧项目遗留内容？",
+                                        content: "不会删除、覆盖或合并旧分集；它们只作为历史内容保留，并继续与新小说的正式规划隔离。",
+                                        okText: "确认保留",
+                                        cancelText: "取消",
+                                        onOk: () => {
+                                            updateProject(project.id, { legacyContentReview: { mode: "retained", acknowledgedAt: new Date().toISOString(), note: "用户确认保留旧项目遗留内容，不并入新小说正式剧情" } });
+                                            message.success("已记录保留决定；旧内容未被修改");
+                                        },
+                                    })}>确认保留，不并入新剧情</Button>
+                                ) : null}
+                            </div>
+                        </div>
+                    }
+                />
+            ) : null}
+
             {actionError ? <Alert type="error" showIcon message="分析任务未启动" description={actionError} closable onClose={() => setActionError("")} /> : null}
+            {project.analysisFailure ? (
+                <Alert
+                    type="error"
+                    showIcon
+                    message={`分析失败（${project.analysisFailure.phase === "preflight" ? "模型/Bridge 预检" : project.analysisFailure.phase === "import" ? "原文导入" : project.analysisFailure.phase === "task" ? "分析任务" : "持久化"}）`}
+                    description={<div><p>{project.analysisFailure.message}</p><p>失败时间：{new Date(project.analysisFailure.at).toLocaleString()}；原文、章节和已成功分析结果都保留，可从失败位置继续或单独重试。</p>{novel?.status === "ready" && !activeRun ? <Button size="small" danger onClick={() => void beginAnalysis(undefined)}>重新检查并继续分析</Button> : null}</div>}
+                    closable
+                    onClose={() => setAnalysisFailure(project.id, undefined)}
+                />
+            ) : project.stepStates.analysis === "failed" ? (
+                <Alert
+                    type="warning"
+                    showIcon
+                    message="上次分析失败，旧版本没有保存具体异常"
+                    description={<div><p>这个项目由旧版本产生，失败发生在分析任务创建之前，因此无法从本地记录恢复完整错误文本。原文仍在，可以直接重新检查模型 / Bridge，再开始分析。</p>{novel?.status === "ready" && !activeRun ? <Button size="small" onClick={() => void beginAnalysis(undefined)}>重新检查并继续分析</Button> : null}</div>}
+                />
+            ) : null}
             {project.novelAnalysis && project.novelAnalysis.status === "partial" ? <Alert type="warning" showIcon message="当前是部分完成的分析" description="只展示已成功分块与已提取证据；失败分块可在“分析任务”里继续，不会把缺失章节标成完整。" /> : null}
 
             <Tabs className="studio-analysis-tabs" activeKey={tab} onChange={setTab} items={tabItems} />
-            {noNovel && tab !== "reader" ? <Alert type="info" showIcon message="先导入小说原文" description="URL 与标签状态可以切换，但分析、阅读和审核都以真实原文为前提。" /> : null}
+            {noNovel && tab !== "reader" && tab !== "origin" ? <Alert type="info" showIcon message="先准备剧本原文" description="上传剧本或用灵感创作生成一份；分析、阅读和审核都以真实原文为前提。" /> : null}
 
-            <Modal open={pasteOpen} title="粘贴小说正文" width={760} okText="导入并解析" cancelText="取消" onOk={() => void handlePaste()} onCancel={() => setPasteOpen(false)} destroyOnHidden>
-                <p className="novel-paste-hint">直接粘贴全文（支持章节标题）。阶段 2A 不在这里做改编或分集规划；原文会单独保存，粘贴内容不会覆盖已有分析。</p>
+            <Modal open={pasteOpen} title="粘贴剧本正文" width={760} okText="导入并解析" cancelText="取消" onOk={() => void handlePaste()} onCancel={() => setPasteOpen(false)} destroyOnHidden>
+                <p className="novel-paste-hint">直接粘贴全文（支持章节或集标题）。原文单独保存，粘贴内容不会覆盖已有分析；导入后仍需确认剧本才会开始分析。</p>
                 <Input.TextArea rows={14} value={pasteText} onChange={(event) => setPasteText(event.target.value)} placeholder={"第一章 …\n\n正文…"} />
                 <small className="novel-muted">{pasteText.length.toLocaleString()} 字 · 单次粘贴上限 20 MB</small>
+            </Modal>
+            <Modal open={legacyOpen} title="旧项目遗留内容（只读）" width={720} footer={<Button onClick={() => setLegacyOpen(false)}>关闭</Button>} onCancel={() => setLegacyOpen(false)}>
+                <p>以下内容来自旧版项目，未参与当前小说的正式分析。这里只展示身份与数量；素材可在资产/视频/声音工作区查看和导出。</p>
+                {legacy.episodes.map((episode) => (
+                    <div key={episode.id} className="studio-panel" style={{ marginBottom: 12 }}>
+                        <strong>第 {episode.no} 集 · {episode.title}</strong>
+                        <p>旧分集 ID：{episode.id}；{episode.shots.length} 镜；{episode.shots.filter((shot) => shot.imageRef).length} 个正式首帧；{episode.shots.filter((shot) => shot.videoRef).length} 个正式视频。</p>
+                        <small>旧剧本：{episode.script.text.trim() ? `${episode.script.text.trim().slice(0, 80)}…` : "无"}；场景 {episode.scenes.length} 个。此内容不会并入新小说规划。</small>
+                    </div>
+                ))}
+                <div className="studio-button-row">
+                    <Button onClick={() => { exportStudioProject(project); message.success("旧项目完整 JSON 已导出"); }}>导出完整旧项目</Button>
+                </div>
             </Modal>
         </div>
     );

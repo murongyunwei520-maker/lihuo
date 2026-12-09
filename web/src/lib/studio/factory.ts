@@ -11,6 +11,7 @@ import {
     type DramaStep,
     type StudioAsset,
     type StudioAssetKind,
+    type StudioAnalysisFailure,
     type StudioEpisode,
     type StudioProject,
     type StudioProjectSettings,
@@ -20,6 +21,7 @@ import {
 import type { NovelAnalysis, NovelAnalysisOverrides, NovelAnalysisRun, StudioNovel } from "@/types/novel";
 
 import { createStudioAdaptationWorkspace, normalizeStudioAdaptation } from "./adaptation-workspace";
+import { emptyScriptOrigin, normalizeAssetPlan, normalizeFlowConfirmations, normalizeScriptOrigin } from "./flow";
 import { createEpisodeProduction, createStudioProductionWorkspace, normalizeEpisodeProduction, normalizeStudioProduction } from "./production-workspace";
 
 // 新短剧工坊的实体工厂：所有默认值只有这一份，store / 迁移 / 测试共用。
@@ -57,6 +59,8 @@ export function createStudioProject(input: {
         modelProfiles: input.modelProfiles ?? { ...EMPTY_DRAMA_MODEL_PROFILES, selected: {}, paramsByKey: {} },
         createdAt: now,
         updatedAt: now,
+        scriptOrigin: emptyScriptOrigin(),
+        flowConfirmations: {},
     };
     return { ...project, adaptation: createStudioAdaptationWorkspace(project), production: createStudioProductionWorkspace() };
 }
@@ -64,11 +68,21 @@ export function createStudioProject(input: {
 /** 持久化数据补默认字段；不覆盖既有用户内容，也不把旧项目改造成“必须重新分析小说”。 */
 export function normalizeStudioProject(project: StudioProject): StudioProject {
     const episodes = Array.isArray(project.episodes) ? project.episodes : [];
-    const assets = Array.isArray(project.assets) ? project.assets : [];    const legacyDefaultStep: DramaStep = project.legacySequenceId || episodes.length || assets.length ? "script" : "analysis";
+    const assets = Array.isArray(project.assets) ? project.assets : [];
+    const legacyDefaultStep: DramaStep = project.legacySequenceId || episodes.length || assets.length ? "script" : "analysis";
     const modelProfiles = project.modelProfiles && typeof project.modelProfiles === "object" ? normalizeDramaModelProfiles(project.modelProfiles) : { ...EMPTY_DRAMA_MODEL_PROFILES, selected: {}, paramsByKey: {} };
     const currentStep = DRAMA_STEP_KEYS.includes(project.currentStep) ? project.currentStep : legacyDefaultStep;
     const novel = normalizeNovel(project.novel);
     const analysisRuns = normalizeAnalysisRuns(project.analysisRuns);
+    // 旧项目兼容：已有原文视为已确认剧本；已有分集/资产的项目豁免新门禁，不强制重走流程。
+    const hadOrigin = Boolean(project.scriptOrigin);
+    const scriptOrigin = normalizeScriptOrigin(project.scriptOrigin)
+        ?? (novel?.status === "ready" && novel.chapters.length
+            ? { kind: "upload" as const, confirmedAt: novel.importedAt, confirmedHash: novel.file.hash, updatedAt: novel.updatedAt }
+            : undefined);
+    const legacyFlow = Boolean(project.legacySequenceId) || (!hadOrigin && (episodes.length > 0 || assets.length > 0));
+    const flowConfirmations = normalizeFlowConfirmations(project.flowConfirmations);
+    if (legacyFlow && !flowConfirmations.legacyBypassAt) flowConfirmations.legacyBypassAt = project.updatedAt || nowIso();
     return {
         ...project,
         settings: { ...DEFAULT_PROJECT_SETTINGS, ...(project.settings ?? {}) },
@@ -84,11 +98,15 @@ export function normalizeStudioProject(project: StudioProject): StudioProject {
         modelProfiles,
         novel,
         novelId: novel?.id ?? project.novelId,
+        scriptOrigin,
+        assetPlan: normalizeAssetPlan(project.assetPlan),
+        flowConfirmations,
         adaptation: normalizeStudioAdaptation(project, project.adaptation),
         production: normalizeStudioProduction(project.production),
         novelAnalysis: normalizeNovelAnalysis(project.novelAnalysis),
         novelAnalysisOverrides: normalizeNovelAnalysisOverrides(project.novelAnalysisOverrides),
         analysisRuns,
+        analysisFailure: normalizeAnalysisFailure(project.analysisFailure),
     };
 }
 
@@ -153,6 +171,20 @@ function normalizeAnalysisRuns(value: NovelAnalysisRun[] | undefined) {
             chunksDone: Number(run.chunksDone) || run.chunks.filter((chunk) => chunk.status === "succeeded").length,
             modelParams: run.modelParams ?? {},
         }));
+}
+
+function normalizeAnalysisFailure(value: StudioAnalysisFailure | undefined): StudioAnalysisFailure | undefined {
+    if (!value || typeof value !== "object" || !value.message) return undefined;
+    const phase = ["import", "preflight", "task", "persistence", "unknown"].includes(value.phase) ? value.phase : "unknown";
+    return {
+        phase,
+        message: String(value.message),
+        at: typeof value.at === "string" ? value.at : nowIso(),
+        novelId: value.novelId,
+        novelHash: value.novelHash,
+        runId: value.runId,
+        retryable: value.retryable !== false,
+    };
 }
 
 function normalizeDramaModelProfiles(value: DramaModelProfiles): DramaModelProfiles {

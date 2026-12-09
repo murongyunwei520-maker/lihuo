@@ -1,3 +1,4 @@
+import "../scripts/stage2b-local-storage-stub";
 import { describe, expect, test } from "bun:test";
 
 import { bindAssets } from "../src/lib/drama/bind";

@@ -2,13 +2,17 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { launchProfileContext, loadDbbBrowser } from "./lib/doubao-context.mjs";
+import { connectViewer, launchProfileContext } from "./lib/doubao-context.mjs";
 
 const stateDir = path.resolve(process.argv[2]);
 process.env.DBB_STATE_DIR = stateDir;
 const { DBB_ROOT } = await import("./lib/doubao-context.mjs");
 const site = await import(new URL("src/site.mjs", "file:///" + DBB_ROOT.replace(/\\/g, "/") + "/").href);
-const { ctx } = await launchProfileContext(stateDir, { offscreen: true });
+// 账号网页端已打开时直接连 CDP，不能再用同一个 profile 启动第二个浏览器：
+// persistent context 会被 profile 锁挡住，刷新只会失败并回退到旧快照（stale=true）。
+const viewer = await connectViewer(stateDir);
+const ownedContext = !viewer;
+const ctx = viewer?.ctx ?? (await launchProfileContext(stateDir, { offscreen: true })).ctx;
 
 const readMenus = async (page) =>
     page.evaluate(() => {
@@ -75,10 +79,12 @@ try {
     let paramOptions = [];
     let ratio = { current: null, options: [] };
     let duration = { current: null, min: null, max: null };
+    let resolution = { current: null, options: [], supported: false };
     if (paramButton) {
         await page.mouse.click(paramButton.x, paramButton.y);
         await page.waitForTimeout(1400);
-        await page.screenshot({ path: path.join("C:/Users/qq308/Documents/deepseek-harness/default-workspace/.tmp", "video-params-open.png") });
+        // 截图只是诊断辅助；目录不可写时绝不能中断能力读取。
+        await page.screenshot({ path: path.join(stateDir, "video-params-open.png") }).catch(() => undefined);
         const popover = await page.evaluate(() => {
             // 找到同时包含「比例」和「时长」的浮层
             const box = [...document.querySelectorAll("div")].find((el) => {
@@ -104,6 +110,8 @@ try {
         if (popover) {
             const ratios = popover.buttons.filter((t) => /^(自动|\d+:\d+)$/.test(t));
             ratio = { current: ratios[0] || null, options: ratios };
+            const resolutions = popover.buttons.filter((t) => /^\d{3,4}p$/i.test(t));
+            resolution = { current: resolutions[0] || null, options: resolutions, supported: resolutions.length > 0 };
             const seconds = popover.sliderLabels.map((t) => Number(t.replace("s", ""))).filter((n) => Number.isFinite(n));
             const min = seconds.length ? Math.min(...seconds) : null;
             const max = seconds.length ? Math.max(...seconds) : null;
@@ -121,6 +129,7 @@ try {
         model: { button: modelButton?.replace(/\s+/g, " "), current: (modelButton || "").replace(/^模型\s*/, ""), options: modelOptions },
         ratio,
         duration,
+        resolution,
         params: { button: paramButton?.text || null, options: paramOptions },
         readAt: new Date().toISOString(),
     };
@@ -129,7 +138,7 @@ try {
 } catch (error) {
     result = { ok: false, error: error instanceof Error ? error.message : String(error) };
 } finally {
-    await ctx.close().catch(() => undefined);
+    if (ownedContext) await ctx.close().catch(() => undefined);
 }
 
 console.log(JSON.stringify(result));

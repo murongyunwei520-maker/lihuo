@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { App, Button, Checkbox, Drawer, Empty, Image, Input, Modal, Tag, Tooltip, Typography } from "antd";
 import localforage from "localforage";
 import { saveAs } from "file-saver";
+import { useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 
 import { ImageSettingsPanel } from "@/components/image-settings-panel";
@@ -22,6 +23,7 @@ import { useAssetStore } from "@/stores/use-asset-store";
 import { useWorkbenchAgentStore } from "@/stores/use-workbench-agent-store";
 import type { ReferenceImage } from "@/types/image";
 import i18n from "@/i18n";
+import { discoveryConfig, type DiscoveryRecipe } from "@/pages/discovery/recipe";
 
 type GeneratedImage = {
     id: string;
@@ -75,12 +77,19 @@ export default function ImagePage() {
     const fileInputRef = useRef<HTMLInputElement>(null);
     const dragDepthRef = useRef(0);
     const config = useConfigStore((state) => state.config);
-    const effectiveConfig = useEffectiveConfig();
-    const updateConfig = useConfigStore((state) => state.updateConfig);
+    const baseConfig = useEffectiveConfig();
+    const updateGlobalConfig = useConfigStore((state) => state.updateConfig);
     const isAiConfigReady = useConfigStore((state) => state.isAiConfigReady);
     const openConfigDialog = useConfigStore((state) => state.openConfigDialog);
     const addAsset = useAssetStore((state) => state.addAsset);
-    const [prompt, setPrompt] = useState("");
+    const { discoveryPrompt, discoveryRecipe } = (useLocation().state ?? {}) as { discoveryPrompt?: string; discoveryRecipe?: DiscoveryRecipe };
+    const [preset, setPreset] = useState(() => discoveryConfig(discoveryRecipe, "image"));
+    const effectiveConfig = discoveryRecipe?.model ? { ...baseConfig, ...preset } : baseConfig;
+    const updateConfig: UpdateAiConfig = (key, value) => {
+        if (discoveryRecipe?.model) setPreset((previous) => ({ ...previous, [key]: value }));
+        else updateGlobalConfig(key, value);
+    };
+    const [prompt, setPrompt] = useState(typeof discoveryPrompt === "string" ? discoveryPrompt : "");
     const [references, setReferences] = useState<ReferenceImage[]>([]);
     const [results, setResults] = useState<GenerationResult[]>([]);
     const [logs, setLogs] = useState<GenerationLog[]>([]);
@@ -104,7 +113,7 @@ export default function ImagePage() {
 
     const model = effectiveConfig.imageModel || effectiveConfig.model;
     const canGenerate = Boolean(prompt.trim());
-    const generationCount = Math.max(1, Math.min(10, Number(config.count) || 1));
+    const generationCount = Math.max(1, Math.min(10, Number(discoveryRecipe?.model ? effectiveConfig.count : config.count) || 1));
 
     useEffect(() => {
         if (!running || !startedAt) return;

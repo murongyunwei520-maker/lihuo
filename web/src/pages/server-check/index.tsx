@@ -3,7 +3,6 @@ import { Link } from "react-router-dom";
 import { ArrowLeft, Loader2, LogOut, RefreshCw, Send, Server, ShieldCheck } from "lucide-react";
 
 import {
-    LIHUO_SERVER_URL,
     ServerApiError,
     chat,
     chatStream,
@@ -157,7 +156,7 @@ export default function ServerCheckPage() {
                 </span>
                 <div className="ml-auto flex items-center gap-1.5 text-xs text-stone-500 dark:text-stone-400">
                     <Server className="size-3.5" />
-                    {LIHUO_SERVER_URL}
+                    业务服务
                 </div>
             </header>
 
@@ -174,7 +173,7 @@ export default function ServerCheckPage() {
             ) : !user ? (
                 <section className="max-w-sm rounded-xl border border-stone-200 bg-white p-5 dark:border-stone-800 dark:bg-stone-900">
                     <h2 className="mb-4 flex items-center gap-2 text-sm font-medium">
-                        <ShieldCheck className="size-4" /> 登录离火账号
+                        <ShieldCheck className="size-4" /> 登录账号
                     </h2>
                     <label className="mb-1 block text-xs text-stone-500">用户名</label>
                     <input
@@ -239,7 +238,7 @@ export default function ServerCheckPage() {
                         </div>
                         {models.length === 0 ? (
                             <div className="px-5 py-6 text-sm text-stone-500">
-                                还没有模型。请先在离火后端注册模型（或检查网关渠道是否配置）。
+                                还没有模型。请先在业务后端注册模型（或检查网关渠道是否配置）。
                             </div>
                         ) : (
                             <table className="w-full text-sm">

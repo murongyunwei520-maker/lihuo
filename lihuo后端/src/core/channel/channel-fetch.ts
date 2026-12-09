@@ -183,6 +183,7 @@ function open(reqDesc: UpstreamRequest, options: OpenOptions): Promise<{
           port: url.port || (isHttps ? 443 : 80),
           path: `${url.pathname}${url.search}`,
           method: reqDesc.method,
+          signal: reqDesc.signal,
           headers,
           ...(isHttps ? { servername: url.hostname.replace(/^\[|\]$/g, "") } : {}),
         },

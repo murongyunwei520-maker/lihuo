@@ -1,6 +1,8 @@
 import type { FastifyInstance } from "fastify";
 
 import { env } from "../env.ts";
+import { liveAdminSession } from "../core/admin-login-factor.ts";
+import { audit } from "../core/audit.ts";
 import {
   CAPABILITY_PARAMS,
   createModel,
@@ -14,7 +16,7 @@ import {
   updateModel,
   type Capability,
 } from "../core/registry.ts";
-import { queryAll } from "../dal/index.ts";
+import { queryAll, transaction } from "../dal/index.ts";
 import { availableChannelCount } from "../core/channel/router.ts";
 import { ApiError, asInt, asObject, asString, ok, requireAdmin, requireUser } from "../http/context.ts";
 
@@ -101,28 +103,33 @@ export default async function modelRoutes(app: FastifyInstance): Promise<void> {
       throw new ApiError(400, "invalid_capability", "capability 不合法");
     }
 
-    const model = await createModel({
-      modelId: asString(body.modelId, "modelId", { max: 120 }).trim(),
-      displayName: body.displayName ? asString(body.displayName, "displayName", { max: 120 }) : undefined,
-      provider: body.provider ? asString(body.provider, "provider", { max: 60 }) : undefined,
-      description: body.description ? asString(body.description, "description", { max: 300 }) : undefined,
-      capability,
-      supportedParameters: Array.isArray(body.supportedParameters) ? (body.supportedParameters as string[]) : undefined,
-      defaultParameters: body.defaultParameters && typeof body.defaultParameters === "object" ? (body.defaultParameters as Record<string, unknown>) : undefined,
-      contextLength: body.contextLength === undefined || body.contextLength === null ? null : asInt(body.contextLength, "contextLength", { min: 1 }),
-      maxOutputTokens: body.maxOutputTokens === undefined || body.maxOutputTokens === null ? null : asInt(body.maxOutputTokens, "maxOutputTokens", { min: 1 }),
-      supportsVision: body.supportsVision === true,
-      supportsTools: body.supportsTools === true,
-      supportsVideo: body.supportsVideo === true,
-      enabled: body.enabled === true,
-      centsPerCall: body.centsPerCall === undefined ? undefined : asInt(body.centsPerCall, "centsPerCall", { min: 0 }),
-      price:
-        body.price && typeof body.price === "object"
-          ? {
-              inCentsPer1k: asInt((body.price as Record<string, unknown>).inCentsPer1k ?? 0, "inCentsPer1k", { min: 0 }),
-              outCentsPer1k: asInt((body.price as Record<string, unknown>).outCentsPer1k ?? 0, "outCentsPer1k", { min: 0 }),
-            }
-          : undefined,
+    const model = await transaction(async db => {
+      await liveAdminSession(db, req);
+      const model = await createModel({
+        modelId: asString(body.modelId, "modelId", { max: 120 }).trim(),
+        displayName: body.displayName ? asString(body.displayName, "displayName", { max: 120 }) : undefined,
+        provider: body.provider ? asString(body.provider, "provider", { max: 60 }) : undefined,
+        description: body.description ? asString(body.description, "description", { max: 300 }) : undefined,
+        capability,
+        supportedParameters: Array.isArray(body.supportedParameters) ? (body.supportedParameters as string[]) : undefined,
+        defaultParameters: body.defaultParameters && typeof body.defaultParameters === "object" ? (body.defaultParameters as Record<string, unknown>) : undefined,
+        contextLength: body.contextLength === undefined || body.contextLength === null ? null : asInt(body.contextLength, "contextLength", { min: 1 }),
+        maxOutputTokens: body.maxOutputTokens === undefined || body.maxOutputTokens === null ? null : asInt(body.maxOutputTokens, "maxOutputTokens", { min: 1 }),
+        supportsVision: body.supportsVision === true,
+        supportsTools: body.supportsTools === true,
+        supportsVideo: body.supportsVideo === true,
+        enabled: body.enabled === true,
+        centsPerCall: body.centsPerCall === undefined ? undefined : asInt(body.centsPerCall, "centsPerCall", { min: 0 }),
+        price:
+          body.price && typeof body.price === "object"
+            ? {
+                inCentsPer1k: asInt((body.price as Record<string, unknown>).inCentsPer1k ?? 0, "inCentsPer1k", { min: 0 }),
+                outCentsPer1k: asInt((body.price as Record<string, unknown>).outCentsPer1k ?? 0, "outCentsPer1k", { min: 0 }),
+              }
+            : undefined,
+      });
+      await audit(req, "model.create", model.modelId, { capability: model.capability, enabled: model.enabled });
+      return model;
     });
     return ok(reply, model, 201);
   });
@@ -130,13 +137,22 @@ export default async function modelRoutes(app: FastifyInstance): Promise<void> {
   app.patch("/api/admin/models/:modelId", { preHandler: requireAdmin }, async (req, reply) => {
     const { modelId } = req.params as { modelId: string };
     const body = asObject(req.body);
-    const model = await updateModel(modelId, body);
+    const model = await transaction(async db => {
+      await liveAdminSession(db, req);
+      const model = await updateModel(modelId, body);
+      await audit(req, "model.update", modelId, { fields: Object.keys(body) });
+      return model;
+    });
     return ok(reply, model);
   });
 
   app.delete("/api/admin/models/:modelId", { preHandler: requireAdmin }, async (req, reply) => {
     const { modelId } = req.params as { modelId: string };
-    await deleteModel(modelId);
+    await transaction(async db => {
+      await liveAdminSession(db, req);
+      await deleteModel(modelId);
+      await audit(req, "model.delete", modelId, {});
+    });
     return ok(reply, { deleted: modelId });
   });
 
@@ -144,8 +160,12 @@ export default async function modelRoutes(app: FastifyInstance): Promise<void> {
     const { model } = req.params as { model: string };
     const body = asObject(req.body);
     const cents = asInt(body.centsPerCall, "centsPerCall", { min: 0 });
-    await setGenerationPrice(model, cents, body.enabled !== false);
-    if (body.enabled === true) await setModelEnabled(model, true);
+    await transaction(async db => {
+      await liveAdminSession(db, req);
+      await setGenerationPrice(model, cents, body.enabled !== false);
+      if (body.enabled === true) await setModelEnabled(model, true);
+      await audit(req, "model.generation_price.set", model, { centsPerCall: cents, enabled: body.enabled !== false });
+    });
     return ok(reply, { model, centsPerCall: cents, enabled: body.enabled !== false });
   });
 

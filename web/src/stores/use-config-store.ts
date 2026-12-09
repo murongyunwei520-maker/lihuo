@@ -322,6 +322,7 @@ export function isAiConfigReady(config: AiConfig, model: string) {
     // 内置站点（豆包 / Dola）：凭证来自 bridge 账号池，这里不要求 baseUrl/apiKey。
     // 之前只放过了 builtin-doubao，导致画布上选 Dola 模型时被判定「没配置 API」，直接拦掉、发不出任务。
     if (match.channel.id === DOUBAO_BUILTIN_CHANNEL_ID || match.channel.id === DOLA_BUILTIN_CHANNEL_ID) return true;
+    if (match.model.script?.trim()) return true; // 模型动作由服务端独立授权，旧脚本在声明解析时提示迁移。
     const baseUrl = match.channel.baseUrl.trim();
     if (!baseUrl) return false;
     // 本地服务允许空 Key；远程渠道仍然要求填 Key，避免把"没配好"悄悄放过去变成 401
@@ -334,6 +335,7 @@ export function describeConfigGap(config: AiConfig, model: string) {
     if (!match) return model.trim() ? `模型「${modelOptionName(model)}」不在任何渠道里，请重新选一次模型` : "还没选择模型";
     if (config.channelMode === "cloud") return isCloudChannelId(match.channel.id) ? "" : "当前不是云端模型，请重新选择";
     if (match.channel.id === DOUBAO_BUILTIN_CHANNEL_ID || match.channel.id === DOLA_BUILTIN_CHANNEL_ID) return "";
+    if (match.model.script?.trim()) return ""; // 模型动作由服务端独立授权，旧脚本在声明解析时提示迁移。
     const baseUrl = match.channel.baseUrl.trim();
     if (!baseUrl) return `渠道「${match.channel.name}」缺 Base URL`;
     if (!match.channel.apiKey.trim() && !isLoopbackBaseUrl(baseUrl)) return `渠道「${match.channel.name}」缺 API Key`;

@@ -11,6 +11,7 @@ docs2
 data
 server/data
 server/.env*
+lihuo后端
 web/.next
 web/.env*
 web/node_modules
@@ -32,3 +33,5 @@ _models-db-*.png
 .doubao-service
 .doubao-venv
 .doubao-session.json
+**/.agents
+**/.codex
