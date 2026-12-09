@@ -94,6 +94,17 @@ jobs:
           path: movra.cdx.json
           if-no-files-found: error
 
+  owner-directory:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify backend Owner directory mount and rotation
+        run: bash lihuo后端/scripts/test-owner-mount.sh
+
   development-boundary:
     runs-on: ubuntu-latest
     steps:
