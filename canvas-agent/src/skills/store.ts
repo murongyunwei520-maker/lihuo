@@ -99,7 +99,7 @@ export class SkillStore {
             const skillInterface = skillInterfaceValue(input?.interface, name);
             await this.ensureRoot();
             const skillDir = path.resolve(this.skillsPath, name);
-            if (path.dirname(skillDir) !== this.skillsPath) throw new SkillStoreError("Skill 路径不安全", 400);
+            if (!skillDir.startsWith(this.skillsPath + path.sep) || path.dirname(skillDir) !== this.skillsPath) throw new SkillStoreError("Skill 路径不安全", 400);
             const existing = await lstatOptional(skillDir);
             if (existing) {
                 if (existing.isSymbolicLink()) throw new SkillStoreError("Skill 目录不能是符号链接或目录联接", 400);
@@ -188,7 +188,7 @@ export class SkillStore {
         const name = skillName(nameValue);
         await this.assertExistingRoot();
         const skillDir = path.resolve(this.skillsPath, name);
-        if (path.dirname(skillDir) !== this.skillsPath) throw new SkillStoreError("Skill 路径不安全", 400);
+        if (!skillDir.startsWith(this.skillsPath + path.sep) || path.dirname(skillDir) !== this.skillsPath) throw new SkillStoreError("Skill 路径不安全", 400);
         const directory = await lstatOptional(skillDir);
         if (!directory) throw new SkillStoreError("找不到指定 Skill", 404);
         if (directory.isSymbolicLink() || !directory.isDirectory()) throw new SkillStoreError("Skill 目录不安全", 400);
@@ -270,7 +270,8 @@ function validName(value: string | undefined): value is string {
 function skillName(value: unknown) {
     const name = typeof value === "string" ? value : "";
     if (!validName(name)) throw new SkillStoreError("Skill 名称只能包含小写字母、数字和连字符", 400);
-    return name;
+    if (process.platform === "win32" && /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(name)) throw new SkillStoreError("Skill 名称是系统保留名称", 400);
+    return path.basename(name);
 }
 
 function skillDescription(value: unknown) {
