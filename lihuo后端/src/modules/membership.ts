@@ -5,6 +5,7 @@ import { execute, queryAll, queryOne, transaction } from "../dal/index.ts";
 import { env } from "../env.ts";
 import { now, parseJson } from "../db.ts";
 import { newId } from "../core/session.ts";
+import { liveAdminSession } from "../core/admin-login-factor.ts";
 import { ApiError, asInt, asObject, asString, ok, pageOf, requireAdmin, requireUser } from "../http/context.ts";
 import { credit } from "./billing.ts";
 import { awardPoints } from "./points.ts";
@@ -539,8 +540,12 @@ export default async function membershipRoutes(app: FastifyInstance): Promise<vo
   app.get("/api/admin/membership/plans", { preHandler: requireAdmin }, async (_req, reply) => ok(reply, { items: await listPlans(true) }));
 
   app.post("/api/admin/membership/plans", { preHandler: requireAdmin }, async (req, reply) => {
-    const plan = await upsertPlan(asObject(req.body));
-    await audit(req, "membership.plan.save", plan.id, plan);
+    const plan = await transaction(async (db) => {
+      await liveAdminSession(db, req);
+      const saved = await upsertPlan(asObject(req.body));
+      await audit(req, "membership.plan.save", saved.id, saved, true);
+      return saved;
+    });
     return ok(reply, plan);
   });
 
@@ -554,14 +559,22 @@ export default async function membershipRoutes(app: FastifyInstance): Promise<vo
   app.post("/api/admin/membership/orders/:id/refund", { preHandler: requireAdmin }, async (req, reply) => {
     const { id } = req.params as { id: string };
     const body = req.body ? asObject(req.body) : {};
-    const result = await refundOrder(id, req.user!.id, String(body.reason ?? "管理员退款"));
-    await audit(req, "membership.refund", id, result);
+    const result = await transaction(async (db) => {
+      await liveAdminSession(db, req);
+      const refunded = await refundOrder(id, req.user!.id, String(body.reason ?? "管理员退款"));
+      await audit(req, "membership.refund", id, refunded, true);
+      return refunded;
+    });
     ok(reply, result);
   });
 
   app.post("/api/admin/membership/reclaim", { preHandler: requireAdmin }, async (req, reply) => {
-    const result = await reclaimExpired();
-    await audit(req, "membership.reclaim", "membership", result);
+    const result = await transaction(async (db) => {
+      await liveAdminSession(db, req);
+      const reclaimed = await reclaimExpired();
+      await audit(req, "membership.reclaim", "membership", reclaimed, true);
+      return reclaimed;
+    });
     return ok(reply, result);
   });
 }

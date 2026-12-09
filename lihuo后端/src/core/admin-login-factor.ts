@@ -68,7 +68,11 @@ export async function adminLoginFactor(tx: AsyncDatabase, user: Account, body: R
 export async function liveAdminSession(tx: AsyncDatabase, req: import("fastify").FastifyRequest) {
     const userId = req.user!.id;
     const account = await tx.queryOne<{role:string; status:string}>("SELECT role,status FROM users WHERE id = ?", [userId], {lock:"update"});
-    const session = await tx.queryOne<{id:string}>("SELECT s.id FROM sessions s JOIN admin_verified_sessions v ON v.session_id=s.id WHERE s.user_id=? AND s.token_hash=? AND s.expires_at>?", [userId,sha256(req.sessionToken!),Math.floor(Date.now()/1000)]);
+    // Serialize writes with logout and removal of this session, including on PostgreSQL.
+    const session = await tx.queryOne<{id:string}>(`SELECT s.id FROM sessions s
+      WHERE s.user_id=? AND s.token_hash=? AND s.expires_at>?
+        AND EXISTS (SELECT 1 FROM admin_verified_sessions v WHERE v.session_id=s.id)`,
+      [userId, sha256(req.sessionToken!), Math.floor(Date.now()/1000)], {lock:"update"});
     if (account?.role !== "admin" || account.status !== "active" || !session) throw new ApiError(403,"admin_session_invalid","管理员授权已失效");
     return session;
 }

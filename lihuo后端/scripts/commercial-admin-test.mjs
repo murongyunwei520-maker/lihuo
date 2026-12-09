@@ -217,6 +217,28 @@ try {
     await page.getByRole("heading", { name: "财务流水与收入统计" }).waitFor();
     check("订单详情和查单按钮生效，窄屏后台可访问账本", await page.getByLabel("选择账本").count() === 1);
   }
+  const verifier = client();
+  const operator = ok(await admin("POST", "/api/admin/users", { username: `verifier${now()}`, password, role: "admin", quotaCents: 0 }));
+  const { admin: checkAsVerifier } = await enrollTestOperator(factors, verifier, operator.username, password);
+  const pending = ok(await buyer("POST", "/api/point-orders", { packageId: pack.id })).order;
+  trades.set(pending.id, { code: "10000", out_trade_no: pending.id, trade_no: `test_${pending.id}`,
+    total_amount: "3.00", trade_status: "TRADE_SUCCESS", seller_id: env.payment.alipay.sellerId });
+  const checkPath = `${commerce}/orders/${pending.id}/check`;
+  const priorPoints = ok(await buyer("GET", "/api/me/points")).balance;
+  const priorQuota = ok(await buyer("GET", "/api/me")).quotaCents;
+  beforeTradeReply = async () => { ok(await verifier("POST", "/api/auth/logout", {})); };
+  const revokedCheck = await checkAsVerifier("POST", checkPath, {});
+  beforeTradeReply = undefined;
+  check("查单期间撤销管理员会话不会确认付款或改账", revokedCheck.status === 403
+    && (await queryOne("SELECT status FROM point_orders WHERE id=?", [pending.id])).status === "pending"
+    && ok(await buyer("GET", "/api/me/points")).balance === priorPoints
+    && ok(await buyer("GET", "/api/me")).quotaCents === priorQuota);
+  const confirmed = ok(await admin("POST", checkPath, {}));
+  const repeated = ok(await admin("POST", checkPath, {}));
+  check("有效查单确认付款且重复请求只记账一次", confirmed.order.status === "paid" && repeated.order.status === "paid"
+    && ok(await buyer("GET", "/api/me/points")).balance === priorPoints + 11
+    && ok(await buyer("GET", "/api/me")).quotaCents === priorQuota + 9);
+
   const race = ok(await buyer("POST", "/api/point-orders", { packageId: pack.id })).order;
   assert.equal(await (await notify(race.id, "3.00")).text(), "success");
   const callsBefore = refundCalls;

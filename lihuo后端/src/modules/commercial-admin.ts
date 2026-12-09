@@ -39,17 +39,21 @@ async function orderOf(id: string) {
   return row;
 }
 
-async function checkOrder(order: Order) {
+async function checkOrder(req: FastifyRequest, order: Order) {
   if (order.provider !== "alipay") return { source: "local", found: true, status: order.status };
   await assertAlipayMode(order.id);
   const trade = await queryAlipayTrade(order.id);
   if (!trade) return { source: alipayMode(), found: false, status: order.status };
   if (trade.amountCents !== Number(order.price_cents)) throw new ApiError(409, "amount_mismatch", "支付宝订单金额与平台订单不一致");
-  await assertAlipayMode(order.id, true);
-  if (order.status === "pending") {
-    if (order.kind === "membership") await applyAlipayMembership(trade);
-    else await applyAlipayPointOrder(trade);
-  }
+  await transaction(async (db) => {
+    await liveAdminSession(db, req);
+    await assertAlipayMode(order.id, true);
+    if (order.status === "pending") {
+      if (order.kind === "membership") await applyAlipayMembership(trade);
+      else await applyAlipayPointOrder(trade);
+    }
+    await audit(req, "payment.order.check", order.id, { source: alipayMode(), found: true, status: trade.status }, true);
+  });
   return { source: alipayMode(), found: true, status: trade.status };
 }
 
@@ -73,7 +77,8 @@ export default async function commercialAdminRoutes(app: FastifyInstance) {
   app.patch("/api/admin/commerce/alipay", options, async (req, reply) => {
     const enabled = asBool(asObject(req.body).enabled, "enabled");
     if (env.payment.driver !== "alipay" || (enabled && !alipayConfiguration().ready)) throw new ApiError(409, "alipay_config_incomplete", "请在服务端配置支付宝支付驱动和凭证");
-    await transaction(async () => {
+    await transaction(async (db) => {
+      await liveAdminSession(db, req);
       await setAlipaySales(enabled);
       await audit(req, "payment.alipay.toggle", "alipay", { enabled, environment: alipayMode() }, true);
     });
@@ -142,8 +147,8 @@ export default async function commercialAdminRoutes(app: FastifyInstance) {
   app.post("/api/admin/commerce/orders/:id/check", options, async (req, reply) => {
     const { id } = req.params as { id: string };
     const order = await orderOf(id);
-    const result = await checkOrder(order);
-    await audit(req, "payment.order.check", id, result);
+    const result = await checkOrder(req, order);
+    if (result.source === "local" || !result.found) await audit(req, "payment.order.check", id, result);
     return ok(reply, { ...result, order: shape(await orderOf(id)) });
   });
 
