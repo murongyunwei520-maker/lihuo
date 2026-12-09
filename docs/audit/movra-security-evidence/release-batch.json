@@ -1,0 +1,139 @@
+{
+  "locks": {
+    "web/bun.lock": {
+      "sha256": "ec2e998be596c4c33e066733d64176a117a33d43a1558d8f402d1591e33870e6",
+      "counts": {
+        "high": 0,
+        "critical": 0,
+        "moderate": 1,
+        "low": 0
+      }
+    },
+    "web/package-lock.json": {
+      "sha256": "8c86b390944736014619fd0efe87aa49804ca76e93e2de01ddd6ac6723e3d8da",
+      "counts": {
+        "info": 0,
+        "low": 0,
+        "moderate": 4,
+        "high": 0,
+        "critical": 0,
+        "total": 4
+      }
+    },
+    "web/pnpm-lock.yaml": {
+      "sha256": "e9f5ce7afa487ff7ecfd262fbbc116757e4186e4886504202ea5b2be0e56249a",
+      "counts": {
+        "info": 0,
+        "low": 0,
+        "moderate": 1,
+        "high": 0,
+        "critical": 0
+      }
+    },
+    "canvas-agent/package-lock.json": {
+      "sha256": "22fcb1f65f2008efbc62ab2b757ee46b6fe44cba77826535ee9089e5871ea749",
+      "counts": {
+        "info": 0,
+        "low": 0,
+        "moderate": 0,
+        "high": 0,
+        "critical": 0,
+        "total": 0
+      }
+    },
+    "canvas-agent/bun.lock": {
+      "sha256": "bf39c8543781da933b699f26eff94df34be04b54bff42ccfe8729c82f235ce14",
+      "counts": {
+        "high": 0,
+        "critical": 0,
+        "moderate": 0,
+        "low": 0
+      }
+    },
+    "desktop/package-lock.json": {
+      "sha256": "c68a87442d484a0401de4b2fa6d6443b4422467c901629d0e11feae575f31c25",
+      "counts": {
+        "info": 0,
+        "low": 0,
+        "moderate": 6,
+        "high": 0,
+        "critical": 0,
+        "total": 6
+      }
+    },
+    "docs/bun.lock": {
+      "sha256": "0bad43e1e9c14161aa08cb879221f5869cdc1b57e16d9c438a8d21c7e9156d75",
+      "counts": {
+        "high": 0,
+        "critical": 0,
+        "moderate": 0,
+        "low": 0
+      }
+    }
+  },
+  "desktop": {
+    "electronTested": "45.6.1",
+    "electronLocked": "45.6.1",
+    "asar": "266bee1ad17b58ba07b3cccb26d3011a72a280d492f5fb1abb39cb4ae1447e37",
+    "exe": "b3df0d32a9eb5544ea662ca274f5e42338d668f14408f6b73543f43bab6decbf",
+    "node": "86fc4785327db5f5c7558dc6156c543b433c313e813a222e088086222ab4afa6",
+    "smoke": [
+      "[smoke] bridge {\"state\":\"ready\",\"message\":\"内置桥接已连接\"}",
+      "[smoke] loaded http://127.0.0.1:48173/",
+      "[smoke] renderer bridge [200,200,\"ready\"]"
+    ],
+    "authenticode": [
+      "OpenJS expected subject accepted",
+      "different subject rejected",
+      "unsigned executable rejected",
+      "self-signed temporary test certificate rejected by OS trust"
+    ],
+    "electronDistributionSha256": "e7677a96d51a3c6f4eb6b3d9fc68600f50720e31b9d9ce2f5afab1bbe091348d",
+    "fuses": [
+      "RunAsNode is Disabled",
+      "EnableNodeOptionsEnvironmentVariable is Disabled",
+      "EnableNodeCliInspectArguments is Disabled",
+      "EnableEmbeddedAsarIntegrityValidation is Enabled",
+      "OnlyLoadAppFromAsar is Enabled"
+    ],
+    "sbomComponents": 30
+  },
+  "webTestFileExitCodes": {
+    "canvas-focus-viewport.test.ts": 0,
+    "cloud-channel-source.test.ts": 0,
+    "drama-pipeline.test.ts": 1,
+    "drama-video-plan.test.ts": 0,
+    "image-thumbnail.test.ts": 0,
+    "model-selection.test.ts": 1,
+    "stage5-production.test.ts": 0,
+    "stage5-workbench.test.ts": 1,
+    "canvas-layout-state.test.ts": 0,
+    "node-panel-layout.test.ts": 0,
+    "asset-batch.test.ts": 0,
+    "flow.test.ts": 0,
+    "stage5_2_1.test.ts": 0,
+    "stage5_2_2.test.ts": 0,
+    "stage5_2_3.test.ts": 0,
+    "stage5_2_4_1.test.ts": 0,
+    "stage5_2_4_probe.test.ts": 0,
+    "stage5_2_4.test.ts": 0,
+    "stage5_3_1.test.ts": 0,
+    "stage5_3_2.test.ts": 0,
+    "stage5_3_3.test.ts": 1,
+    "stage5_3.test.ts": 0,
+    "stage5_4_1.test.ts": 1,
+    "media-file-selection.test.ts": 0,
+    "doubao-request-params.test.ts": 0,
+    "model-schema.test.ts": 0
+  },
+  "agent": {
+    "passed": 124,
+    "skipped": 2,
+    "failed": 0
+  },
+  "configScanner": {
+    "fixed": "DS-0002",
+    "remaining": "DS-0026 (LOW)"
+  },
+  "releaseGateExit": 1
+}

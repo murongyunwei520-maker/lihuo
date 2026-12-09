@@ -1,0 +1,18 @@
+{
+  "web/package-lock.json": "53a9eb3151828b5776d425574810d44b329c8ae7be6ee9a6ff5dce143ab1f6f6",
+  "desktop/package-lock.json": "caa4be274f06b318e82ddc6c681de88e524590e6e7b92d6487919c62cb901941",
+  "canvas-agent/package-lock.json": "63ffeaaebc08026dea9ef56aabf85e4832bf46f716fa8cf6343c9747dc966ba4",
+  "lihuo后端/package-lock.json": "36ca52481a844d0e539de7950986d4fdf63707de2aaba258520a3e1adf32c7d6",
+  "plugins/canvas/registry/package-lock.json": "6261e6870d8435293479d112b095902fa7f0797a15a373eaeb21b231ca4be18b",
+  "plugins/canvas/html/package-lock.json": "ce06a77f9119254acaf9235fd64f7267ae2a7a9c2b691d222b7d869464d40af8",
+  "plugins/canvas/markdown/package-lock.json": "618891ab6ae93b63547bad5d001db56ef215bfab9ff7adf6f5c0615b60151ab6",
+  "plugins/canvas/panorama/package-lock.json": "03f41fa96bf4b9b14f5564f27e8b514a670ad6ffde518134725161ef989eafca",
+  "plugins/canvas/sdk/package-lock.json": "584ff5c5ead60d34835767e915b545a6fda0bfeaf6869c0e07112f4d17348a4a",
+  "plugins/canvas/sticky-note/package-lock.json": "53b81958df4ab904694331a7ea24587bd1c239759bb364d0b0aec4cd1d983cf1",
+  "plugins/canvas/svg/package-lock.json": "55c136e79ba476a06e4a7ea504bf9f02c65be452520643fbe83923d7f218c53f",
+  "plugins/canvas/template/package-lock.json": "1fc7b4da85f77f932ef8316c9fceb296900894f2272b913cb56aaa5fe2a660c2",
+  "web/bun.lock": "e8b6ef75167171dfec652d5da2cbbc8eb6908c624cc3147410b188164171a9a3",
+  "docs/bun.lock": "ff8289a49aef6b69dc50beae2966c5955c83ad860c4fecf9aabe15f8fe245869",
+  "canvas-agent/bun.lock": "d7acda17ce0d3b825cbd88357bbadb5d2606365603060224b5a1179d30a295ad",
+  "web/pnpm-lock.yaml": "4f2f6664524cf38f761548a4923c6180932bd9f649600a022d4ac61501bcbd1a"
+}

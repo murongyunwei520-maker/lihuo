@@ -1,0 +1,382 @@
+{
+  "status": "release-blocked",
+  "nginx": {
+    "runtimeImage": "sha256:fd67699cea2e29e12effb8f91f881376548b694c23a07a9102aae814f003763b",
+    "engine": "Docker Desktop Linux",
+    "runtimeOnly": true,
+    "user": "101:101",
+    "capabilities": "ALL dropped",
+    "noNewPrivileges": true,
+    "configSyntax": "pass",
+    "writable": [
+      "/etc/nginx/conf.d",
+      "/usr/share/nginx/html/config.js"
+    ],
+    "immutableForRuntime": [
+      "/etc/nginx",
+      "/etc/nginx/nginx.conf",
+      "/etc/nginx/movra-workers/ffmpeg-worker.map",
+      "/usr/share/nginx/html/index.html"
+    ],
+    "rounds": [
+      {
+        "phase": "final1",
+        "approved": {
+          "built SPA mounts": "pass",
+          "markdown installed and rendered by production loader": "pass",
+          "svg installed and rendered by production loader": "pass",
+          "same-origin worker": "pass",
+          "same-origin PNG decode": "pass",
+          "blob PNG decode": "pass",
+          "data PNG decode": "pass",
+          "same-origin WebM decode": "pass",
+          "Blob WebM decode": "pass",
+          "media byte range": "pass",
+          "startup error is redacted": "pass",
+          "runtime config cache disabled": "pass",
+          "shell response headers": "pass",
+          "script policy has no inline eval or broad scheme permission": "pass",
+          "production FFmpeg worker loads packaged Wasm": "pass",
+          "packaged same-origin FFmpeg worker transcodes a WebM frame": "pass"
+        },
+        "business": true,
+        "policyResponses": {
+          "/assets/ffmpeg-worker-B4XGmhbN.js": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; worker-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+          "/assets/ffmpeg-core-CI9Irx9p.js": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' https:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'",
+          "/assets/ffmpeg-core-CgUfceKH.wasm": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' https:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'",
+          "/": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' https:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'",
+          "/_acceptance/worker.js": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' https:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'",
+          "/assets/FFMPEG-worker-B4XGmhbN.js": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' https:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'"
+        },
+        "codec": "loaded",
+        "nginx": "nginx",
+        "browser": "158.0.4370.61",
+        "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' https:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'",
+        "results": {
+          "built SPA mounts": "pass",
+          "markdown installed and rendered by production loader": "pass",
+          "svg installed and rendered by production loader": "pass",
+          "same-origin worker": "pass",
+          "Blob worker": "fail",
+          "same-origin PNG decode": "pass",
+          "blob PNG decode": "pass",
+          "data PNG decode": "pass",
+          "same-origin WebM decode": "pass",
+          "Blob WebM decode": "pass",
+          "media byte range": "pass",
+          "startup error is redacted": "pass",
+          "runtime config cache disabled": "pass",
+          "shell response headers": "pass",
+          "script policy has no inline eval or broad scheme permission": "pass",
+          "production FFmpeg worker loads packaged Wasm": "pass"
+        },
+        "violations": [
+          {
+            "directive": "worker-src",
+            "source": "blob"
+          }
+        ]
+      },
+      {
+        "phase": "final2",
+        "approved": {
+          "built SPA mounts": "pass",
+          "markdown installed and rendered by production loader": "pass",
+          "svg installed and rendered by production loader": "pass",
+          "same-origin worker": "pass",
+          "same-origin PNG decode": "pass",
+          "blob PNG decode": "pass",
+          "data PNG decode": "pass",
+          "same-origin WebM decode": "pass",
+          "Blob WebM decode": "pass",
+          "media byte range": "pass",
+          "startup error is redacted": "pass",
+          "runtime config cache disabled": "pass",
+          "shell response headers": "pass",
+          "script policy has no inline eval or broad scheme permission": "pass",
+          "production FFmpeg worker loads packaged Wasm": "pass",
+          "packaged same-origin FFmpeg worker transcodes a WebM frame": "pass"
+        },
+        "business": true,
+        "policyResponses": {
+          "/assets/ffmpeg-worker-B4XGmhbN.js": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; worker-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+          "/assets/ffmpeg-core-CI9Irx9p.js": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' https:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'",
+          "/assets/ffmpeg-core-CgUfceKH.wasm": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' https:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'",
+          "/": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' https:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'",
+          "/_acceptance/worker.js": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' https:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'",
+          "/assets/FFMPEG-worker-B4XGmhbN.js": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' https:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'"
+        },
+        "codec": "loaded",
+        "nginx": "nginx",
+        "browser": "158.0.4370.61",
+        "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' https:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'",
+        "results": {
+          "built SPA mounts": "pass",
+          "markdown installed and rendered by production loader": "pass",
+          "svg installed and rendered by production loader": "pass",
+          "same-origin worker": "pass",
+          "Blob worker": "fail",
+          "same-origin PNG decode": "pass",
+          "blob PNG decode": "pass",
+          "data PNG decode": "pass",
+          "same-origin WebM decode": "pass",
+          "Blob WebM decode": "pass",
+          "media byte range": "pass",
+          "startup error is redacted": "pass",
+          "runtime config cache disabled": "pass",
+          "shell response headers": "pass",
+          "script policy has no inline eval or broad scheme permission": "pass",
+          "production FFmpeg worker loads packaged Wasm": "pass"
+        },
+        "violations": [
+          {
+            "directive": "worker-src",
+            "source": "blob"
+          }
+        ]
+      }
+    ],
+    "wrongModuleSri": "rejected"
+  },
+  "client": {
+    "agent": [
+      "request threads/new rejects page-only full request",
+      "request threads/reset rejects page-only full request",
+      "request threads/sample/resume rejects page-only full request",
+      "request turn rejects page-only full request",
+      "request request contract",
+      "request automatic contract",
+      "automatic threads/new rejects page-only full request",
+      "automatic threads/reset rejects page-only full request",
+      "automatic threads/sample/resume rejects page-only full request",
+      "automatic turn rejects page-only full request",
+      "automatic request contract",
+      "automatic automatic contract",
+      "full threads/new rejects page-only full request",
+      "full threads/reset rejects page-only full request",
+      "full threads/sample/resume rejects page-only full request",
+      "full turn rejects page-only full request",
+      "full request contract",
+      "full automatic contract"
+    ],
+    "electron": [
+      {
+        "origin": "app",
+        "window": "main",
+        "p": "clipboard-read",
+        "state": "granted"
+      },
+      {
+        "origin": "app",
+        "window": "main",
+        "p": "geolocation",
+        "state": "denied"
+      },
+      {
+        "origin": "app",
+        "window": "secondary",
+        "p": "clipboard-read",
+        "state": "denied"
+      },
+      {
+        "origin": "other",
+        "window": "main",
+        "p": "clipboard-read",
+        "state": "denied"
+      },
+      {
+        "subframe": "denied"
+      }
+    ],
+    "mcp": {
+      "tools": 34,
+      "handshake": "ok",
+      "disconnected": "denied",
+      "read": "ok",
+      "unknown": "denied"
+    },
+    "terminal": {
+      "parallelFull": 409,
+      "disconnect": "AbortError",
+      "normalRequestAfterCancel": 400
+    },
+    "modelPlugin": [
+      "before relative",
+      "before same-provider",
+      "before cross-provider",
+      "before explicit-header",
+      "after relative",
+      "after same-provider",
+      "after cross-provider",
+      "after explicit-header"
+    ]
+  },
+  "release": {
+    "localGateExit": 1,
+    "historyGateExit": 1,
+    "contractTests": [
+      "missing evidence rejected",
+      "empty evidence rejected",
+      "failed evidence rejected",
+      "missing historical row rejected"
+    ],
+    "hostedCI": "not run",
+    "windows": "not accepted"
+  },
+  "stageRegression": {
+    "cases": [
+      {
+        "file": "web/tests/stage5-workbench.test.ts",
+        "sha256": "1514dc03a9e799e432561d63d5d92723258d10b1be060d3683d2ab1e31e8da04",
+        "passed": 37,
+        "logSha256": "694204df3ebfe93da42f8d04773feb97f5096d1409c942c5dd7c3af853f21285"
+      },
+      {
+        "file": "web/src/lib/studio/stage5_4_1.test.ts",
+        "sha256": "3341080c61c8e5308839639738c29eced7464507440f267412d87e4a3d98e9b0",
+        "passed": 8,
+        "logSha256": "1d25486969d83d9ed7ac6e5a5840e131df2cfd3096668cf0a03fd0cc6326b6ef"
+      },
+      {
+        "file": "web/src/lib/studio/stage5_3_3.test.ts",
+        "sha256": "378a965d1a1fc57b20d0a37bcf9382df57e5a16d3c7dcd8d3eec1ea07b635f9b",
+        "passed": 15,
+        "logSha256": "2c78f3d3c6b0d7660cbf18786211e2ce85d07eb41a912f05ca9d2945cd772432"
+      }
+    ],
+    "stage533BunStabilityPasses": 12,
+    "stage533AlternateNodeChecks": 15,
+    "scope": "Test fixture and assertions only; normal adapters with isolated HTTP peers."
+  },
+  "additionalIntegrationTests": {
+    "bridge.test.mjs.log": {
+      "exit": 0,
+      "logSha256": "966d6cc9dd8800041e570dae0eb829da87ed331e6859f08846351901e79ffc5e"
+    },
+    "media-security-http-test.mjs.log": {
+      "exit": 0,
+      "logSha256": "5386d7f988fc636e2f4eb1d12f8f0e64c5eaf2ae0333ff0952dbe81b82831060"
+    },
+    "plugin-integrity-test.mjs.log": {
+      "exit": 0,
+      "logSha256": "76ac43547f7f68227584ab41c8386f670ff00f73e511a94db487674e2173773f"
+    },
+    "release-gate.test.mjs.log": {
+      "exit": 0,
+      "logSha256": "cd0becdfe08cb4246560a6502750fed4bb76781e17206069214871691c778b2a"
+    }
+  },
+  "initialWebRegression": [
+    {
+      "file": "tests\\stage5-workbench.test.ts",
+      "exit": 1
+    },
+    {
+      "file": "tests\\stage5-production.test.ts",
+      "exit": 0
+    },
+    {
+      "file": "tests\\model-selection.test.ts",
+      "exit": 1
+    },
+    {
+      "file": "tests\\image-thumbnail.test.ts",
+      "exit": 0
+    },
+    {
+      "file": "tests\\drama-video-plan.test.ts",
+      "exit": 0
+    },
+    {
+      "file": "tests\\drama-pipeline.test.ts",
+      "exit": 1
+    },
+    {
+      "file": "tests\\cloud-channel-source.test.ts",
+      "exit": 0
+    },
+    {
+      "file": "tests\\canvas-focus-viewport.test.ts",
+      "exit": 0
+    },
+    {
+      "file": "src\\stores\\__tests__\\model-schema.test.ts",
+      "exit": 0
+    },
+    {
+      "file": "src\\services\\api\\__tests__\\doubao-request-params.test.ts",
+      "exit": 0
+    },
+    {
+      "file": "src\\lib\\__tests__\\media-file-selection.test.ts",
+      "exit": 0
+    },
+    {
+      "file": "src\\lib\\studio\\asset-batch.test.ts",
+      "exit": 0
+    },
+    {
+      "file": "src\\lib\\studio\\flow.test.ts",
+      "exit": 0
+    },
+    {
+      "file": "src\\lib\\studio\\stage5_2_3.test.ts",
+      "exit": 0
+    },
+    {
+      "file": "src\\lib\\studio\\stage5_2_2.test.ts",
+      "exit": 0
+    },
+    {
+      "file": "src\\lib\\studio\\stage5_3.test.ts",
+      "exit": 0
+    },
+    {
+      "file": "src\\lib\\studio\\stage5_2_1.test.ts",
+      "exit": 0
+    },
+    {
+      "file": "src\\lib\\studio\\stage5_2_4_probe.test.ts",
+      "exit": 0
+    },
+    {
+      "file": "src\\lib\\studio\\stage5_2_4_1.test.ts",
+      "exit": 0
+    },
+    {
+      "file": "src\\lib\\studio\\stage5_3_2.test.ts",
+      "exit": 0
+    },
+    {
+      "file": "src\\lib\\studio\\stage5_2_4.test.ts",
+      "exit": 0
+    },
+    {
+      "file": "src\\lib\\studio\\stage5_3_1.test.ts",
+      "exit": 0
+    },
+    {
+      "file": "src\\lib\\studio\\stage5_3_3.test.ts",
+      "exit": 1
+    },
+    {
+      "file": "src\\lib\\studio\\stage5_4_1.test.ts",
+      "exit": 1
+    },
+    {
+      "file": "src\\lib\\canvas\\__tests__\\node-panel-layout.test.ts",
+      "exit": 0
+    },
+    {
+      "file": "src\\lib\\canvas\\__tests__\\canvas-layout-state.test.ts",
+      "exit": 0
+    }
+  ],
+  "finalWebRegression": {
+    "rounds": 2,
+    "filesPerRound": 26,
+    "passedPerRound": 312,
+    "failedPerRound": 0,
+    "evidence": "web-integrated-regression.json"
+  }
+}

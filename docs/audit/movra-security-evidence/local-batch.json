@@ -1,0 +1,132 @@
+{
+  "environment": {
+    "platform": "win32",
+    "node": "v24.22.3",
+    "browser": "158.0.4370.61"
+  },
+  "checks": [
+    "registry includes both version 1.1.1 bundles",
+    "SPA fallback serves index and baseline security headers",
+    "HEAD correct javascript MIME length and empty body",
+    "missing file and source map return 404",
+    "malformed URL returns 400",
+    "method rejected",
+    "service available after cancelled download",
+    "external fixture junction is contained",
+    "startup failure displays generic alert only",
+    "Markdown heading table code link and readonly task preserved",
+    "unsupported markup attributes and form controls excluded",
+    "Markdown editor preserves original source",
+    "SVG paints green pixels as isolated image implicit namespace",
+    "SVG edit keeps source",
+    "SVG paints green pixels as isolated image explicit namespace",
+    "mounted content survives error event",
+    "plugins render with no external requests",
+    "unavailable index gives generic server error and process survives",
+    "health anonymous",
+    "health unknown token",
+    "health unpaired origin",
+    "health query only",
+    "health local authenticated",
+    "health paired authenticated",
+    "alternate health spelling cannot enroll an origin",
+    "discovery keeps stored pairing unchanged"
+  ],
+  "sha256": {
+    "plugins/canvas/markdown/src/index.tsx": {
+      "before": "fd795ed96ce0d3f04f71e86cda188110e5ca435558d0bd7a5465b5426bc90c30",
+      "after": "270327a4c2fdf128c8bf703575ab6011c5bb1d2b29ce74ca5de21b1dece32a32"
+    },
+    "plugins/canvas/svg/src/index.tsx": {
+      "before": "d9df501d7478e00c85036cc472cec9ffb9bce56b288d92e484bcad8d031f2e37",
+      "after": "2998b2495eb9bcbd9df2ec530438cb240eacd4f2e768b9f74da9e7b5f35c3806"
+    },
+    "plugins/canvas/markdown/package-lock.json": {
+      "before": "618891ab6ae93b63547bad5d001db56ef215bfab9ff7adf6f5c0615b60151ab6",
+      "after": "c040980ac0cf3101347899161c7d6b20c77651c0d77b024a6d36f694765122d1"
+    },
+    "plugins/canvas/svg/package-lock.json": {
+      "before": "55c136e79ba476a06e4a7ea504bf9f02c65be452520643fbe83923d7f218c53f",
+      "after": "f5e1796ce65f5ab71e5ad40e7ae66567a3aed9ddfac6bf0ad294cc0db538e8cc"
+    },
+    "plugins/canvas/registry/package-lock.json": {
+      "before": "6261e6870d8435293479d112b095902fa7f0797a15a373eaeb21b231ca4be18b",
+      "after": "f42f80290b296e894d6f176335bd842f280d28da9bdaa5b0a0f6ac36f0fcb859"
+    },
+    "canvas-agent/src/server/http.ts": {
+      "before": "1e3d4c65d7e51da190d28ae75c3124b5507681299f9ed34ca8464308e390babc",
+      "after": "26db9eb2e57ee2673edb662ce613179574a3f638e069e4c6d17daf51ea5cc4cc"
+    },
+    "scripts/serve.mjs": {
+      "before": "e4afaf96bda582d814f03d15d53adee9a1419669d1d74497900f23063f4a154d",
+      "after": "7f9e969a666d7682321c573d6a1e816d9a4169c834f9dceb37260d53409ff6e1"
+    },
+    "web/index.html": {
+      "before": "d35782be9657be05eb7f535895af1631580f524d03c521731d5d48a4b62f2e4b",
+      "after": "0c6ed08b0e81740af5d250b987fab585a0628381b7baff14926dd6d508c8e3aa"
+    },
+    "web/public/startup-status.js": {
+      "before": null,
+      "after": "4d8b9d8a98f8140cecef679ecc25d082c09c5c67356923c5160d17c4528a885d"
+    }
+  },
+  "bundles": {
+    "markdown": "26732f2d120302f8a14c314b48a330a30ad882d95f34e2733c689678607ffd3b",
+    "svg": "4f0f0110e54653965a004526929edb0290b2030edbd46044aa01f51695df9920"
+  },
+  "baseline": [
+    "previous SPA response omitted all three baseline headers",
+    "previous normal static GET and SPA fallback served fixture",
+    "previous startup handler included URL and stack",
+    "previous server decoded request and streamed file without scoped failure handling",
+    "previous benign SVG became host DOM elements",
+    "previous Markdown used CDN import and direct DOM setter",
+    "previous empty isolated session returned diagnostic fields to discovery"
+  ],
+  "productionBuild": [
+    "Vite production entry references hashed bundle and same-origin startup script",
+    "production application mounts in clean Edge profile",
+    "production page allows Blob Worker and Blob plugin module",
+    "shipped startup script matches reviewed source"
+  ],
+  "regressions": {
+    "bridge": {
+      "passed": 1
+    },
+    "pluginIntegrity": {
+      "passed": 22
+    },
+    "canvasAgent": {
+      "passed": 124,
+      "skipped": 2,
+      "failed": 0,
+      "skipReason": "POSIX permission assertions on Windows"
+    }
+  },
+  "packageAudit": {
+    "markdown": 0,
+    "registry": 0
+  },
+  "releaseGate": {
+    "exitCode": 1,
+    "blockers": [
+      "A01",
+      "A02",
+      "A03",
+      "A04",
+      "A05",
+      "A06",
+      "A07",
+      "A08",
+      "A11",
+      "A20",
+      "A21"
+    ]
+  },
+  "persistedUpgrade": [
+    "production plugin loader restores enabled version 1.1.0 records from browser storage",
+    "markdown digest change requires confirmation and accepted update loads 1.1.1",
+    "svg digest change requires confirmation and accepted update loads 1.1.1",
+    "reload restores both 1.1.1 implementations with node types registered"
+  ]
+}

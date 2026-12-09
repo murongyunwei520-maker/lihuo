@@ -1,0 +1,36 @@
+{
+  "findings": [
+    "A04",
+    "A17"
+  ],
+  "scope": "Isolated branch codex/movra-audit-bridge; no real upstream models, credentials, costs, production calls or Windows signing",
+  "sha256": {
+    "canvas-proxy/index.js": "51a0792cea2e30d0c3f26a305c4230bb4e72990e17c895a024b5346e950c4b5c",
+    "canvas-proxy/package.json": "4e25c14c1d1d2de93b5632dc8ce1ed42061144a6b7eb38210d5863100b49ad1c",
+    "canvas-proxy/package-lock.json": "c48194a205747282a3249b495089f69e11983faf8b8d7e05cd69dc8ba42de70f",
+    "canvas-proxy/README.md": "069dcd9f804eaa06b8ea02441ac2347df4c405bc9cb1293bb1a0b61d6cbea74c",
+    "canvas-proxy/proxy.test.mjs": "727cce38322b3004b292cd0ea7218f76da1ffcc6a9fdd8792e386f737cd95da4",
+    "doubao-bridge/server.mjs": "7ec6b2847cb0d26c7bd7c22bace4f718f1d1e5b5e677de978b5475cabbfaee2a"
+  },
+  "checks": {
+    "protocol": "node --test canvas-proxy/proxy.test.mjs (1 pass); temporary HTTP loopback server and proxy CLI",
+    "proxyAssertions": [
+      "Allowed preflight",
+      "Untrusted origin rejected",
+      "Undeclared target rejected",
+      "Non-public resolved address rejected before upstream",
+      "Same-origin 307 preserved POST body and synthetic API authorization",
+      "Inbound Cookie and upstream Set-Cookie excluded",
+      "Cross-origin redirect rejected"
+    ],
+    "tls": "WSL2 Linux v24.22.0. unshare --net --mount --propagation private; no default route; ephemeral local SAN test certificate scoped to proxy child process; fixture names resolved inside mount namespace; HTTPS origin returned 200, two SSE chunks delivered separately; wrong-name certificate returned 502; exit 0",
+    "bridge": "node --test doubao-bridge/__tests__/*.test.mjs: 23 pass",
+    "integration": "Desktop managed Bridge private socket: 1 pass; vendor download isolation contracts: 4 pass; temporary fixture and loopback only",
+    "npm": "npm install and audit of isolated canvas-proxy lock: 0 known vulnerabilities; 2 exact production dependencies"
+  },
+  "open": [
+    "Standalone HTTP bridge still has no caller identity for cross-user ownership or operation-bound replay prevention",
+    "Request and response streaming verified; policy for traffic budgets and byte-based enforcement awaits operator approval",
+    "Operator must configure explicitly trusted custom provider and hosted caller origins; final published package has not been verified"
+  ]
+}

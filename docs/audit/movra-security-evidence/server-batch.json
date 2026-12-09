@@ -1,0 +1,94 @@
+{
+  "checks": {
+    "PG TLS": [
+      "trusted 0 TLSv1.3",
+      "untrusted 1 DEPTH_ZERO_SELF_SIGNED_CERT"
+    ],
+    "配置": [
+      "结果：30 通过 / 0 失败"
+    ],
+    "业务 HTTP": [
+      "结果：112 通过 / 0 失败"
+    ],
+    "SQLite 并发": [
+      "结果：114 通过 / 0 失败"
+    ],
+    "PG 并发": [
+      "结果：116 通过 / 0 失败"
+    ],
+    "模型参数": [
+      "11 passed, 0 failed"
+    ],
+    "账本": [
+      "✓ 确认到账后生成额度入账",
+      "✓ 订单保存两类流水引用",
+      "✓ 额度流水按独立单号入账",
+      "✓ 退款同时回收生成额度和积分",
+      "✓ 退款额度流水可追溯"
+    ],
+    "资产及生成": [
+      "PASS reset issuance and hourly budget",
+      "PASS asset references and migration",
+      "PASS normalized multipart forwarding and SQLite charge"
+    ],
+    "生产 CSRF": [
+      "login source contract passed",
+      "register source contract passed"
+    ]
+  },
+  "typecheckExit": 0,
+  "files": {
+    "src/core/asset-ownership.ts": {
+      "before": null,
+      "after": "1d5cbb4b1af08895361b14684a59cb7186b4f3466f7c6f33583f8ffcf48eabaa"
+    },
+    "src/core/gateway.ts": {
+      "before": "e83ce18a90f8f4423f1121b95a13b98783d56fe508ba45f85349d0c6b14b992b",
+      "after": "4d9ff0fea05eccd9dc1dca996b1a62ec42e96e1b739b55b1e83f02acf2b6eed2"
+    },
+    "src/dal/postgres.ts": {
+      "before": "c30651f575404986ab4238539a5a03ab81638aa77e0a262eeb00a9120a47fbf5",
+      "after": "89bbb23ee9b6800ab4d5186de8aa5f23a4aa3db23443d5b8e5c2a5682d9fd6e1"
+    },
+    "src/env.ts": {
+      "before": "2e1db536a8f4e0c96a8cceb1b487240722ceea89d066e6df3fcbb145f31f4b21",
+      "after": "ed27dd2be1621caab7e91939dd91f0c8d04f33a7c5ba077eb22fd4e679b1ce72"
+    },
+    "src/core/csrf.ts": {
+      "before": "496caf648dddeb92105b0daa7f5b0326b115cbe77ab92e78c6d95f8ccb03f3a9",
+      "after": "48936a7ee19db982411ae03c4342b9bb7eb1035bb9382baeeff61d5f6dcecfbb"
+    },
+    "src/modules/auth.ts": {
+      "before": "e2f90407e0fa419311f6bf41f5c8f2b3b752f43b493df87edc890b4be677d522",
+      "after": "fdab1c6adb94f6c17029445ea0b124f719f1014ab1a114302fabffaa78191838"
+    },
+    "src/modules/generate.ts": {
+      "before": "a11fc80a86c1063dc88f498564e129ec5363ed3bf8693f8df6d85c8708115e60",
+      "after": "b8af9e399b18758844e88142419b8eb05def70217a7a43b3cb1d25f32f57fbc2"
+    },
+    "src/modules/assets.ts": {
+      "before": "de064185a721205603279880bae38cc32751a8b44c2dcf5961cd3327d9e1b038",
+      "after": "8291b16ba4d4c17c51dc022900a56717805acd99c09c31bf19679aaca78d5e13"
+    },
+    "src/modules/asset-center.ts": {
+      "before": "b3c8d270cd344a427145b99b231214e88df65310db19c8937c68102c1bceeef7",
+      "after": "34d7c1f6ca6f5a4e3acf500d7c741182e3d293eca6108ade7e89dd7957996718"
+    },
+    "src/modules/agent-skill.ts": {
+      "before": "137e323070457c6458242cb26baf3423640483eaab32874c355c4552934dd580",
+      "after": "164d2250219473e4b026b586ef72e4862deb2cc7479d7f2eeebd9e063fdf989a"
+    },
+    "scripts/db-config-test.mjs": {
+      "before": "bf261d43948f86a97265e45f1d7eab523e6f5a28cbf689c35514047575e876d1",
+      "after": "20a30e608cb76fdab03e01f2560e93f9199253d3b0e4086ad39f0f83449aab21"
+    },
+    "scripts/server-boundaries-test.mjs": {
+      "before": null,
+      "after": "e6626af37762b842af46691dd4ae08d7293832a2947584ee4e169c2c3e721aad"
+    },
+    "scripts/v1-integration-http-test.mjs": {
+      "before": "6f229928036c01648cdb42fa50be6ad0747adf45800d4b5a786196ca05a71cfc",
+      "after": "baf410f69d500d46999ee3af015bf72d8c0899743e03c4e932a633e63ad950e6"
+    }
+  }
+}

@@ -1,0 +1,363 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "application",
+      "name": "Movra Windows x64 directory test build",
+      "version": "0.1.0"
+    }
+  },
+  "components": [
+    {
+      "bom-ref": "app.asar/node_modules/argparse/package.json",
+      "type": "library",
+      "name": "argparse",
+      "version": "2.0.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "800e809f5cdb0a7dec1834e1d2c0a165b1b63c2d6d7b2a97034b8c668de24a8f"
+        }
+      ]
+    },
+    {
+      "bom-ref": "app.asar/node_modules/builder-util-runtime/package.json",
+      "type": "library",
+      "name": "builder-util-runtime",
+      "version": "9.7.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a5aefd7643b47da51c78d230068d71035cac7f660cbeaf2af5ab8953bc79b31d"
+        }
+      ]
+    },
+    {
+      "bom-ref": "app.asar/node_modules/debug/package.json",
+      "type": "library",
+      "name": "debug",
+      "version": "4.4.3",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "85f3f142cda5b1a1ed18f4a5181a6c6b31b07a6d35da48dacc507586924c7ccd"
+        }
+      ]
+    },
+    {
+      "bom-ref": "app.asar/node_modules/electron-updater/package.json",
+      "type": "library",
+      "name": "electron-updater",
+      "version": "6.8.11",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "fbbe992d9241f88283190d42191b9b024d5f3d26f82762c9cf88caaedcecc544"
+        }
+      ]
+    },
+    {
+      "bom-ref": "app.asar/node_modules/fs-extra/package.json",
+      "type": "library",
+      "name": "fs-extra",
+      "version": "10.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8625f8d6674f3dacbdd5ed9fc553d9583234a6403ef90b1612f786b8fad17711"
+        }
+      ]
+    },
+    {
+      "bom-ref": "app.asar/node_modules/graceful-fs/package.json",
+      "type": "library",
+      "name": "graceful-fs",
+      "version": "4.2.12",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "70e67cf93ef6b4e3d183e02556e6ebabfffa780414cdc87e4a408c87026f2944"
+        }
+      ]
+    },
+    {
+      "bom-ref": "app.asar/node_modules/js-yaml/package.json",
+      "type": "library",
+      "name": "js-yaml",
+      "version": "4.3.2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3182f705d6a20d0e85d701e836df6badb81cb47cc4df94caa33f310fe3de4168"
+        }
+      ]
+    },
+    {
+      "bom-ref": "app.asar/node_modules/jsonfile/package.json",
+      "type": "library",
+      "name": "jsonfile",
+      "version": "6.2.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "19b7f70104b503224fc101fc465fb40765b077aa1f996f2d008463689a4fe4e6"
+        }
+      ]
+    },
+    {
+      "bom-ref": "app.asar/node_modules/lazy-val/package.json",
+      "type": "library",
+      "name": "lazy-val",
+      "version": "1.0.5",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a6f4140d0187f32d95545835aca38684e18d0fcfbecb51709b0aaa54decd3c0b"
+        }
+      ]
+    },
+    {
+      "bom-ref": "app.asar/node_modules/lodash.escaperegexp/package.json",
+      "type": "library",
+      "name": "lodash.escaperegexp",
+      "version": "4.1.2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c71b659d3f3f5dfab55d736b6bd17d97f822b13bcf9b1edbce479f8e691e7892"
+        }
+      ]
+    },
+    {
+      "bom-ref": "app.asar/node_modules/lodash.isequal/package.json",
+      "type": "library",
+      "name": "lodash.isequal",
+      "version": "4.5.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6e84ac44b54c17317d096a280e9d0bd72d736e0a0245095cc7c5d72657890406"
+        }
+      ]
+    },
+    {
+      "bom-ref": "app.asar/node_modules/ms/package.json",
+      "type": "library",
+      "name": "ms",
+      "version": "2.1.3",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f983ec581f1dd5a47b7f12b58f97c0b44c4e0cce56cbecc40140031aeef99bdf"
+        }
+      ]
+    },
+    {
+      "bom-ref": "app.asar/node_modules/sax/package.json",
+      "type": "library",
+      "name": "sax",
+      "version": "1.6.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "26df984c41445dbfe2a4981d80660bebc7611e69ab260226b29021a202ee0834"
+        }
+      ]
+    },
+    {
+      "bom-ref": "app.asar/node_modules/semver/package.json",
+      "type": "library",
+      "name": "semver",
+      "version": "7.7.4",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "783e44dd42d6021177385b15de76f71d49d472f79b60ab22ed69f336d5e0f9d9"
+        }
+      ]
+    },
+    {
+      "bom-ref": "app.asar/node_modules/tiny-typed-emitter/package.json",
+      "type": "library",
+      "name": "tiny-typed-emitter",
+      "version": "2.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "eb7f51a4a5a7f41baf54271c726724a047f60d45762d650dc00439a10c37645b"
+        }
+      ]
+    },
+    {
+      "bom-ref": "app.asar/node_modules/universalify/package.json",
+      "type": "library",
+      "name": "universalify",
+      "version": "2.0.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "5b39e9c6305a5ba27c76caf4817244dd1a308b68c7559dfe15471173466cf06e"
+        }
+      ]
+    },
+    {
+      "bom-ref": "app.asar/package.json",
+      "type": "library",
+      "name": "lihuo-desktop",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6bf15f090d6cf7f3865d7c72563d4352206478911cd190eb26fefc7f9fcb2b11"
+        }
+      ]
+    },
+    {
+      "bom-ref": "d3dcompiler_47.dll",
+      "type": "file",
+      "name": "d3dcompiler_47.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f5c95e919b4ffa1ac71049cd45b9f986d2965e6888395ca2806337985334fa56"
+        }
+      ]
+    },
+    {
+      "bom-ref": "dxcompiler.dll",
+      "type": "file",
+      "name": "dxcompiler.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c1b8c03905d2921d91baf7ee84c44195b84b9fc09ee7d1391934dd19d34c1d5c"
+        }
+      ]
+    },
+    {
+      "bom-ref": "electron_wer.dll",
+      "type": "file",
+      "name": "electron_wer.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "0d3c5c17829ae216d0646c66baf236b21502a4b96525405f1bf23b042b660baa"
+        }
+      ]
+    },
+    {
+      "bom-ref": "ffmpeg.dll",
+      "type": "file",
+      "name": "ffmpeg.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "cd214d64bfe65edeee5c6ea292779724f700ae278f21c6d327c117af87202385"
+        }
+      ]
+    },
+    {
+      "bom-ref": "movra.exe",
+      "type": "file",
+      "name": "movra.exe",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b3df0d32a9eb5544ea662ca274f5e42338d668f14408f6b73543f43bab6decbf"
+        }
+      ]
+    },
+    {
+      "bom-ref": "vk_swiftshader.dll",
+      "type": "file",
+      "name": "vk_swiftshader.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "416d8adba8d6b0eb7478c4e91ed92fa34d77e9e3ca380dddc515e61f615cc32a"
+        }
+      ]
+    },
+    {
+      "bom-ref": "vulkan-1.dll",
+      "type": "file",
+      "name": "vulkan-1.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1d5c55c6870e7b293cefcd0105d0aff0b1bbe4a2e64cdc378340c54aa0f310ba"
+        }
+      ]
+    },
+    {
+      "bom-ref": "resources/app.asar",
+      "type": "file",
+      "name": "resources/app.asar",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "266bee1ad17b58ba07b3cccb26d3011a72a280d492f5fb1abb39cb4ae1447e37"
+        }
+      ]
+    },
+    {
+      "bom-ref": "resources/default_app.asar",
+      "type": "file",
+      "name": "resources/default_app.asar",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "eac55d6cfcf4eab7e31a45356567f549ef7eb669e3699226b48a8492ad34f510"
+        }
+      ]
+    },
+    {
+      "bom-ref": "resources/node-runtime/node.exe",
+      "type": "file",
+      "name": "resources/node-runtime/node.exe",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "86fc4785327db5f5c7558dc6156c543b433c313e813a222e088086222ab4afa6"
+        }
+      ]
+    },
+    {
+      "bom-ref": "resources/bridge-deps/playwright-core/package.json",
+      "type": "library",
+      "name": "playwright-core",
+      "version": "1.64.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8aa1c9863fa8dea324e674254158cdc79440f4124ef2d84d38053013541cb7d6"
+        }
+      ]
+    },
+    {
+      "bom-ref": "resources/vendor/ffmpeg/ffmpeg.exe",
+      "type": "file",
+      "name": "resources/vendor/ffmpeg/ffmpeg.exe",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3d65ab9cca95f0b1bba23c03ff52711675b132a1456dd6c75ba379ee89e5a6ed"
+        }
+      ]
+    },
+    {
+      "bom-ref": "resources/vendor/doubao-brain/dbb/package.json",
+      "type": "library",
+      "name": "dbb",
+      "version": "3.0.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4379ae31ac76bd91f6e5e39ee6f78c2a147d50adad120c7436cabc660b2a5451"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,66 @@
+{
+  "verdict": "blocked",
+  "platform": "WSL Ubuntu, chroot with pinned Alpine OCI layers, nginx 1.30.8, uid/gid 101:101, Windows Edge",
+  "ociIndexSha256": "00dd7b9d89a7683b2681184cbaa9535aa98d93d3a138ddd9ad323a16f000e35c",
+  "ociLinuxAmd64ManifestSha256": "f6f29b441b4413a6e053eb91757f5ed58667c082771b5064d30b9d2c35fd7b35",
+  "layerCount": 9,
+  "nginxTemplateSha256": "aa6ed8926bb46424689ea1a4716cb38ed9bc105dd9b0fa9868dc9bfc50b2cfc0",
+  "nginxConfigTest": "passed",
+  "environment": "Loopback listener substituted for listen 3000. Backend target unused, set to closed loopback port. Docker engine was offline. Built from working tree with Vite and explicit empty VITE_LIHUO_SERVER_URL.",
+  "runs": 2,
+  "checksPerRun": 16,
+  "failuresPerRun": 4,
+  "codec": "RuntimeError: Aborted(CompileError: WebAssembly.instantiate(): Compiling or instantiating WebAssembly module violates the following Content Security policy directive because 'unsafe-eval' is not an allowed source of script in the following Content Security Policy directive: \"script-src 'self'\".). Build with -sASSERTIONS for more info.",
+  "nginx": "nginx",
+  "browser": "158.0.4370.61",
+  "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' https:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'",
+  "results": {
+    "built SPA mounts": "pass",
+    "markdown installed and rendered by production loader": "fail",
+    "svg installed and rendered by production loader": "fail",
+    "same-origin worker": "pass",
+    "Blob worker": "fail",
+    "same-origin PNG decode": "pass",
+    "blob PNG decode": "pass",
+    "data PNG decode": "pass",
+    "same-origin WebM decode": "pass",
+    "Blob WebM decode": "pass",
+    "media byte range": "pass",
+    "startup error is redacted": "pass",
+    "runtime config cache disabled": "pass",
+    "shell response headers": "pass",
+    "script policy has no inline eval or broad scheme permission": "pass",
+    "production FFmpeg worker loads packaged Wasm": "fail"
+  },
+  "violations": [
+    {
+      "directive": "script-src-elem",
+      "source": "blob"
+    },
+    {
+      "directive": "script-src-elem",
+      "source": "blob"
+    },
+    {
+      "directive": "worker-src",
+      "source": "blob"
+    }
+  ],
+  "servedAssetsSha256": {
+    "/index.html": "6f6df0bf8fc4e43457ef10b817a6b5e14dfc90cbf2a464a76c6a5a62908d6c6c",
+    "/assets/index-D3pvZB8b.js": "ccda8e8e56dabf99cc10dee13789beb0d6d4ff0c77aba2430195994e0f7d3bbc",
+    "/startup-status.js": "4d8b9d8a98f8140cecef679ecc25d082c09c5c67356923c5160d17c4528a885d",
+    "/assets/ffmpeg-core-CgUfceKH.wasm": "9f57947a5bd530d8f00c5b3f2cb2a3492faa7e5d823315342d6a8656d0a6b7b7",
+    "/assets/ffmpeg-core-CI9Irx9p.js": "67a48f11645f85439f3fde4f2119042c16b374b910206b7a7a24f342e28dcae3",
+    "/assets/worker-B4XGmhbN.js": "310e08151df130a9ace06df00764cf6afd84eae80fb2fc739c5d2536cbe1fed3"
+  },
+  "publicMapFileCount": 0,
+  "pluginRegression": {
+    "pass": 22
+  },
+  "bridgeRegression": {
+    "pass": 1
+  },
+  "releaseGateExit": 1,
+  "windowsSigning": "blocked; isolated Windows publisher and installer acceptance deferred"
+}

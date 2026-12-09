@@ -1,0 +1,2249 @@
+{
+  "evidenceRoot": "C:/Users/qq308/MovraReleaseEvidence",
+  "candidate": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo",
+  "release": "blocked",
+  "findings": {
+    "A03": {
+      "commands": [
+        "node --experimental-sqlite <identity>/multi-instance.mjs <candidate-backend> <evidence>/active-agent",
+        "node --import <tsx-loader-url> frame-check.mjs <evidence>/active-agent",
+        "node --import <tsx-loader-url> budget-test.mjs"
+      ],
+      "logs": [
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/budget-revocation-retest.log",
+          "bytes": 2664,
+          "sha256": "1e0dfbb920cdbf2e21f093b83f67d4e1e030eb3e71088af4d1d9a84392bfe32e"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/budget-revocation-retest.exit",
+          "bytes": 3,
+          "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/frame-check.mjs",
+          "bytes": 1117,
+          "sha256": "79ae0a7ee7c9fed4f6b1e83d1661d09ad7736ab95e75a2d35b110b0db65dfec7"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/frame-before.log",
+          "bytes": 644,
+          "sha256": "80b693e03fc24fdb6e8103a276a6491d2e5a928c97b18d53cdad5a583a8edcc7"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/frame-after.log",
+          "bytes": 256,
+          "sha256": "53ebc41426f9639880a7546c9935a3a0572a3fa80bc58cdbbf91d2115cf3aab6"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/budget-test.mjs",
+          "bytes": 2030,
+          "sha256": "297c63541a06f4d4eaf6f2c0f8d81987d0165cc893dc2e452b22fc54a22293e5"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/budget-test.exit",
+          "bytes": 3,
+          "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/budget-test.log",
+          "bytes": 1702,
+          "sha256": "4c03b46d9578f445f6f23a3ae21bcc274a89fc3443afc57cc9eca634f3cea743"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/agent-suite-final.log",
+          "bytes": 19252,
+          "sha256": "17ad75e856995a3a5f0f8d830d69ce5b64f3900fa0f3d02cd6118c4b7a938650"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/agent-suite-final.exit",
+          "bytes": 3,
+          "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/agent-types.exit",
+          "bytes": 3,
+          "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-identity-1796730215189/multi-instance.mjs",
+          "bytes": 15742,
+          "sha256": "a482ddb6c9bd4f24808530a0bf867986d4408383574433c3df742041e79a52cf"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-identity-1796730215189/old-new-edge.log",
+          "bytes": 813,
+          "sha256": "a9476edf8459e97e2914eaf00918e05d3736b8d186be8d9f6d5398b998e6c32c"
+        }
+      ],
+      "sources": [
+        {
+          "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/canvas-agent/src/canvas/session.ts",
+          "bytes": 30383,
+          "sha256": "33d43264e4c63d63994e06193779c4fb77e180add2e2f7dbccc0bf6a8e9e04f6"
+        },
+        {
+          "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/canvas-agent/src/canvas/session.test.ts",
+          "bytes": 30195,
+          "sha256": "6fd0ec629ec44e92b0aa014615b9c0f2e00d9f91b17683cdc703359c3043e941"
+        },
+        {
+          "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/canvas-agent/src/server/device-binding.ts",
+          "bytes": 1558,
+          "sha256": "ebb3af53ec9e9a7ea51330277597db7165ed4cffc07229205566be36df254538"
+        },
+        {
+          "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/lihuo后端/src/modules/agent-device.ts",
+          "bytes": 8077,
+          "sha256": "fd09a9ff1550dab8b33e572dae85ed2bdd1b75dc9898320efd96fb350253cf8b"
+        }
+      ],
+      "overflowRecovery": [
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/sse-flow-1796731306215/materialized.log",
+          "bytes": 4062,
+          "sha256": "d056ffc9343f39af296bd4f6343b1f94dcfaccc2842b4f272df77fb937ae2b1a"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/sse-flow-1796731306215/files.json",
+          "bytes": 1390,
+          "sha256": "9b1ea1cb588fc1f1ff3c5cb0032e678a7dbdc237a8ad570f3f822a0bbc8db6c4"
+        }
+      ],
+      "oldRelease": [
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/bridge-compat-1796739008070/observed.json",
+          "bytes": 1920,
+          "sha256": "48d5b6efb0483713da62db0d1ea60ea0b6be24583ba166b01deb53dff0eb0a4c"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/bridge-compat-1796739008070/legacy-bridge-sha256.json",
+          "bytes": 2363,
+          "sha256": "fd913b884c9c77bd05e5b72a48f5ae94bcb31457de3e5cb3c46b9c6aa2132b10"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/bridge-compat-1796739008070/retry-result.json",
+          "bytes": 666,
+          "sha256": "343fdb5a3a45aaa6b4a82eb21ba0a8e8164795238ace66e3bac6877c3ffea05b"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/bridge-compat-1796739008070/upgrade-retry.exit",
+          "bytes": 3,
+          "sha256": "f1b2f662800122bed0ff255693df89c4487fbdcf453d3524a42d4ec20c3d9c04"
+        }
+      ],
+      "sameProfileWebMigration": [
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/edge-finish-1796789875553/final-edge.json",
+          "bytes": 264,
+          "sha256": "487b54f8d70ffa5d9d24665c3b7fdb0d2aea1a9e03eca823647e05b9f902019c"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/edge-finish-1796789875553/same-profile-3.log",
+          "bytes": 4891,
+          "sha256": "a37afade0f48b61fff3c00b3f1b6079507783b6b7a72a8daf2175a43e135b604"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/edge-finish-1796789875553/same-profile-3.mjs",
+          "bytes": 15453,
+          "sha256": "0eadafe699d47b27f5fa893d5dde6454227ce52bdc5c3a42bdfb6961796b28f3"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/edge-finish-1796789875553/same-profile-3.exit",
+          "bytes": 3,
+          "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/edge-finish-1796789875553/vite.exit",
+          "bytes": 3,
+          "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/edge-finish-1796789875553/verify-full.log",
+          "bytes": 1200,
+          "sha256": "5a558fd4ec920005d4a6cf2e5af21b5031309566ccc76b1ed688c3111351044d"
+        }
+      ]
+    },
+    "A05": {
+      "commands": [
+        "node --experimental-sqlite verify-sdk.mjs <candidate> <matrix-dir>",
+        "node check-migration.mjs <candidate> <migration-dir>"
+      ],
+      "logs": [
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/sdk-route-1796730790006/verify-sdk.mjs",
+          "bytes": 13604,
+          "sha256": "d6e945253323a297689d3396ef07002ab0c39261ca992ca053fa91f1a389a4f5"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/sdk-route-1796730790006/matrix.log",
+          "bytes": 1528,
+          "sha256": "213cf60c7827b71d1df9b455e29bd26dd8cfef4cce99ba72badeeea274d99ae5"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/sdk-route-1796730790006/matrix/byok.json",
+          "bytes": 420,
+          "sha256": "67e3798eb635ec12d851408630ac5d10c4f83561726ca8d57be528054af08091"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/sdk-route-1796730790006/matrix/matrix.json",
+          "bytes": 2030,
+          "sha256": "5fcebe2bc1390cd15a4c856813a8a9d7e8069a9791e4c933e397768fe5a3c1f8"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/sdk-route-1796730790006/migration.log",
+          "bytes": 1403,
+          "sha256": "eb11ffb2cc2309144bf8ca5fd8ed78d5aa8437d6bdcfc67dcd4aa024dd7aab6e"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/sdk-route-1796730790006/hashes.json",
+          "bytes": 3806,
+          "sha256": "02e4080f2d3e928af2b227d97ebf6842358a7c095fce96691c8acb107169e0ad"
+        }
+      ],
+      "afterMFA": [
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a05-member-1796739485968/member-sdk.log",
+          "bytes": 1800,
+          "sha256": "65981c42d2388904f6d4ecde219ea574ebfebc12e9cd8abcde8b95d138373625"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a05-member-1796739485968/member-sdk.mjs",
+          "bytes": 15765,
+          "sha256": "cc5c27e7a6d2bda54fee71c70bd8c4fce79bf84da6bf60e597ee224de07d96f7"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a05-member-1796739485968/matrix/member-ledger.json",
+          "bytes": 1392,
+          "sha256": "9a6dac818805ca4eecec56e6e49a5044d64f42aaf32a6a7b091edd659e9db48c"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a05-member-1796739485968/hashes.json",
+          "bytes": 3834,
+          "sha256": "38d58e299fcd5a7c47d3bd6ba3f9d1a5c788983641ffc9b721dc259d7f607883"
+        }
+      ]
+    },
+    "A06": {
+      "commands": [
+        "node --experimental-sqlite email-test.mjs <candidate-backend> 34744",
+        "node --experimental-strip-types --experimental-sqlite scripts/commercial-admin-test.mjs"
+      ],
+      "logs": [
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/admin-email-before.log",
+          "bytes": 333,
+          "sha256": "1bfc9e96dc644912ec151b735faab8da479d2add53e8545802882cf13f59446e"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/admin-email-after.log",
+          "bytes": 333,
+          "sha256": "65dbe9f66e972db24bbf887531154d2c6fd5bca5c34a6e22bf4ec1a640d959b0"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/integrated-commercial-admin.log",
+          "bytes": 1633,
+          "sha256": "b94114300d082543c4ce43db44e0d1128f27b1e3fa680e9413cd9492441c3410"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a06-owner-1796730865353/email-test.mjs",
+          "bytes": 6248,
+          "sha256": "d60baf34556e075eadd7b9df13b281aa2fb661ca04a2e85a17fd8889c51eb097"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a06-owner-1796730865353/owner-verifier.log",
+          "bytes": 621,
+          "sha256": "b8651896e4d850034fed7158c526a38f0fb312063b41bf147c9d42ae68710cd5"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a06-owner-1796730865353/grant-postgres.log",
+          "bytes": 263,
+          "sha256": "1ff71bf5dc7075ebc14889163c048673e64f0cb0bdba9eb88efeda8de3940ade"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a06-owner-1796730865353/grant-sqlite.log",
+          "bytes": 257,
+          "sha256": "911e240e13e550cd0d1958a47096e15bce78d4ecdda8ed6dd9ae259e364c3e91"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a06-owner-1796730865353/runtime-inventory-v2.log",
+          "bytes": 427,
+          "sha256": "4462ad7fa04b7c5d770efdbf2ab097db6b7b9ace46a7b512a17dc71c657debce"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a06-owner-1796730865353/evidence-sha256.json",
+          "bytes": 2722,
+          "sha256": "b6ff9e4c82b110285dde8b0e3725d7fd63d1b0b136f460eb177b4f34b3cfa68b"
+        }
+      ],
+      "sources": [
+        {
+          "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/lihuo后端/src/modules/auth.ts",
+          "bytes": 23703,
+          "sha256": "cea8898b0b2cdda2889f76859bb9968896d0503bb7674b79029b0f379ddaa730"
+        }
+      ],
+      "integratedWebAuthn": [
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a06-merge-1796738993773/cli-results.json",
+          "bytes": 153,
+          "sha256": "e459cf659ed4eda5c87ead90c207a262aa1812ca9c0898a9ce2133ac6c6a4016"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a06-merge-1796738993773/integrated-pg.log",
+          "bytes": 805,
+          "sha256": "448abf5c98d406b5c87df4740fa96fd8ee36956503f273effb732f604833cc0d"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a06-merge-1796738993773/integrated-pg.exit",
+          "bytes": 3,
+          "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a06-merge-1796738993773/integrated-sqlite.log",
+          "bytes": 805,
+          "sha256": "aae3fd4586e86bd9da2e2d4bb0fa74d4dcf5ebee276aaa34f2a3ef4de9093c05"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a06-merge-1796738993773/integrated-sqlite.exit",
+          "bytes": 3,
+          "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a06-merge-1796738993773/integration-types.exit",
+          "bytes": 3,
+          "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a06-ui-integration-1796739058611/normal-ui2.mjs",
+          "bytes": 9239,
+          "sha256": "5a4af53a2a622550d6da2d01c56de50096cb7e9e5b13b88e8cf9fda7b3ec0af1"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a06-ui-integration-1796739058611/normal-ui2.log",
+          "bytes": 1261,
+          "sha256": "4650dd9cb157e756e17a4101b3341a1e1fd09ad15e0703eb3573a5ffdb9172d8"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a06-ui-integration-1796739058611/normal-ui2.exit",
+          "bytes": 3,
+          "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a06-ui-integration-1796739058611/final-sha256.json",
+          "bytes": 3249,
+          "sha256": "90d69a3111adb81886951b19b604bbbe847f22a5521e349eb869a5bc62862dd9"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a06-merge-1796738993773/mfa-retest-1796788043921/integrated-files-final.json",
+          "bytes": 6743,
+          "sha256": "1e812dec4c9030d18adc7dd39ef6db79d4b1e06aeb0db6d6283eb8650a83126f"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a06-merge-1796738993773/mfa-retest-1796788043921/barrier-sqlite.log",
+          "bytes": 100,
+          "sha256": "c4cfc83a0408d0ca65ca1bc9b8e99807d16e9e0c65beb4354985f464355ab728"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a06-merge-1796738993773/mfa-retest-1796788043921/barrier-postgres.log",
+          "bytes": 102,
+          "sha256": "2062244daf7def436d5d800aa786cc877389e9316dd538cb95322086e9812bd9"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a06-merge-1796738993773/mfa-retest-1796788043921/v1-final.log",
+          "bytes": 5272,
+          "sha256": "58f047bd5ce2ef839c332345a2fa8d0223b4c13da63ddb056542e9562261ed63"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a06-merge-1796738993773/mfa-retest-1796788043921/v1-final.exit",
+          "bytes": 3,
+          "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+        }
+      ],
+      "commandExamples": [
+        "node --experimental-sqlite scripts/v1-integration-http-test.mjs",
+        "node --experimental-sqlite normal-retry.mjs",
+        "node --experimental-sqlite before-scheduled.mjs",
+        "node --experimental-sqlite after-scheduled.mjs"
+      ],
+      "modelAndPointTransactions": [
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/accounting-barrier/normal-retry.mjs",
+          "bytes": 7091,
+          "sha256": "8c8d58b5bf2b5c2d634e364c795335391da18b22c6471fc15994b9b3c74035af"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/accounting-barrier/normal-retry.log",
+          "bytes": 331,
+          "sha256": "41e544faa9aec8ecabe8329bca180772c44a5e52b03ae2c907653ac3b81bb992"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/accounting-barrier/normal-retry.exit",
+          "bytes": 3,
+          "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/accounting-barrier/before-scheduled.mjs",
+          "bytes": 6686,
+          "sha256": "bc70f701337b89cb0dc83fb4e1f6dcd6175a459dd34fdeb9f56f3e69c44fd053"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/accounting-barrier/before-scheduled.log",
+          "bytes": 182,
+          "sha256": "5c366bd0f7477cb8405e838c2d3d59255a8c199bce7caff8c71d54eb27447035"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/accounting-barrier/before-scheduled.exit",
+          "bytes": 3,
+          "sha256": "f1b2f662800122bed0ff255693df89c4487fbdcf453d3524a42d4ec20c3d9c04"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/accounting-barrier/after-scheduled.mjs",
+          "bytes": 6685,
+          "sha256": "57cdccaa36723661836ede461ade50289b6bb0119922090bb9eb3180cdb2267d"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/accounting-barrier/after-scheduled.log",
+          "bytes": 182,
+          "sha256": "ad239e68635fce61e99f6258af00e3a24d9bd4ae6a7cfbf391ecccef75b4e715"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/accounting-barrier/after-scheduled.exit",
+          "bytes": 3,
+          "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/accounting-barrier/tsc.exit",
+          "bytes": 3,
+          "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/prepare-barrier-tests.py",
+          "bytes": 3202,
+          "sha256": "173e8db4011de254ff8da4b9c7a766726f63cfb96fb8eaef3386af4e3a82d504"
+        },
+        {
+          "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/lihuo后端/src/modules/models.ts",
+          "bytes": 8800,
+          "sha256": "cdf7fa7e8815f9a4175a653208523ba3f85efd615cfb11671be5a1a94a0445b6"
+        },
+        {
+          "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/lihuo后端/src/modules/points.ts",
+          "bytes": 6709,
+          "sha256": "3f44d63c719b5c8cf9a4f151eb1419980d754ef73ade393ae59ca64318e6adc8"
+        }
+      ],
+      "manualReviewAndChannel": [
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/manual-review/before.mjs",
+          "bytes": 7452,
+          "sha256": "7a24be50840215cfdc40f60effc20d4dab1c0d0f2dc4213a828d1ea961f982df"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/manual-review/before.log",
+          "bytes": 223,
+          "sha256": "c4a43c22fffa6b5fddaa02fc0cd56825c83c712c5448d7c581700f51ea553b66"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/manual-review/before.exit",
+          "bytes": 3,
+          "sha256": "f1b2f662800122bed0ff255693df89c4487fbdcf453d3524a42d4ec20c3d9c04"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/manual-review/after.mjs",
+          "bytes": 7451,
+          "sha256": "316569576010570acae732c82ffef5a23993e6f7ef4a2d604edb33a6e0862e72"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/manual-review/after.log",
+          "bytes": 223,
+          "sha256": "b1e003186de8678867e54abb4be21b3bfc89dca74b6374b802a802f69d36c317"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/manual-review/after.exit",
+          "bytes": 3,
+          "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/manual-review/normal.mjs",
+          "bytes": 7327,
+          "sha256": "80fe74f2e4357a5ede7be8be84fb496fa98de85aefead581e03fc1bb11a9cc9a"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/manual-review/normal.log",
+          "bytes": 366,
+          "sha256": "ba414c66426276d46dec2d5fb8ac27411946ff2ee33576a0b20ea9fc1f7e0f42"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/manual-review/normal.exit",
+          "bytes": 3,
+          "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/manual-review/types.exit",
+          "bytes": 3,
+          "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/manual-review/types.log",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ],
+      "pointOrder": [
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/point-shop-current-1796790636414/artifacts.json",
+          "bytes": 1576,
+          "sha256": "d3467598348afdd80398978824eaa1c8d9e5599a1aa857cbcd96f737656d49d9"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/point-shop-current-1796790636414/inputs.json",
+          "bytes": 860,
+          "sha256": "285d5d5f5cfacec7ba71808255ee30ef51dd3fa94a7a9a6f9923ab3a48804eb1"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/point-shop-current-1796790636414/typecheck.log",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/point-shop-current-1796790636414/typecheck.exit",
+          "bytes": 3,
+          "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/point-shop-current-1796790636414/manual-http.mjs",
+          "bytes": 6823,
+          "sha256": "6d2c814f764369547d79b96bf443c82c0b575582ba4e86920c81ceb0dbdccfad"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/point-shop-current-1796790636414/manual-http.log",
+          "bytes": 339,
+          "sha256": "b7ca8632d49164eb11d771f32c0f245f6dc916da4f360984e59e17d505937833"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/point-shop-current-1796790636414/manual-http.exit",
+          "bytes": 3,
+          "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/point-shop-current-1796790636414/paid-credit.log",
+          "bytes": 192,
+          "sha256": "38faba4af959b9112749b763fa822e3ac526ac99aa78eaff5c500b34c472a204"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/point-shop-current-1796790636414/paid-credit.exit",
+          "bytes": 3,
+          "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+        }
+      ],
+      "commercial": [
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/commercial-mfa-1796739604410/final-1796789887561/commercial-final.json",
+          "bytes": 3286,
+          "sha256": "cb12f5e79bc64aac0803bcc5e5a31030a2c1fe0f846a12a7f977244929b150f7"
+        }
+      ]
+    },
+    "A11": {
+      "commands": [
+        "python -X utf8 inventory.py",
+        "node --experimental-sqlite legacy.mjs"
+      ],
+      "logs": [
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/inventory.py",
+          "bytes": 1906,
+          "sha256": "e3afc3cbd849237bd4cb2d54f702329acbc8c324cab9870c5dc3e6e004a74263"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/inventory.json",
+          "bytes": 3468,
+          "sha256": "dbf7c4dc417ce1762853e7b6af2f14c804848c363eac10b6775b91ec624c2ee7"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/legacy.mjs",
+          "bytes": 14266,
+          "sha256": "70a3ea0ca7e64f71feb2f9fef032265b292b6e87a11466754e9211b89b236a28"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/legacy.log",
+          "bytes": 2153,
+          "sha256": "f1b995bd8a1df7ad28f9e3ae0b6b4c93939d5fb92b327bf42ac11a6448770303"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/legacy.exit",
+          "bytes": 3,
+          "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+        }
+      ],
+      "sources": [
+        {
+          "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/lihuo后端/src/modules/agent-skill.ts",
+          "bytes": 22395,
+          "sha256": "235038cb7e149a530fb6a5bbcbad93fd5bfee4817a699992512c0016b667193c"
+        },
+        {
+          "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/lihuo后端/src/core/movra-agent-model.ts",
+          "bytes": 8843,
+          "sha256": "417170cf7a4f11511f9b839b8f7f5c9d329361f7d4a910db1db25b83f5d7a86b"
+        },
+        {
+          "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/lihuo后端/src/modules/billing.ts",
+          "bytes": 23620,
+          "sha256": "169da746a3e588a72bee03793790bb569b5c9e2e88f26819936d837fd180ffb9"
+        },
+        {
+          "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/lihuo后端/src/modules/tasks.ts",
+          "bytes": 71881,
+          "sha256": "1bdd6529135d476b9f1ab3d59fcf065087c5c17df9462fc8a0491ad4c4d69420"
+        },
+        {
+          "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/docs/audit/A11_计费调用链.md",
+          "bytes": 7394,
+          "sha256": "346af82e90836a2c579af88d3b1f2102b1000030ab6e89ea7c4134b857440971"
+        }
+      ],
+      "afterMFA": [
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a06-merge-1796738993773/mfa-retest-1796788043921/legacy-final.log",
+          "bytes": 2153,
+          "sha256": "f1b995bd8a1df7ad28f9e3ae0b6b4c93939d5fb92b327bf42ac11a6448770303"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a06-merge-1796738993773/mfa-retest-1796788043921/legacy-final.exit",
+          "bytes": 3,
+          "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a06-merge-1796738993773/mfa-retest-1796788043921/integrated-files-final.json",
+          "bytes": 6743,
+          "sha256": "1e812dec4c9030d18adc7dd39ef6db79d4b1e06aeb0db6d6283eb8650a83126f"
+        }
+      ]
+    },
+    "A12": {
+      "commands": [
+        "node --experimental-strip-types --experimental-sqlite scripts/concurrency-test.mjs",
+        "TEST_PG_PORT=56936 node --experimental-strip-types --experimental-sqlite scripts/concurrency-test.mjs --driver postgres"
+      ],
+      "logs": [
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/concurrency.log",
+          "bytes": 5121,
+          "sha256": "a651e383cf82a0f2fc434da81e322b9f685297540f3acdfb2ae394442f9cfe5b"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/pg-concurrency.log",
+          "bytes": 5204,
+          "sha256": "08716ba5db315ae259b934a1f0d57e0a804c80bfc96c77ce0443b42ccedf65c3"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/concurrency.exit",
+          "bytes": 3,
+          "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/pg-concurrency.exit",
+          "bytes": 3,
+          "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/quota-recovery-1796730821549/unavailable.mjs",
+          "bytes": 973,
+          "sha256": "21ef75e534ebb663661e4d706182778626bf27ad8e3ff53167da4190b3a8fbaf"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/quota-recovery-1796730821549/unavailable.log",
+          "bytes": 412,
+          "sha256": "65ccce6ffe3807553ff9287bda7471ce20d9965f6039922df47cca046b2c0d26"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/quota-recovery-1796730821549/checksums.json",
+          "bytes": 1742,
+          "sha256": "9039e5dcdde8555a2e71cffad644f4f0afaa7922bd827c173e47d1f4bccad1cd"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/quota-recovery-1796730821549/docker-status.txt",
+          "bytes": 3,
+          "sha256": "f1b2f662800122bed0ff255693df89c4487fbdcf453d3524a42d4ec20c3d9c04"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/quota-recovery-1796730821549/wsl-status.txt",
+          "bytes": 19,
+          "sha256": "85dde1b30d6f25ea651f04bd72fd2bfd6eea28bfc3c7bc3892826666acc05166"
+        }
+      ],
+      "runtime": [
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/redis-runtime-census.json",
+          "bytes": 366,
+          "sha256": "58f5d4eae5fa65ec9218ef6f9acffab8df19ad1f178520fe85bb7ec249781f6c"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/wsl-current.json",
+          "bytes": 117,
+          "sha256": "96f7ae62700b0ca141b46ae7b7bafd6bb7e82a54283d6b345fad79be289a5f96"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/docker-current.json",
+          "bytes": 268,
+          "sha256": "79003ce99b5d3ea87c448ca1352802c6d5377f16fcf4caf402a06896bb0a663b"
+        }
+      ],
+      "windowsAOFRestart": [
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/redis-persistence/exercise.py",
+          "sha256": "8fb817b60218c514ce5ab772789d9a8b0bbe813b87b60de29906077f2fce7494",
+          "bytes": 1567
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/redis-persistence/exercise.mjs",
+          "sha256": "73ffbf7abd3cb2c16f101e81b6e39b811d345a9f4413a02900f3ac0432ec3bee",
+          "bytes": 950
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/redis-persistence/http.py",
+          "sha256": "86f8516dad560f15de126a71ef2390271302553aa4c3a190eb65d8f20067061d",
+          "bytes": 1615
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/redis-persistence/http.mjs",
+          "sha256": "7da2c5dea2d51acd54190c6243356c1e1342a9b32660d0f8c2c8855caa578925",
+          "bytes": 1064
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/redis-persistence/terminate.py",
+          "sha256": "e8257c271c32ea50e24004ce3f1c7661c91d44750ce6bbbfbe6cab45f3de3af0",
+          "bytes": 1614
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/redis-persistence/release.json",
+          "sha256": "8fb7a2c398babba17351493d691988ad278a2710848f7e14ec2a5ddf29d0c95a",
+          "bytes": 345
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/redis-persistence/api-runtime.zip",
+          "sha256": "ec629971d76756dd040204297f1a92f43848e7a5f4862d39426beeafcca2a2a9",
+          "bytes": 11495939
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/redis-persistence/bin/redis-server.exe",
+          "sha256": "853e6c37486b6d863c229120ab40e0e054e71d84b26fff6b14f4e0200649dd61",
+          "bytes": 4403596
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/redis-persistence/actual-1796791425775655800/recover-redis.log",
+          "sha256": "d1f08037a1874297f3e5f8c74732dd0de086c0681344f81b257949c03dc47ef2",
+          "bytes": 1927
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/redis-persistence/actual-1796791425775655800/recover.log",
+          "sha256": "17a5257b27da11a354f0a5dee51cf1a650cb47932d8cba9b707a6892d9ef819e",
+          "bytes": 194
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/redis-persistence/actual-1796791425775655800/sha256.json",
+          "sha256": "0c611bb68f79066c3f75c678134f1b65588c94886e7dfc9028fbbb11e47d23c0",
+          "bytes": 695
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/redis-persistence/actual-1796791425775655800/write-redis.log",
+          "sha256": "25a3c6c559dcffcff55ec22046aedb25a95731b5a5a6ebe8b956e204a5f1d056",
+          "bytes": 1324
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/redis-persistence/actual-1796791425775655800/write.log",
+          "sha256": "160759dd6adeb3971d4f4a519098fbe41657d08f9245151e5fff6a942ef257ea",
+          "bytes": 97
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/redis-persistence/actual-1796791451278919300/recover-redis.log",
+          "sha256": "e51688cc7c96764f6ceeeb49fcc19dea80f0ff118937da7eab3a0baac0619d5d",
+          "bytes": 1927
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/redis-persistence/actual-1796791451278919300/recover.log",
+          "sha256": "b83a1364949ab5adf5df5c1875cbdcf6ac75487d5b036579b137de9f011b8e4e",
+          "bytes": 369
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/redis-persistence/actual-1796791451278919300/sha256.json",
+          "sha256": "58f69de1e550e7e84b8b526739540b611878f24fa6506de75d5623cfb370ad75",
+          "bytes": 695
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/redis-persistence/actual-1796791451278919300/write-redis.log",
+          "sha256": "26a351fc4bbfebe60e0a8e19faf30c574cba20f715e648148691701ffef54933",
+          "bytes": 1340
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/redis-persistence/actual-1796791451278919300/write.log",
+          "sha256": "37b5d72aa88945877d2b872e0289178bb10874b53fdec523fc12dda151501f3c",
+          "bytes": 369
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/redis-persistence/actual-1796791505923584600/recover-redis.log",
+          "sha256": "8bd37e9650d867770b6c297600764e0a30b8bcf2f7d2efe09f21ed08a935410e",
+          "bytes": 1927
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/redis-persistence/actual-1796791505923584600/recover.log",
+          "sha256": "17a5257b27da11a354f0a5dee51cf1a650cb47932d8cba9b707a6892d9ef819e",
+          "bytes": 194
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/redis-persistence/actual-1796791505923584600/sha256.json",
+          "sha256": "4ce1eb5d93aec5fa7760c47bb5964605e648bf9f9a007be88b2eabaa7c41c995",
+          "bytes": 695
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/redis-persistence/actual-1796791505923584600/write-redis.log",
+          "sha256": "3c40d8461c12179858ef900c49a3e435e68ab8f39a888f16c67061ab2ffeb839",
+          "bytes": 1126
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/redis-persistence/actual-1796791505923584600/write.log",
+          "sha256": "160759dd6adeb3971d4f4a519098fbe41657d08f9245151e5fff6a942ef257ea",
+          "bytes": 97
+        }
+      ]
+    },
+    "A17": {
+      "commands": [
+        "node --test doubao-bridge/__tests__/*.test.mjs doubao-bridge/tests/download-isolation.test.mjs"
+      ],
+      "logs": [
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/bridge-normal.log",
+          "bytes": 2357,
+          "sha256": "92642c9b2787c5627404637c7b051d6e2f242320c970126b9e047683e08b1e21"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-identity-1796730215189/bridge-history.log",
+          "bytes": 22,
+          "sha256": "e2e8fdbaed8bb52df8812ea241325a3d5942ac15fb01dbdaec6264d5df61f148"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-identity-1796730215189/A17-history.json",
+          "bytes": 2825,
+          "sha256": "df101bca79b3550527d41d319561eb27d00adf8ff5dfaa5c38e2b54d93e71035"
+        }
+      ],
+      "sources": [
+        {
+          "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/docs/audit/A17_Bridge归属与隔离.md",
+          "bytes": 8650,
+          "sha256": "4456e5b3c62e531b6bc429e0d3d7ece447c921735d6e47721a98d90aba4a13fa"
+        },
+        {
+          "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/doubao-bridge/server.mjs",
+          "bytes": 118505,
+          "sha256": "f6f36f6d711655a669339faeaed2ca91d00b747aa262d6f4b29d86314ffc1eaf"
+        },
+        {
+          "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/web/src/services/api/doubao-bridge.ts",
+          "bytes": 19303,
+          "sha256": "d5e6fed2669e664079abd49aea8b67d660bae928bdde875523c7496d11f535bf"
+        }
+      ],
+      "freeRegistration": [
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a17-server-1796790787956/backend-files.json",
+          "bytes": 704,
+          "sha256": "7c7d0148a362fb81c23f2ba9985cb670eac56fde6711b08d934bdf731cd1abaa"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a17-server-1796790787956/bridge-service-final.mjs",
+          "bytes": 7572,
+          "sha256": "70bf45be7d50d01e9e0028dfc9ba45f1e3931687104c24df470a3c500b11f195"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a17-server-1796790787956/bridge-pg.mjs",
+          "bytes": 8008,
+          "sha256": "f49b9646eb211501ac8aa7bebbd430bca4081a5b3797a66b1659c27597c5bbb5"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a17-server-1796790787956/service-final.log",
+          "bytes": 1069,
+          "sha256": "e3d991fe6e420266e1ed52a86693d5d8f3d36cc7ba90e16592a86c8eedfee99f"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a17-server-1796790787956/pg.log",
+          "bytes": 1070,
+          "sha256": "7996d6bb68338aabe4e0fcd9091e0ac03102ca3d378cd76fcaa1123ba0826c8d"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a17-server-1796790787956/merged-final.log",
+          "bytes": 1070,
+          "sha256": "26f564b10bfd36b2cb90ca0a4f3a527b25af626229ba2ed59a34c7eb41e7c155"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a17-server-1796790787956/merged-types.exit",
+          "bytes": 3,
+          "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+        }
+      ],
+      "bridgeIntegration": [
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a17-bridge-transport-1796791595258/integration.json",
+          "bytes": 1529,
+          "sha256": "68f38ea31979e66e21265fa831fb6e23168ec199d14e8db71ba2c9e77ed529ba"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a17-bridge-transport-1796791595258/sha256.json",
+          "bytes": 4914,
+          "sha256": "eaddaf0fc0a56301c6c33b8361213e1ca0000e13a2eba91a6c131b1d44414ea1"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a17-bridge-transport-1796791595258/transport3.mjs",
+          "bytes": 6123,
+          "sha256": "dd094427dd7d6fe01db953a9d41bfe395e1f31e1682f2bd571f0b7d3c6389115"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a17-bridge-transport-1796791595258/integrated-transport.log",
+          "bytes": 776,
+          "sha256": "3e580385cd70aa81b86e0e32f87f09ebff981e96c74dfea6a3340ae56d79b070"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a17-bridge-transport-1796791595258/integrated-transport.exit",
+          "bytes": 3,
+          "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a17-bridge-transport-1796791595258/integrated-suite.log",
+          "bytes": 2360,
+          "sha256": "4d6dfc10ff67389d8ee76ba460ca7fcf4834459197229a482435b051028d2302"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a17-bridge-transport-1796791595258/integrated-suite.exit",
+          "bytes": 3,
+          "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+        }
+      ],
+      "webIntegration": [
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a17-web-current-1796791521663/integrated-eight.json",
+          "bytes": 1812,
+          "sha256": "ee535daf70a68c2aa6f637b10df43b4ae1076987229399e650efca5bcaedb84a"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a17-web-current-1796791521663/final-tests.txt",
+          "bytes": 1025,
+          "sha256": "6765d5c9839be8c4d39ec80983b061a707c3671cbd053f4142fbca105b0b1154"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a17-web-current-1796791521663/final-types.exit",
+          "bytes": 3,
+          "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a17-web-current-1796791521663/integrated-build.exit",
+          "bytes": 3,
+          "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a17-web-current-1796791521663/integrated-build.log",
+          "bytes": 15815,
+          "sha256": "c1d80505546cd7b8ff5942930df2ea21c7acc9957fde4d375e1347cba631a9c6"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a17-web-current-1796791521663/final-build.log",
+          "bytes": 15745,
+          "sha256": "2c840ee354bac87d28420ab550a0b6a697eae1e4bb9e3a0426ecd774c1544c19"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a17-web-current-1796791521663/final-build.exit",
+          "bytes": 3,
+          "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a17-web-current-1796791521663/browser4.log",
+          "bytes": 924,
+          "sha256": "651016c6cf5f0376e3763d480c5b0985519a9fbc43dbc1297485807a9191779e"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a17-web-current-1796791521663/browser4.mjs",
+          "bytes": 9488,
+          "sha256": "738d5161da96274872b147397b25c2b0b93b95776a990256e088eb7b3747bd45"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a17-web-current-1796791521663/browser4.exit",
+          "bytes": 3,
+          "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a17-web-current-1796791521663/final-assets.json",
+          "bytes": 236145,
+          "sha256": "88c4d0881a58a94714c53fa11b332878a03c605be78bc6239924c275e5a6cfcf"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a17-web-current-1796791521663/release-tests.txt",
+          "bytes": 1025,
+          "sha256": "3a707076cac458caacc91a78b1661d522c988e38fa542435b2db48b973b4f47b"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a17-web-current-1796791521663/release-types.log",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a17-web-current-1796791521663/release-types.exit",
+          "bytes": 3,
+          "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/a17-web-current-1796791521663/final-api-root-url.sha256",
+          "bytes": 66,
+          "sha256": "a3001e08f1ff392cae4546a5275d685dd72095238412a942f18ca2a94f94a06c"
+        }
+      ],
+      "currentImplementation": [
+        {
+          "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/lihuo后端/src/modules/bridge-tasks.ts",
+          "bytes": 13411,
+          "sha256": "bd239834416deed19a25079e3f4f0a393039cf285304a6774cdd3bfc9fbfe070"
+        },
+        {
+          "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/lihuo后端/src/dal/migrations/postgres/0018_bridge_task_bindings.sql",
+          "bytes": 1167,
+          "sha256": "b0a75af4be9316e3f155d158017aeb984f03e48266c5c28cb48101a6fadef77e"
+        },
+        {
+          "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/lihuo后端/src/modules/tasks.ts",
+          "bytes": 72076,
+          "sha256": "12101fa6791fd34f6ca4481c2117fcda0ce63f795c73ec68527ed4025a530f63"
+        },
+        {
+          "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/lihuo后端/src/modules/agent-device.ts",
+          "bytes": 8469,
+          "sha256": "1f703d7529b12c89b108c1e8cbd8883f4bb2b1406b945b5bea20bc1ab98a30e1"
+        },
+        {
+          "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/lihuo后端/src/db.ts",
+          "bytes": 61501,
+          "sha256": "b9d80725923e57f88a79781f455c2df8806b73485ddc221a346fdb4310baa4d1"
+        },
+        {
+          "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/lihuo后端/src/modules/admin.ts",
+          "bytes": 45509,
+          "sha256": "16a7831c4965ec5496a8007b9a39f21735cad65c975764a76bae1ce6bb980928"
+        },
+        {
+          "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/doubao-bridge/lib/task-authority.mjs",
+          "bytes": 3195,
+          "sha256": "1bc8e90e56f496fc9c9b5b26ad52140a57c8c98f1d8432f4840c1d8b0680b6cc"
+        },
+        {
+          "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/doubao-bridge/lib/video-upgrade.mjs",
+          "bytes": 22650,
+          "sha256": "ab7c8cb1a0c4b801b6b9bc4a422734756552bfd17c0ff32314c13c06b2c378ed"
+        },
+        {
+          "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/doubao-bridge/server.mjs",
+          "bytes": 124758,
+          "sha256": "94613974cf66c65d4ac1cd2d846855cd44faeab005e9c39bfaf2822226fb6f09"
+        },
+        {
+          "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/doubao-bridge/run-doubao.mjs",
+          "bytes": 131985,
+          "sha256": "4b58e7b49e9868cf41e5dc9cfbbd76a7a08e36c417558418e6f35bc14870c2f2"
+        },
+        {
+          "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/scripts/serve.mjs",
+          "bytes": 8358,
+          "sha256": "286b8aa7a5fce1c2e6a1bfe482880c525697f4322c5c9f2fcb613a447c03d7b8"
+        },
+        {
+          "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/doubao-bridge/__tests__/conversation-lifecycle.test.mjs",
+          "bytes": 10584,
+          "sha256": "7a4ae9921350d5b8ed09ca0d8242b8a24e4136d65a51a163e0a5a566525c381c"
+        },
+        {
+          "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/doubao-bridge/__tests__/video-upgrade.test.mjs",
+          "bytes": 8320,
+          "sha256": "be91d71f861a312e658466d6d295d28d47ffb95a038927a89fcd0e32359efcd1"
+        },
+        {
+          "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/web/src/stores/use-auth-store.ts",
+          "bytes": 3906,
+          "sha256": "4f9c93b2162fd718fabd711e8e1d228f035c8389a23d02abd8209a65cae062c2"
+        },
+        {
+          "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/web/src/stores/use-bridge-project.ts",
+          "bytes": 228,
+          "sha256": "76cd568a6de8065e0f50319e3202021d30ad3adfb10b31bb4a44d299a9804543"
+        },
+        {
+          "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/web/src/lib/studio/stage5_3_3.test.ts",
+          "bytes": 23511,
+          "sha256": "cad4a07a446f262ba46e783daf317e9a0f183feb356dbfea66699999de5ea31d"
+        },
+        {
+          "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/web/src/pages/canvas/use-video-upgrade.tsx",
+          "bytes": 8347,
+          "sha256": "6df6acc47850e30f48073205645f42f1977d7614acefb4d8c2ab349291732ab7"
+        },
+        {
+          "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/web/src/pages/doubao/index.tsx",
+          "bytes": 32600,
+          "sha256": "2dbca2a31ac7e230244ae9513247d49677372c30e64fc004a28bc823e4e3185d"
+        },
+        {
+          "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/web/src/services/api/doubao-bridge-adapter.ts",
+          "bytes": 11991,
+          "sha256": "543de9aa386936b3f13868eb7ba7af424cb38f7d38efb550e465fe1927bef216"
+        },
+        {
+          "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/web/src/services/api/doubao-bridge.ts",
+          "bytes": 24202,
+          "sha256": "3b861c293247a960c80361b2b535f14a57693bc68ba1f79191492aaae1c9c716"
+        },
+        {
+          "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/web/src/services/api/video-core.ts",
+          "bytes": 42033,
+          "sha256": "6fcd3dd86813efec2f3ab2b2556b9b14deb7c238ac94905731fad18c1412fc8c"
+        }
+      ]
+    },
+    "A08/A19/A20": {
+      "finalImage": null,
+      "archivedImage": {
+        "state": "prior archive only",
+        "iid": "sha256:2640033c8a1b747f7c0385132f958da1b653e3ba26c66bf43d1483dcec725ced",
+        "tarSha256": "b3eb21bf4200376c2c36a7659cb0ec98c07147bce23694077d169a6d28f30c08",
+        "manifest": "sha256:640c4a3b547a6e8c5e61de324442bf27a1aed4cfcae4e562f160d2e6eb71e575",
+        "config": "sha256:b05078d6b55be06594630b3ebd782fcdd2b040d98df6cf112712ea9c6be90fbe",
+        "platform": {
+          "architecture": "amd64",
+          "os": "linux"
+        },
+        "user": "101:101",
+        "scanCodes": [
+          0,
+          0
+        ],
+        "trivySha256": "74620b113b62939febd6c6665a211edec41ad9692d5685ec19c474eef3c161a6",
+        "dbMetadata": {
+          "Version": 2,
+          "NextUpdate": "2026-12-08T07:04:39.731363155Z",
+          "UpdatedAt": "2026-12-07T07:04:39.731363656Z",
+          "DownloadedAt": "0001-01-01T00:00:00Z"
+        },
+        "vulnerabilityCount": 0,
+        "scanSha256": "28c045f7cbf2a62bedeff989bee01fb7eb65c49ae1dfc88579ec08ced03b656a",
+        "sbomSha256": "5331c02efc848bbee2a9da0520e10526e9413818f4355392ebf848c009a92451"
+      },
+      "logs": [
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/release-a19-1796730212229/archived-image-vuln-command.json",
+          "bytes": 679,
+          "sha256": "0fa386e18201a2d624d73379db31d773b2a7c2f11a0c6607c15f704c1eebb74d"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/release-a19-1796730212229/archived-image-sbom-command.json",
+          "bytes": 617,
+          "sha256": "dd206d9b2486bf87c798bff5eed4ebb432f23bd8f98272583e26061db99c42c3"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/release-a19-1796730212229/archived-vuln.json",
+          "bytes": 178678,
+          "sha256": "28c045f7cbf2a62bedeff989bee01fb7eb65c49ae1dfc88579ec08ced03b656a"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/release-a19-1796730212229/archived-sbom.cdx.json",
+          "bytes": 137467,
+          "sha256": "5331c02efc848bbee2a9da0520e10526e9413818f4355392ebf848c009a92451"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/release-a19-1796730212229/all-original-refs.json",
+          "bytes": 1177,
+          "sha256": "9476650f5db6411b73f4a1042301f9704aaa175bc0471bef950c4cc7c5572363"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/release-a19-1796730212229/all-original-paths.json",
+          "bytes": 810,
+          "sha256": "ff7e213ca9f66be6f17ef4bd112f213ea411d3595db363337f265508d916a469"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/release-a19-1796730212229/candidate-refs.json",
+          "bytes": 1206,
+          "sha256": "43e9a275a659d696df3fe4d5c3b57e83efec13662bf0b89f252d6c9f6707812f"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/release-a19-1796730212229/candidate-paths.json",
+          "bytes": 845,
+          "sha256": "1425de6bad9c3fff61d0087090d69b891840f55e2c9ca4cd41df9479f8f7f0ea"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/release-a19-1796730212229/docker-1.44.json",
+          "bytes": 244,
+          "sha256": "8361d736ce538f4c07efd0616b894657fba83b8a7804f3f21bbdbba23f873b8f"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/release-a19-1796730212229/ci-preflight-command.json",
+          "bytes": 251,
+          "sha256": "38e5b559cb3fd48e7d8c11c05253f0cf3385451f9da0e6aa791b4d14f0c6eabb"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/release-a19-1796730212229/ci-preflight.out",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/history-review.log",
+          "bytes": 213,
+          "sha256": "0d9fe627dd07a9220b408d6c7757c0c6104c16dc92abe79930a0c9906efb9a4b"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/all-original-history-reviewed.json",
+          "bytes": 18758,
+          "sha256": "744665787412209e561a6a6dc560355022cbf5c0dc4f2fb11871afea6b67858a"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/candidate-history-reviewed.json",
+          "bytes": 9166,
+          "sha256": "87fe018b1b5272e9ba061f955a61068e732f56013de83cda0108ef5fbbc8ac34"
+        }
+      ],
+      "lockfileCoverage": [
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/current-locks/summary.json",
+          "bytes": 5501,
+          "sha256": "0739a018d95c674a93c2cbba013f6cec779589de262556e647773979041a3c5a"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/current-sca.py",
+          "bytes": 1820,
+          "sha256": "2d0d82e2d72fb95140edb15c998668bf7929b5a77c223bd22008b17b200bff4d"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/current-sca.log",
+          "bytes": 1247,
+          "sha256": "96c91c9ec1c1ad4e902a68e026d4b9164dfc658ac8a2b817530ed50efdb2a57b"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/backend-mfa-lock-audit.json",
+          "bytes": 1140,
+          "sha256": "3dc1ffcac06b0f8e4096ff186ab33973f6f41c622446dd4144cc1c5a0a522777"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/backend-mfa-lock-audit.exit",
+          "bytes": 3,
+          "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/prove-ci-lock.py",
+          "bytes": 1758,
+          "sha256": "d879708e97c3cdc537f1b04708566ec92e6e0eac8009fdf567bae97ef4afb142"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/lock-gate.json",
+          "bytes": 170,
+          "sha256": "a49488f3e97bea80e4567f6599827b46f1f8e8ea90680af33e2e872e13c753e5"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/workflow-lock-step.sh",
+          "bytes": 385,
+          "sha256": "92950f6184f55ddc4ece7d48cf078f1f525b378f219436ede0b8ac649981ecdb"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/worktree-lock-step.log",
+          "bytes": 200,
+          "sha256": "39e2d85be4700a673abcb0657d5d02f81d0f11b2f98770696ee4d8716bbf8069"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/complete-input-lock-step.log",
+          "bytes": 4054,
+          "sha256": "1c4d26d0cb58a815cbca6600853f284d63a1d87290b86a75b9ea9f17fa9f25ad"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/not-a-checkout-lock-step.log",
+          "bytes": 69,
+          "sha256": "d2b35cacadc66b7fad8dedd1be5244e17150a6625978c9330f831bd7a9cd6b1e"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/engine-retry-dec9.err",
+          "bytes": 224,
+          "sha256": "e9133cf10b02b0b91c8b119848513db0ac541e7c3c19681266939e4b9952f7cc"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/all-original-history-context.json",
+          "bytes": 16843,
+          "sha256": "3b686b11944145440433d4ba6d252c0b6f9bd64a05dc471e1da4402ec3a9388d"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/candidate-history-context.json",
+          "bytes": 7689,
+          "sha256": "44d0980d68d3fbd574e8973eaa25b23403abdae655d0b61520194ea5af07788e"
+        }
+      ],
+      "additionalLockfiles": [
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/extra-locks/docs/audit.log",
+          "bytes": 56,
+          "sha256": "e3623699e9aa69b37f9b088846ba847a217938b2c4000c7cf4f60a39a75a6ae0"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/extra-locks/docs/audit.exit",
+          "bytes": 3,
+          "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/extra-locks/docs/bun.lock",
+          "bytes": 124556,
+          "sha256": "0bad43e1e9c14161aa08cb879221f5869cdc1b57e16d9c438a8d21c7e9156d75"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/extra-locks/web/audit.log",
+          "bytes": 30,
+          "sha256": "e848a774cfe41c80f0245bd75dfe95c115845314f356bc969297bf7dbb9f5902"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/extra-locks/web/audit.exit",
+          "bytes": 3,
+          "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/extra-locks/web/bun.lock",
+          "bytes": 252260,
+          "sha256": "ec2e998be596c4c33e066733d64176a117a33d43a1558d8f402d1591e33870e6"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/extra-locks/canvas-agent/audit.log",
+          "bytes": 56,
+          "sha256": "e3623699e9aa69b37f9b088846ba847a217938b2c4000c7cf4f60a39a75a6ae0"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/extra-locks/canvas-agent/audit.exit",
+          "bytes": 3,
+          "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/extra-locks/canvas-agent/bun.lock",
+          "bytes": 38338,
+          "sha256": "bf39c8543781da933b699f26eff94df34be04b54bff42ccfe8729c82f235ce14"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/extra-locks/web-pnpm/audit.log",
+          "bytes": 297,
+          "sha256": "2e4e7c4a81f097739f48209ad54bec754237fb6ea4dbd89cb0fe18cf682da087"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/extra-locks/web-pnpm/audit.exit",
+          "bytes": 3,
+          "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/extra-locks/web-pnpm/pnpm-lock.yaml",
+          "bytes": 335563,
+          "sha256": "e9f5ce7afa487ff7ecfd262fbbc116757e4186e4886504202ea5b2be0e56249a"
+        }
+      ],
+      "currentSourceSBOM": [
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/manifest-sbom/run.json",
+          "bytes": 739,
+          "sha256": "f581a68b293a70ff6947d9d0f66b86edc8b997ed2559bb233062ae8380a35813"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/manifest-sbom/source.cdx.json",
+          "bytes": 2784089,
+          "sha256": "94edbcc1cd022b2694389a1ab3ed20f399af141c826fc5e7664302ceb06d4f51"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/manifest-sbom/inputs.json",
+          "bytes": 3248,
+          "sha256": "38cb78b6294472e9e38a48fe585c0531841cfa750f49b213ad8748550fb55ee1"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/manifest-sbom/scanner.log",
+          "bytes": 2659,
+          "sha256": "e2f7c39fa038ed21d113b65872823d76d4a563f307f8af7008f902c3c117e60d"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/minimatch-1796789837044/hashes.json",
+          "bytes": 2798,
+          "sha256": "b7d5f1950a4f5a1b852dc1de44d05fd12f983ca6facd117d346c555f29e3d4c9"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/minimatch-1796789837044/probe-clean-install.json",
+          "bytes": 957,
+          "sha256": "ac9bd95df1d91c4bf3c5dc81a035e19401c337dbd1bf9c4ab7c139f991886a1e"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/minimatch-1796789837044/advisory.json",
+          "bytes": 332,
+          "sha256": "4b7edde353dd8eea7728a0e8d96e11734246f177fe15a27cd234d8f19b2c6194"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/minimatch-1796789837044/parent-registry.json",
+          "bytes": 1201,
+          "sha256": "01e2d397caccf6669af8d9aa4c75af5249ce3741b99e95061ad141e1a2cd182a"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/minimatch-1796789837044/install.exit",
+          "bytes": 3,
+          "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+        }
+      ]
+    },
+    "A01/A02/A21": {
+      "trustedInstaller": null,
+      "logs": [
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/release-a19-1796730212229/windows-inputs-command.json",
+          "bytes": 756,
+          "sha256": "146465cff9463fb48624d31ac031e1119f6ab1453f186fc637b34f281410c467"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/release-a19-1796730212229/windows-inputs.out",
+          "bytes": 1623,
+          "sha256": "738f158bb11ddd4f04c4c25fcd2d7a6a741ac40daed2f582ab68eab4c491f72b"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/release-a19-1796730212229/windows-inputs.err",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    "Web": {
+      "commands": [
+        "node node_modules/typescript/bin/tsc --noEmit --incremental false"
+      ],
+      "logs": [
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/web-types.log",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/web-types.exit",
+          "bytes": 3,
+          "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/backend-final-types.exit",
+          "bytes": 3,
+          "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+        }
+      ],
+      "sources": [
+        {
+          "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/web/src/services/api/lihuo-server.ts",
+          "bytes": 71601,
+          "sha256": "21f9e3a8e627a7f50486e8d222d55e2f41fd51ea8976e6a11ecfb871eb03ceaf"
+        },
+        {
+          "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/web/src/pages/discovery/recipe.ts",
+          "bytes": 1246,
+          "sha256": "451eb899c20a688ec7df84a7f3876fd43c7cbd8173b9c445fae6e22fcec5f270"
+        }
+      ],
+      "currentFullRegression": [
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/web-mfa-suite/run.log",
+          "bytes": 268,
+          "sha256": "97dccf0d6213b8c656c11a68efe32b6a0e0955ded4ea5986fde028ff425dac98"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/web-mfa-suite/run.exit",
+          "bytes": 3,
+          "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/web-mfa-suite/candidate.json",
+          "bytes": 76192,
+          "sha256": "a87bf2bc2b2225000fe54d4de9bcaf94e9f21e64a66c695068096deca4ed5407"
+        }
+      ],
+      "sameProfileBuildRegression": [
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/web-after-migration/run.log",
+          "bytes": 274,
+          "sha256": "f3d603f7edf7cc2af2a4a7092cd25b664424dbf71902f15bd228140228182cb1"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/web-after-migration/run.exit",
+          "bytes": 3,
+          "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/web-after-migration/candidate.json",
+          "bytes": 76192,
+          "sha256": "569aefdfa1e14b7eb236ebce1e3b9208bf2a953d6c8a4cbd38e0f0def2f59508"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/web-after-migration/inventory.json",
+          "bytes": 57845,
+          "sha256": "e6bebb9d549510f8673bdf27a9d1b7d07c18fa6b13a2d0650a19fd0919929e9f"
+        }
+      ]
+    },
+    "A07": {
+      "status": "deployment trust chain still pending",
+      "candidateOnly": [
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/final-1796707448142/integrated-run/pg-tls.log",
+          "bytes": 60,
+          "sha256": "938782ef867818ed0e495cc50aff5359120e7a08b5825664536edf57757e2969"
+        },
+        {
+          "path": "C:/Users/qq308/MovraReleaseEvidence/final-1796707448142/integrated-run/gateway.log",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    }
+  },
+  "businessRegression": [
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/commercial-http-test.log",
+      "bytes": 23409,
+      "sha256": "6e4e010997973f8fa081cd14b94468caaa98bee010cc79567e3f87dc969eec86"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/commercial-http-test.exit",
+      "bytes": 3,
+      "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/movra-agent-test.log",
+      "bytes": 22368,
+      "sha256": "6c2c89a5292dda87301b33aec10d7a3acab54b4479a74137f5bc309fbd3b21be"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/movra-agent-test.exit",
+      "bytes": 3,
+      "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/task-dispatch-test.log",
+      "bytes": 430,
+      "sha256": "3e60c2bfacfa52949acb68e293e5692f61f23ebd40791e2344eeb22b0f702cb9"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/task-dispatch-test.exit",
+      "bytes": 3,
+      "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/task-media-links-test.log",
+      "bytes": 304,
+      "sha256": "a737574a72e1a13790d132873c6411379d42033c69e9d11fa7de0551a0dff6c2"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/task-media-links-test.exit",
+      "bytes": 3,
+      "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/model-params-unit-test.log",
+      "bytes": 438,
+      "sha256": "f957b6b963a5f2fecdb6699b642b987ec0ac2c18a4cca615d2d16ef02f3d2e3f"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/model-params-unit-test.exit",
+      "bytes": 3,
+      "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+    }
+  ],
+  "gate": [
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/gate-after-report.log",
+      "bytes": 128,
+      "sha256": "50afcd94dcc7f0833f2a6a02b319f5ce251bfce0327356acccbd4f1d6078fb06"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/gate-after-report.exit",
+      "bytes": 3,
+      "sha256": "f1b2f662800122bed0ff255693df89c4487fbdcf453d3524a42d4ec20c3d9c04"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/release-gate.test.log",
+      "bytes": 219,
+      "sha256": "f2945b0893faac731ca9649da257c0e7f9b00abed9a8c97a53042cbc411b43e6"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/check-development-boundary.log",
+      "bytes": 41,
+      "sha256": "d075e26de84f6a23bcf4919e4dbc7764fb0ad3a2d5d5520461e5a4969db2b163"
+    }
+  ],
+  "skills": {
+    "path": "C:/Users/qq308/MovraReleaseEvidence/final-1796707448142/closure-review-1796725486378/skills-applied.json",
+    "bytes": 1906,
+    "sha256": "e9c9ee856ce8d220e1ae7b0f86e90476c0f39341f719656a98c6dc95bfcab881"
+  },
+  "commercialAfterMFA": [
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/commercial-mfa-1796739604410/commercial-admin-test.after.exit",
+      "bytes": 3,
+      "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/commercial-mfa-1796739604410/commercial-admin-test.after.log",
+      "bytes": 1890,
+      "sha256": "edad819bd50bd368bdf247375c9bbfd535544433102df5cf284d91476edee316"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/commercial-mfa-1796739604410/commercial-admin-test.before.exit",
+      "bytes": 3,
+      "sha256": "f1b2f662800122bed0ff255693df89c4487fbdcf453d3524a42d4ec20c3d9c04"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/commercial-mfa-1796739604410/commercial-admin-test.before.log",
+      "bytes": 1111,
+      "sha256": "bb89f3eaeb426113d846b0b2f32b0f118fc0e204a0c5a3e1ceceed35e704bb55"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/commercial-mfa-1796739604410/commercial-admin-test.ui-localhost.exit",
+      "bytes": 1,
+      "sha256": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/commercial-mfa-1796739604410/commercial-admin-test.ui-localhost.log",
+      "bytes": 2632,
+      "sha256": "68c8c44f49dced3c70bf514a93b2ee8873932f0dabda68c98e0b550ff9e9787a"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/commercial-mfa-1796739604410/commercial-admin-test.ui.exit",
+      "bytes": 1,
+      "sha256": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/commercial-mfa-1796739604410/commercial-admin-test.ui.log",
+      "bytes": 1032,
+      "sha256": "39914be7719ab56da048a979f7c396fea28d1eb1b2d23b025ced60aaeeffb448"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/commercial-mfa-1796739604410/commercial-http-test.after.exit",
+      "bytes": 3,
+      "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/commercial-mfa-1796739604410/commercial-http-test.after.log",
+      "bytes": 27889,
+      "sha256": "56eaa4d77c9f9c583f251476637cef7f81cae1f698e0ab6e9e9263c2eed44e51"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/commercial-mfa-1796739604410/commercial-http-test.before.exit",
+      "bytes": 3,
+      "sha256": "f1b2f662800122bed0ff255693df89c4487fbdcf453d3524a42d4ec20c3d9c04"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/commercial-mfa-1796739604410/commercial-http-test.before.log",
+      "bytes": 2293,
+      "sha256": "c6287f8ce72a129dcc37127b36a3c0489d5c94e639f1f6ca8e536698c995dc8d"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/commercial-mfa-1796739604410/commercial-http-test.ui-localhost.exit",
+      "bytes": 1,
+      "sha256": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/commercial-mfa-1796739604410/commercial-http-test.ui-localhost.log",
+      "bytes": 34036,
+      "sha256": "dc49a802b784937deb0339254f10e5406a889058326e9b5464075dc6df63d88b"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/commercial-mfa-1796739604410/commercial-http-test.ui-proxy.exit",
+      "bytes": 1,
+      "sha256": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/commercial-mfa-1796739604410/commercial-http-test.ui-proxy.log",
+      "bytes": 1499,
+      "sha256": "6ff98c3a47bed561d0829aa2e3a483c060f0da4d0f06a0f82673d5f2666c5890"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/commercial-mfa-1796739604410/commercial-http-test.ui.exit",
+      "bytes": 1,
+      "sha256": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/commercial-mfa-1796739604410/commercial-http-test.ui.log",
+      "bytes": 2149,
+      "sha256": "d0e766b28d4bfbcd373a7b35b684430b24e481ceddf917db2baca8fcbf34b69d"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/commercial-mfa-1796739604410/pg-final.exit",
+      "bytes": 3,
+      "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/commercial-mfa-1796739604410/pg-final.log",
+      "bytes": 1892,
+      "sha256": "7d0d3f405b7986323f45a2e55fc03bdc221d823ecb4bd37c79ffeb316985fde9"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/commercial-mfa-1796739604410/pg.exit",
+      "bytes": 3,
+      "sha256": "f1b2f662800122bed0ff255693df89c4487fbdcf453d3524a42d4ec20c3d9c04"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/commercial-mfa-1796739604410/pg.log",
+      "bytes": 950,
+      "sha256": "6b09b3c0e0ad855e3d794cbf23e4abb4d1a7a61d14605b53dab9cc13e83e70f8"
+    }
+  ],
+  "nginxWindowsCandidate": {
+    "scope": "Local production-built static files, real Nginx, real Edge, isolated business API. The image, deployed TLS chain and Windows installer require separate acceptance.",
+    "original": [
+      15,
+      15
+    ],
+    "approvedSameOriginWorker": [
+      16,
+      16
+    ],
+    "totalPerRound": 16,
+    "firstRun": [
+      {
+        "path": "C:/Users/qq308/MovraReleaseEvidence/edge-finish-1796789875553/round1.json",
+        "bytes": 3625,
+        "sha256": "a0dba767f376651a8ee7488bfb224df6e69dab22d06ec03435c7665b1715ed16"
+      },
+      {
+        "path": "C:/Users/qq308/MovraReleaseEvidence/edge-finish-1796789875553/round2.json",
+        "bytes": 3625,
+        "sha256": "11cbb22e53853ae86d23df178d2c000fd502c7a862a307633e36eaebfc1fb6be"
+      },
+      {
+        "path": "C:/Users/qq308/MovraReleaseEvidence/edge-finish-1796789875553/nginx-run.exit",
+        "bytes": 3,
+        "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+      }
+    ],
+    "retested": [
+      {
+        "path": "C:/Users/qq308/MovraReleaseEvidence/nginx-matrix-1796790519970/summary.json",
+        "bytes": 3664,
+        "sha256": "020ac1af0de2ca722f6e4d9448c1456b46fe502be1ae7c744c0affe7c685fd6b"
+      },
+      {
+        "path": "C:/Users/qq308/MovraReleaseEvidence/nginx-matrix-1796790519970/round1.json",
+        "bytes": 3753,
+        "sha256": "4d1bc61b2a75645973f8383bb9122f2c2d14d610e1b6c6894ba67d769b3f3480"
+      },
+      {
+        "path": "C:/Users/qq308/MovraReleaseEvidence/nginx-matrix-1796790519970/round2.json",
+        "bytes": 3753,
+        "sha256": "2f24c2e36914e0bbada05295cc4c2d793482c61851486b943e095bb5a758aff0"
+      },
+      {
+        "path": "C:/Users/qq308/MovraReleaseEvidence/nginx-matrix-1796790519970/round1.log",
+        "bytes": 837,
+        "sha256": "2fe077a205d3c7d4313888967ddee7b9cd757bdc658c14653f9ee3dccb54d28f"
+      },
+      {
+        "path": "C:/Users/qq308/MovraReleaseEvidence/nginx-matrix-1796790519970/round2.log",
+        "bytes": 837,
+        "sha256": "2fe077a205d3c7d4313888967ddee7b9cd757bdc658c14653f9ee3dccb54d28f"
+      },
+      {
+        "path": "C:/Users/qq308/MovraReleaseEvidence/nginx-matrix-1796790519970/SHA256SUMS.txt",
+        "bytes": 2020,
+        "sha256": "e22c9f9fb20baae97b256b1cb5c0eb56f2a04830b76320ea90a7d029b8b5aa39"
+      },
+      {
+        "path": "C:/Users/qq308/MovraReleaseEvidence/nginx-matrix-1796790519970/dist-sha256.json",
+        "bytes": 178686,
+        "sha256": "b0e37bbf4e0b18073bbcda71c718313e11363c09f551604e2f4ec0eed454f967"
+      },
+      {
+        "path": "C:/Users/qq308/MovraReleaseEvidence/nginx-matrix-1796790519970/startup-before.html",
+        "bytes": 128,
+        "sha256": "59ff379c265717f770759e60239b92329403992d4901c284b790439b3e46c0f1"
+      },
+      {
+        "path": "C:/Users/qq308/MovraReleaseEvidence/nginx-matrix-1796790519970/startup-after.html",
+        "bytes": 150,
+        "sha256": "5aa4b6272a55a94fc6d922647f0949fb6921d87ccaefab54dbce983581ec53d5"
+      },
+      {
+        "path": "C:/Users/qq308/MovraReleaseEvidence/nginx-matrix-1796790519970/run.py",
+        "bytes": 4081,
+        "sha256": "b4c378db83ff7e8c095661fd90239dd7bbcf4ba2d4f6273fbe16fb8367010c3f"
+      },
+      {
+        "path": "C:/Users/qq308/MovraReleaseEvidence/nginx-matrix-1796790519970/prepare.py",
+        "bytes": 2478,
+        "sha256": "4eff08543461e8a4b53d3c419dcef0373b0704f0038e880cc93a85476714870b"
+      },
+      {
+        "path": "C:/Users/qq308/MovraReleaseEvidence/nginx-matrix-1796790519970/verify.py",
+        "bytes": 3725,
+        "sha256": "f9f67b5cc384ab9079723acf05dacb069b04ddc76506a2e40e104d5296974fdd"
+      },
+      {
+        "path": "C:/Users/qq308/MovraReleaseEvidence/nginx-matrix-1796790519970/business.mjs",
+        "bytes": 8575,
+        "sha256": "2d19baa68cf9773bc743c358c74325498e50f4dac5d6cd4e9c9e80dcbc21b1c1"
+      }
+    ],
+    "accessLog": [
+      {
+        "path": "C:/Users/qq308/MovraReleaseEvidence/nginx-log-integrated-1796790455135/results.json",
+        "bytes": 3795,
+        "sha256": "bf792d11f6cb1254af8d12267754fada4f063e179ea6f03a2c16e59efd00ce04"
+      },
+      {
+        "path": "C:/Users/qq308/MovraReleaseEvidence/nginx-log-integrated-1796790455135/archived-stdout.json",
+        "bytes": 494,
+        "sha256": "ac4d087e423ffe6029864a606a5f7fdfec7ab3b1869997d0f3923aa9c12a948b"
+      },
+      {
+        "path": "C:/Users/qq308/MovraReleaseEvidence/nginx-log-integrated-1796790455135/verify-final.py",
+        "bytes": 4859,
+        "sha256": "6e860cb6d19365900740c8d366cff16c383c221ce392f7726aaea9aa9cb9c11b"
+      },
+      {
+        "path": "C:/Users/qq308/MovraReleaseEvidence/nginx-log-integrated-1796790455135/SHA256SUMS.txt",
+        "bytes": 2021,
+        "sha256": "a6a8a6ad3cdf533dbd30465e4a8c71a87870c0f837ac5943e8ada38fdf6034aa"
+      }
+    ]
+  },
+  "currentSourceHashes": [
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/.github/workflows/security.yml",
+      "bytes": 3831,
+      "sha256": "b4d5f9bc52cc424f68d68108b9dd5cf5c8b17da0b91338e58df0443fcdec292c"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/canvas-agent/src/canvas/session.test.ts",
+      "bytes": 30195,
+      "sha256": "6fd0ec629ec44e92b0aa014615b9c0f2e00d9f91b17683cdc703359c3043e941"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/canvas-agent/src/canvas/session.ts",
+      "bytes": 30383,
+      "sha256": "33d43264e4c63d63994e06193779c4fb77e180add2e2f7dbccc0bf6a8e9e04f6"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/canvas-agent/src/server/device-binding.ts",
+      "bytes": 1558,
+      "sha256": "ebb3af53ec9e9a7ea51330277597db7165ed4cffc07229205566be36df254538"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/CHANGELOG.md",
+      "bytes": 125275,
+      "sha256": "f0209fa3ebc801d7cf9ec91b914a21195f0980ad9b07faf763d1b699cb8ffc2e"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/docs/audit/A06_平台Owner与恢复审批.md",
+      "bytes": 5566,
+      "sha256": "f8efbc310e5b1e0418f7bdcd5a87373beacd75c1601f471c771623715e83d7a6"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/docs/audit/A11_计费调用链.md",
+      "bytes": 7426,
+      "sha256": "c7e9fbb5d57b4bc41d29008c387d2ec033702f1530ea1493085cad2593edd35b"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/docs/audit/A17_Bridge归属与隔离.md",
+      "bytes": 10072,
+      "sha256": "6103c0b27fa4c4b5db926ec5b9b50e6cf373c0c9ad5f20df2edf1df3898fa955"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/docs/content/docs/progress/pending-test.mdx",
+      "bytes": 200945,
+      "sha256": "b07c7cab4b7d0c2bde7f3aaded3eafbcc3f66324f13bd5ea0767a34e8bbb38d1"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/doubao-bridge/__tests__/conversation-lifecycle.test.mjs",
+      "bytes": 10584,
+      "sha256": "7a4ae9921350d5b8ed09ca0d8242b8a24e4136d65a51a163e0a5a566525c381c"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/doubao-bridge/__tests__/video-upgrade.test.mjs",
+      "bytes": 8320,
+      "sha256": "be91d71f861a312e658466d6d295d28d47ffb95a038927a89fcd0e32359efcd1"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/doubao-bridge/lib/task-authority.mjs",
+      "bytes": 3195,
+      "sha256": "1bc8e90e56f496fc9c9b5b26ad52140a57c8c98f1d8432f4840c1d8b0680b6cc"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/doubao-bridge/lib/video-upgrade.mjs",
+      "bytes": 22650,
+      "sha256": "ab7c8cb1a0c4b801b6b9bc4a422734756552bfd17c0ff32314c13c06b2c378ed"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/doubao-bridge/run-doubao.mjs",
+      "bytes": 131985,
+      "sha256": "4b58e7b49e9868cf41e5dc9cfbbd76a7a08e36c417558418e6f35bc14870c2f2"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/doubao-bridge/server.mjs",
+      "bytes": 124758,
+      "sha256": "94613974cf66c65d4ac1cd2d846855cd44faeab005e9c39bfaf2822226fb6f09"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/lihuo后端/package-lock.json",
+      "bytes": 128901,
+      "sha256": "e58579b4941ac9897ef7e2571f5182b432ad96d1ebd15c89eaf5af44ed7cf1dd"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/lihuo后端/package.json",
+      "bytes": 2388,
+      "sha256": "18feaddde7812c6ff715bc10fc886c05af8929c151f6f856af1c90fb18af906d"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/lihuo后端/scripts/admin-initialize.mjs",
+      "bytes": 1610,
+      "sha256": "8e3e9e6e5daad5f80e404d53e6787168006d091c5a7070c6ec44c6718abcb8cb"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/lihuo后端/scripts/commercial-admin-test.mjs",
+      "bytes": 19070,
+      "sha256": "f4a5520fdb3b430bffd9a84ab7bd77ebec6542e004ed58c59328a088b3969f0b"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/lihuo后端/scripts/commercial-http-test.mjs",
+      "bytes": 17774,
+      "sha256": "e2dc5f6aaad216660c886f4de63980d4334ee2c117728b2f9f23d22f60db7520"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/lihuo后端/scripts/test-admin-factors.mjs",
+      "bytes": 4006,
+      "sha256": "1abb020bfc92cf6cbf35827f53c9f00b98613a08489ec7a0486fc203070b4175"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/lihuo后端/scripts/v1-integration-http-test.mjs",
+      "bytes": 34602,
+      "sha256": "be5146b10fd3c1287517cbcdaded140517871929018d60a7bd89982942ac5a85"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/lihuo后端/src/app.ts",
+      "bytes": 8161,
+      "sha256": "2d4ecf6b4ab55f1b2e51cafd05404e532345201280cfc272e5fab6f4a87b705f"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/lihuo后端/src/core/admin-authorization.ts",
+      "bytes": 1806,
+      "sha256": "d453753f217381be4751f7ca50a8c08ccb1051a63cb6deb84da2d9876a70e8c0"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/lihuo后端/src/core/admin-login-factor.ts",
+      "bytes": 7743,
+      "sha256": "d8b16d32b390130a48f564314af5feb2556f9084f61218a21e82f68409d07b3d"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/lihuo后端/src/core/admin-recovery.ts",
+      "bytes": 7632,
+      "sha256": "15b31cb7e556efd27c57d256cb2326374e9d3e05beb9e0d3315b0c092740e5d0"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/lihuo后端/src/core/movra-agent-model.ts",
+      "bytes": 8843,
+      "sha256": "417170cf7a4f11511f9b839b8f7f5c9d329361f7d4a910db1db25b83f5d7a86b"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/lihuo后端/src/core/platform-owner.ts",
+      "bytes": 2119,
+      "sha256": "f3d503433753f8aac6a8d195a3b82ff75e5c7ba16cb2134b0210e9f4eb7f6370"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/lihuo后端/src/core/session.ts",
+      "bytes": 4325,
+      "sha256": "718b43566fa8c2acabe2ee561d2f40257c712581a5e273f0b4076bce52eb0fa6"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/lihuo后端/src/dal/migrations/postgres/0017_admin_factors.sql",
+      "bytes": 1115,
+      "sha256": "37fc52ef996864cab4b5ed8086e74fd969073bc0a151160d5d3be524ffd60c02"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/lihuo后端/src/dal/migrations/postgres/0018_bridge_task_bindings.sql",
+      "bytes": 1167,
+      "sha256": "b0a75af4be9316e3f155d158017aeb984f03e48266c5c28cb48101a6fadef77e"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/lihuo后端/src/db.ts",
+      "bytes": 61501,
+      "sha256": "b9d80725923e57f88a79781f455c2df8806b73485ddc221a346fdb4310baa4d1"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/lihuo后端/src/http/context.ts",
+      "bytes": 3958,
+      "sha256": "2d3b3a2608dbeddfb0bd764135fc102e456f0fbb55e91b50d6bf548673dc30a6"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/lihuo后端/src/modules/admin.ts",
+      "bytes": 45509,
+      "sha256": "16a7831c4965ec5496a8007b9a39f21735cad65c975764a76bae1ce6bb980928"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/lihuo后端/src/modules/agent-device.ts",
+      "bytes": 8469,
+      "sha256": "1f703d7529b12c89b108c1e8cbd8883f4bb2b1406b945b5bea20bc1ab98a30e1"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/lihuo后端/src/modules/agent-skill.ts",
+      "bytes": 22395,
+      "sha256": "235038cb7e149a530fb6a5bbcbad93fd5bfee4817a699992512c0016b667193c"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/lihuo后端/src/modules/auth.ts",
+      "bytes": 24842,
+      "sha256": "5e258aab469083a297f0681370c0b204ed30efeee192ccff4c379e4b0476d91d"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/lihuo后端/src/modules/billing.ts",
+      "bytes": 23620,
+      "sha256": "169da746a3e588a72bee03793790bb569b5c9e2e88f26819936d837fd180ffb9"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/lihuo后端/src/modules/bridge-tasks.ts",
+      "bytes": 13411,
+      "sha256": "bd239834416deed19a25079e3f4f0a393039cf285304a6774cdd3bfc9fbfe070"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/lihuo后端/src/modules/channels.ts",
+      "bytes": 30766,
+      "sha256": "a4d0fd091d559cee6c8f17c7d98913d3c8ad1b156b73f19445f107ae3b4eff91"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/lihuo后端/src/modules/models.ts",
+      "bytes": 8800,
+      "sha256": "cdf7fa7e8815f9a4175a653208523ba3f85efd615cfb11671be5a1a94a0445b6"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/lihuo后端/src/modules/point-shop.ts",
+      "bytes": 26056,
+      "sha256": "a42e5b75da749993831f7ffa3273c6fb2511692a22b52d0fc748e16464925211"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/lihuo后端/src/modules/points.ts",
+      "bytes": 6709,
+      "sha256": "3f44d63c719b5c8cf9a4f151eb1419980d754ef73ade393ae59ca64318e6adc8"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/lihuo后端/src/modules/tasks.ts",
+      "bytes": 72076,
+      "sha256": "12101fa6791fd34f6ca4481c2117fcda0ce63f795c73ec68527ed4025a530f63"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/nginx.conf.template",
+      "bytes": 3018,
+      "sha256": "2243fc2ddb952c11dfb35c0d5f2d528cae02ee5e853cadd6cfc73b77cc851fa9"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/scripts/serve.mjs",
+      "bytes": 8358,
+      "sha256": "286b8aa7a5fce1c2e6a1bfe482880c525697f4322c5c9f2fcb613a447c03d7b8"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/SECURITY_AUDIT.md",
+      "bytes": 27022,
+      "sha256": "a48765ef389a678b13d75c6da64aa8fefada5cf3b4cf13500f80de442da84407"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/SECURITY_HARDENING_REPORT.md",
+      "bytes": 22401,
+      "sha256": "61c85b5bf7f3329c6740118b78308639c6ae88b34be5b81cff6ac0809fc57b47"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/SECURITY_REMAINING_RISKS.md",
+      "bytes": 7821,
+      "sha256": "df4602a6f452fe5308759d4d4113fae951a47d2bf657ebb9205f83191fa70731"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/SECURITY_TEST_REPORT.md",
+      "bytes": 39981,
+      "sha256": "08fd53220c5ee7d4c0b052ae6292958b5a4b9bc72d7c2ff26bb17290214a9da3"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/web/index.html",
+      "bytes": 1029,
+      "sha256": "70c200390657b381d99c6a5f70fe4c9d83d6c04d3da275e4bd1a367c2abb39d8"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/web/public/agent-link-init.js",
+      "bytes": 1182,
+      "sha256": "01e7560cc07ac2d405d9b0c00f8224634d620d118ae377d3291ac9242e16bf4c"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/web/src/components/layout/client-root-init.tsx",
+      "bytes": 3005,
+      "sha256": "04e3348b5fd52b406de6bfbc5ef7a8d859a86b3142487bce4bf36d3b66d571b3"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/web/src/lib/studio/stage5_3_3.test.ts",
+      "bytes": 23511,
+      "sha256": "cad4a07a446f262ba46e783daf317e9a0f183feb356dbfea66699999de5ea31d"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/web/src/pages/canvas/use-video-upgrade.tsx",
+      "bytes": 8347,
+      "sha256": "6df6acc47850e30f48073205645f42f1977d7614acefb4d8c2ab349291732ab7"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/web/src/pages/discovery/recipe.ts",
+      "bytes": 1246,
+      "sha256": "451eb899c20a688ec7df84a7f3876fd43c7cbd8173b9c445fae6e22fcec5f270"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/web/src/pages/doubao/index.tsx",
+      "bytes": 32600,
+      "sha256": "2dbca2a31ac7e230244ae9513247d49677372c30e64fc004a28bc823e4e3185d"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/web/src/pages/login/admin-recovery.tsx",
+      "bytes": 4674,
+      "sha256": "00aa0a350b15dbf49deb88197f5aac87e819f39d5599a2526966fe5aacbdfa2d"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/web/src/pages/login/index.tsx",
+      "bytes": 9070,
+      "sha256": "1cc32129cb5940e26ee3f9c618010c1538d0a004d8d43a953b8408342441fd6f"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/web/src/router.tsx",
+      "bytes": 5917,
+      "sha256": "e88dce8cc7cfc239dd8353c3aa164023ddaddd4e49f331934ff73a6f4c3e6e5d"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/web/src/services/api/admin-webauthn.ts",
+      "bytes": 1418,
+      "sha256": "21f25278a8084eea20acc25a007bbdee211e7a92aa65ca1b0b3291166d148d84"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/web/src/services/api/doubao-bridge-adapter.ts",
+      "bytes": 11991,
+      "sha256": "543de9aa386936b3f13868eb7ba7af424cb38f7d38efb550e465fe1927bef216"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/web/src/services/api/doubao-bridge.ts",
+      "bytes": 24202,
+      "sha256": "3b861c293247a960c80361b2b535f14a57693bc68ba1f79191492aaae1c9c716"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/web/src/services/api/lihuo-server.ts",
+      "bytes": 76292,
+      "sha256": "e4450e91fcc840ccfaa7dd7fbf25abff5e6bd525c1b512133cf89319a001ce99"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/web/src/services/api/video-core.ts",
+      "bytes": 42033,
+      "sha256": "6fcd3dd86813efec2f3ab2b2556b9b14deb7c238ac94905731fad18c1412fc8c"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/web/src/stores/use-auth-store.ts",
+      "bytes": 3906,
+      "sha256": "4f9c93b2162fd718fabd711e8e1d228f035c8389a23d02abd8209a65cae062c2"
+    },
+    {
+      "path": "C:/Users/qq308/.codex/worktrees/movra-final-integration/lihuo/web/src/stores/use-bridge-project.ts",
+      "bytes": 228,
+      "sha256": "76cd568a6de8065e0f50319e3202021d30ad3adfb10b31bb4a44d299a9804543"
+    }
+  ],
+  "sourceHashScope": "The sources in earlier test groups are bound to those test runs. currentSourceHashes records the current files independently. Full candidate inventory is external to avoid a circular hash.",
+  "finalGate": [
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/verified-gate.log",
+      "bytes": 128,
+      "sha256": "50afcd94dcc7f0833f2a6a02b319f5ce251bfce0327356acccbd4f1d6078fb06"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/verified-gate.exit",
+      "bytes": 3,
+      "sha256": "f1b2f662800122bed0ff255693df89c4487fbdcf453d3524a42d4ec20c3d9c04"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/verified-selftest.log",
+      "bytes": 217,
+      "sha256": "387b0d065f15083e3e5f5cec8f35fbe28329c3924811b39a7392f422aa3409e2"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/verified-selftest.exit",
+      "bytes": 3,
+      "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/verified-boundary.log",
+      "bytes": 41,
+      "sha256": "d075e26de84f6a23bcf4919e4dbc7764fb0ad3a2d5d5520461e5a4969db2b163"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/verified-boundary.exit",
+      "bytes": 3,
+      "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+    }
+  ],
+  "afterBridgeBusinessHTTP": [
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/a17-final-v1.log",
+      "bytes": 5272,
+      "sha256": "58f047bd5ce2ef839c332345a2fa8d0223b4c13da63ddb056542e9562261ed63"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/a17-final-v1.exit",
+      "bytes": 3,
+      "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+    }
+  ],
+  "nginxIntegratedBridgeBuild": [
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/nginx-final-1796792253104/summary.json",
+      "bytes": 124,
+      "sha256": "18c796420628d6aea99ec641c8a7652f136547405236dab6abbfb4f4118e3735"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/nginx-final-1796792253104/round1.json",
+      "bytes": 3753,
+      "sha256": "4d1bc61b2a75645973f8383bb9122f2c2d14d610e1b6c6894ba67d769b3f3480"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/nginx-final-1796792253104/round2.json",
+      "bytes": 3753,
+      "sha256": "2f24c2e36914e0bbada05295cc4c2d793482c61851486b943e095bb5a758aff0"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/nginx-final-1796792253104/business.mjs",
+      "bytes": 8575,
+      "sha256": "2d19baa68cf9773bc743c358c74325498e50f4dac5d6cd4e9c9e80dcbc21b1c1"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/nginx-final-1796792253104/run.py",
+      "bytes": 4081,
+      "sha256": "b4c378db83ff7e8c095661fd90239dd7bbcf4ba2d4f6273fbe16fb8367010c3f"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/nginx-final-1796792253104/retest.py",
+      "bytes": 1403,
+      "sha256": "b36ab1f37ac74e6e885899a5ee49cc2e03c57daed990769470d1865f8c1d288e"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/nginx-final-1796792253104/execution.log",
+      "bytes": 147,
+      "sha256": "2f9c18d4bd641ef6f6c2a9fe5e0f6306898d65ddf60e6b6d3221ec360753178f"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/nginx-final-1796792253104/production-assets.json",
+      "bytes": 182163,
+      "sha256": "1f6847ac0678fe8c2f53337343ad42d8f8dfb7d4e901f283bff5b1d6dc919f82"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/nginx-final-1796792253104/ng-candidate/syntax.log",
+      "bytes": 310,
+      "sha256": "8ecb80b618db69a9fdaeadf4eb01e0414d6213f43253d19c35d022bd9fc2d379"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/nginx-final-1796792253104/template-candidate.conf",
+      "bytes": 3018,
+      "sha256": "2243fc2ddb952c11dfb35c0d5f2d528cae02ee5e853cadd6cfc73b77cc851fa9"
+    },
+    {
+      "path": "C:/Users/qq308/MovraReleaseEvidence/next-close-1796730051554/nginx-final-1796792253104/worker.map",
+      "bytes": 198,
+      "sha256": "826af4b54aa658f8fd1aeeee9a43cc7f7773eb02dc432a53585cf7f034d33c48"
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "finding": "A05",
+  "status": "partial",
+  "file": "web/src/services/api/model-plugin.ts",
+  "beforeSha256": "2003ccd57f4f203b91ef4e498aa1e892a0dd142a4e562f5bee157de1f0b21b5e",
+  "afterSha256": "e5b6a0ad6fc1e97c96ed08afcdbaf52ed491505ad6ea798cc61fd461444d739a",
+  "plugin": {
+    "environment": "Isolated Edge, actual runModelPlugin HTTP helper, two loopback HTTP origins, no upstream credentials",
+    "checks": [
+      "before relative",
+      "before same-provider",
+      "before cross-provider",
+      "before explicit-header",
+      "after relative",
+      "after same-provider",
+      "after cross-provider",
+      "after explicit-header"
+    ],
+    "expected": {
+      "relative": "provider auth retained",
+      "sameProvider": "provider auth retained",
+      "crossProviderBefore": "provider auth sent",
+      "crossProviderAfter": "no automatic auth",
+      "explicit": "author supplied header retained"
+    }
+  },
+  "securityBoundary": "The existing executable script can access apiKey explicitly. Raw request and custom auth are still available. Same-origin automatic auth guards inadvertent forwarding, not untrusted scripts.",
+  "approval": {
+    "agentHttpSha256": "70e58387d3c38ef682e52e43039382ca9ef1bf3b6433c8ec5fbe0e1b2f5bebf1",
+    "environment": "Real PTY, isolated Agent HTTP process, empty workspace; no model execution",
+    "parallelFull": 409,
+    "disconnect": "AbortError",
+    "normalRequestAfterCancel": 400
+  }
+}

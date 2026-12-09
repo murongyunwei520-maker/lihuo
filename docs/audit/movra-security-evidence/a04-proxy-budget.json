@@ -1,0 +1,72 @@
+{
+  "scope": "此候选的本地 canvas-proxy npm 归档；不包括公网分发",
+  "archiveSha256": "d58283ac6e47ec806b1e589d5563a38ae9f8745d2f70dc7e8cf3f5f70cf7a651",
+  "before": "51a0792cea2e30d0c3f26a305c4230bb4e72990e17c895a024b5346e950c4b5c",
+  "source": "9101bf4b3c0b45f9e135c468e68602c3a702f5783f64e13696c3272a0a0a93ce",
+  "rawDirectory": "C:\\Users\\qq308\\MovraReleaseEvidence\\final-1796707448142\\closure-review-1796725486378",
+  "evidence": {
+    "checks.log": {
+      "sha256": "00dc915ba372f3571d1e61a0fde44b65a480f76c2974f64b2b267cb9b111bf4b",
+      "raw": "effects=0\nbridge=0\nproxy-regression=0\nbudget=0\npacked-regression=0\npacked-tls=0\nslots-before=0\nslots-after=0\n"
+    },
+    "packed-regression.log": {
+      "sha256": "f00818ad7ad4d6e6d4cfd2d8806bd6e8b734edf77e0c3364a04d30dd790aed7c",
+      "raw": "✔ 回环代理只接受配置的调用来源、目标与安全跳转 (857.246ms)\nℹ tests 1\nℹ suites 0\nℹ pass 1\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 1061.6787\n"
+    },
+    "packed-tls.log": {
+      "sha256": "5df5f5a0a2c2a0c479e57a3a9838ecff014e12d8beea0da8b7049961b3eb3995",
+      "raw": "TLS with trusted fixture CA and matching SAN, SSE: pass\nMismatched SAN rejected: pass\n"
+    },
+    "budget.log": {
+      "sha256": "7ab8faf75eb3ba3b55807b48be3ef4be47574f5d736f052fb4abd55ff90b5f61",
+      "raw": "concurrent fifth 429 before upstream\n200 MiB chunked accepted\n201 MiB chunked 413\ndecoded overflow truncated 209715200\nslot reusable\nidle 504 120023\nheartbeat survived 125s\n"
+    },
+    "slots-before.log": {
+      "sha256": "d63343b4d81184ddcd906d01ab138685c3085d6a680fb1252e5e641c586dcfe8",
+      "raw": "fifth request 200 four active forwards\n"
+    },
+    "slots-after.log": {
+      "sha256": "c3c561a5853b7ba15690d9eef54df5ea049f7c7eee6434d18d5e8998582daf3e",
+      "raw": "fifth request 429 four active forwards\n"
+    },
+    "offline-pack.json": {
+      "sha256": "a5727cdf907e0aa4d59f541161e008a8413c6c297558fe54f67e9ffd45f8d2c3",
+      "raw": null
+    },
+    "proxy-budget.mjs": {
+      "sha256": "21f2e671c07dfb11ca57658f4f58bb94cd543e6e6c7f654e151242819d020a0e",
+      "raw": null
+    },
+    "slots.mjs": {
+      "sha256": "f4ffef6a72d2bb557e11b4402bec1a07b4eb0ae39b2aabec9578010dac82402e",
+      "raw": null
+    }
+  },
+  "closures": {
+    "A04": {
+      "status": "verified",
+      "checks": [
+        {
+          "name": "地址、来源、凭据与重定向",
+          "result": "pass",
+          "log": "packed-regression.log"
+        },
+        {
+          "name": "HTTPS 证书身份与 SSE",
+          "result": "pass",
+          "log": "packed-tls.log"
+        },
+        {
+          "name": "200 MiB 上传与解码响应、并发、空闲与活动流",
+          "result": "pass",
+          "log": "budget.log"
+        },
+        {
+          "name": "冻结版与新版本并发对照",
+          "result": "pass",
+          "log": "slots-after.log"
+        }
+      ]
+    }
+  }
+}

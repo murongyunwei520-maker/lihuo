@@ -1,0 +1,100 @@
+{
+  "environment": "win32; temp SQLite, dedicated local managed PostgreSQL (v1, migrations, commerce and idempotency); sandbox-only RSA and loopback simulated provider. No production endpoints or owner credentials.",
+  "changes": "Session revocation/locking, Run ownership, access declaration updates, PG dialect for asset/version links, model registry migration to match SQLite, test pg_ctl binary pinning.",
+  "sourceSha256": {
+    "lihuo后端/src/modules/asset-center.ts": "b26a3e257a4224fc03d64bf6c3e70b4c53fee0accab65d699ad8dcd04f678d36",
+    "lihuo后端/src/dal/migrations/postgres/0015_model_registry_fields.sql": "b64ffb4d0029e834cdf66095ea71975976ecc9f14f68d9008a42e86c9eed2c6c",
+    "lihuo后端/scripts/pg-test-env.mjs": "1bf8d7977a8533a464accbef4d4ea5d90bb889b442674ab927dc066d1c683d1a",
+    "lihuo后端/scripts/migration-postgres-test.mjs": "9a5f971023f8501caa20620b2c9d4fdc031bdef35174014478f83255d622b2fc",
+    "lihuo后端/scripts/dal-async-test.mjs": "c425e87209460d87d253516ea7494202c14ad8631e0c2c26633019c775533593",
+    "lihuo后端/src/core/session.ts": "3e945f76e8050dd989b2cb328611367243444a965c7301bb870fbb689116921e",
+    "lihuo后端/src/modules/admin.ts": "8793552652690b91ce468a6c97083fc9536036229ebf9e2febb456da39954c74",
+    "lihuo后端/src/modules/auth.ts": "f4aa1bb585d8924de02fc78875fa14519f65134405720a5cb76cabfc381d8ffb",
+    "lihuo后端/src/modules/agent-skill.ts": "ad1b3abfa79802af2387766928155a1556597abdb447e6f5767f21c77f9e318a",
+    "lihuo后端/scripts/v1-integration-http-test.mjs": "9cdb8f9300f24a7dac95f7c004436be34d60587eb79b00cd528cca2fc4f30faf"
+  },
+  "checks": {
+    "baseline-final": {
+      "summary": "结果：112 通过 / 12 失败",
+      "logSha256": "8ae685f287567ee0d4ec8a6b76972593c68a876c482640527e4a2d8466a6c360"
+    },
+    "v1-final": {
+      "summary": "结果：124 通过 / 0 失败",
+      "logSha256": "d530ccdafbd70b03aad7a27947680907d006dfe7c20c2ec423d4078fe8624f02"
+    },
+    "v1-pg": {
+      "summary": "结果：122 通过 / 2 失败",
+      "logSha256": "344ce5d0c1226bf09414d5a5a007a4c2f0a8539bce77ebead3f7ec7c34bce73b"
+    },
+    "v1-pg-corrected": {
+      "summary": "结果：124 通过 / 0 失败",
+      "logSha256": "26a6855a556abbeac98f8bfe2f6436726ea3d85363c35f21edd7bc95da9611a7"
+    },
+    "migration-pg-corrected": {
+      "summary": "结果：48 通过 / 0 失败",
+      "logSha256": "6b1b89718aacbff73096fd0885c948168b7d11d350dc59ce95a4b74edd33531a"
+    },
+    "commercial-admin-test": {
+      "summary": "sqlite: 20 项通过",
+      "logSha256": "03ed13c5dcd134353556532eff36cdbbc2163c427de44ab4984b0feba27480e7"
+    },
+    "commercial-admin-pg-corrected": {
+      "summary": "postgres: 20 项通过",
+      "logSha256": "02b6b3415fece7a7b827d08b2ccf1626c563d65a2595ed1b3551efbbb396ba21"
+    },
+    "idem": {
+      "summary": "结果：89 通过 / 0 失败",
+      "logSha256": "57338b212b6afbd7aa6aa1673a6d88581b9ce032409afdff789d6f7681404f65"
+    },
+    "idem-pg": {
+      "summary": "结果：89 通过 / 0 失败",
+      "logSha256": "40db5d245cd893da4bb178c5609bb52c8d0d335d169b1cd0333eff6661c37eca"
+    },
+    "billing": {
+      "summary": "结果：45 通过 / 0 失败",
+      "logSha256": "01bfc86b727b0c945f959d3075ceac8854149b57606978b76971c0df40b64057"
+    },
+    "concurrency": {
+      "summary": "结果：114 通过 / 0 失败",
+      "logSha256": "d74dbb8a708befae00b0752dad80fd92e93fd10ce70648ac2dea89a93d2052c2"
+    },
+    "dal-final": {
+      "summary": "结果：40 通过 / 0 失败",
+      "logSha256": "8c16eaab82210d6d147cb61eb4070bc28facb1e039583e0151b4a2da0366e446"
+    },
+    "pg-guard-test": {
+      "summary": "结果：24 通过 / 0 失败",
+      "logSha256": "5515e4b02cac16f4e647a73609903c2f7bc11c12899726e0c71a164ad2114b22"
+    },
+    "paid": {
+      "summary": "logged checks: 5",
+      "logSha256": "6d0da4c147c18a5fa2c0601ddeaad2fce18ea2c39f554843b43fe5a56867cf1e"
+    },
+    "commercial-http-test": {
+      "summary": "logged checks: 18",
+      "logSha256": "ca8a3f334df4af3e5f1a051f3bfd44712b2c0bee8131a956142ee89d969e81e5"
+    },
+    "movra-agent-test": {
+      "summary": "logged checks: 0",
+      "logSha256": "5833b06f42126d294751880cf6ed8712efea299360fe4dc84d0ee697990c6edc"
+    },
+    "dispatch": {
+      "summary": "logged checks: 13",
+      "logSha256": "fd8458f5c3bc7bfa774f237a015f9985fc9aa703d7dce8e45f0aabe79ecf84d2"
+    },
+    "links": {
+      "summary": "logged checks: 7",
+      "logSha256": "8ea5bc53ddb8a6a511b84635e7b9fadcb34ef6ec9588d1ae49986b17f81db05a"
+    },
+    "review": {
+      "summary": "结果：45 通过 / 0 失败",
+      "logSha256": "ee77b5f2157e9d8918603f645af5b01d11645e999293d8140ae143cb4bf0a09e"
+    }
+  },
+  "remaining": [
+    "A06 administrator MFA enrollment and recovery not approved",
+    "A11 legacy run reporter cannot become an authoritative paid executor",
+    "A12 multi-instance failure semantics and budget pending",
+    "Provider payment end-to-end (official sandbox) not exercised"
+  ]
+}

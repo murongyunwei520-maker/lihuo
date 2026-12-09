@@ -1,0 +1,137 @@
+{
+  "status": "blocked",
+  "scans": {
+    "initial": {
+      "imageId": "sha256:49074a638f1e38f4ebc576bda7a5d2d7ab2018395664188592e0d2abe4486140",
+      "scanSha256": "7c17244ba092a3fc39048278510c87d62870c6e63893773d0c2f09d66a513808",
+      "findings": [
+        {
+          "id": "CVE-2026-140044",
+          "severity": "HIGH",
+          "pkg": "busybox",
+          "installed": "1.37.0-r31",
+          "fixed": "1.37.0-r32"
+        },
+        {
+          "id": "CVE-2026-140044",
+          "severity": "HIGH",
+          "pkg": "busybox-binsh",
+          "installed": "1.37.0-r31",
+          "fixed": "1.37.0-r32"
+        },
+        {
+          "id": "CVE-2026-107494",
+          "severity": "HIGH",
+          "pkg": "libcrypto3",
+          "installed": "3.5.9-r1",
+          "fixed": "3.5.10-r0"
+        },
+        {
+          "id": "CVE-2026-124709",
+          "severity": "HIGH",
+          "pkg": "libcrypto3",
+          "installed": "3.5.9-r1",
+          "fixed": "3.5.9-r2"
+        },
+        {
+          "id": "CVE-2026-107494",
+          "severity": "HIGH",
+          "pkg": "libssl3",
+          "installed": "3.5.9-r1",
+          "fixed": "3.5.10-r0"
+        },
+        {
+          "id": "CVE-2026-124709",
+          "severity": "HIGH",
+          "pkg": "libssl3",
+          "installed": "3.5.9-r1",
+          "fixed": "3.5.9-r2"
+        },
+        {
+          "id": "CVE-2026-140044",
+          "severity": "HIGH",
+          "pkg": "ssl_client",
+          "installed": "1.37.0-r31",
+          "fixed": "1.37.0-r32"
+        }
+      ],
+      "ociIndexDigest": "sha256:fd67699cea2e29e12effb8f91f881376548b694c23a07a9102aae814f003763b",
+      "archiveSha256": "99bafefcb24136fccc081c60690ea118c60701205b5b48d4cfd70ea600c9af06"
+    },
+    "baseCandidate": {
+      "imageId": "sha256:3d1f7616b1cf56cc922c1cb3909e8787bf1798696fe349bff7816c54a21ab58c",
+      "scanSha256": "ed51c1ecb7dcfe2ce1d8c11ddf33f21df6d1b44f2e21465f9dfb34df7d405971",
+      "findings": [
+        {
+          "id": "CVE-2026-140044",
+          "severity": "HIGH",
+          "pkg": "busybox",
+          "installed": "1.37.0-r31",
+          "fixed": "1.37.0-r32"
+        },
+        {
+          "id": "CVE-2026-140044",
+          "severity": "HIGH",
+          "pkg": "busybox-binsh",
+          "installed": "1.37.0-r31",
+          "fixed": "1.37.0-r32"
+        },
+        {
+          "id": "CVE-2026-140044",
+          "severity": "HIGH",
+          "pkg": "ssl_client",
+          "installed": "1.37.0-r31",
+          "fixed": "1.37.0-r32"
+        }
+      ]
+    }
+  },
+  "db": {
+    "Version": 2,
+    "NextUpdate": "2026-12-08T07:04:39.731363155Z",
+    "UpdatedAt": "2026-12-07T07:04:39.731363656Z",
+    "DownloadedAt": "0001-01-01T00:00:00Z"
+  },
+  "patchedFullImage": {
+    "exported": false,
+    "trivyRescan": "not available",
+    "browserChecks": "not run",
+    "apkStep": "PASS, three packages officially installed with exact versions; log shows DONE",
+    "logSha256": "2615f8b47d682b6798b1978592c364223af37197db49d28ce1dd395426b2c40f",
+    "rendering": "8715 modules transformed; no successful exit or export",
+    "attemptedCandidateRecipeSha256": "5a15bf1c8a84891b82af20683f3abd712dc25347c14c2112aead98c07e2e591a",
+    "revisedCandidateRecipeSha256": "2b449d4de146dc8b5f766ba167acaa7f826b1091ce98983b9bcb27fd1c6c0692"
+  },
+  "recovery": {
+    "dockerAPI": [
+      "v1.44/version HTTP 500",
+      "v1.50/version HTTP 500",
+      "v1.56/images/json HTTP 500"
+    ],
+    "backend": "no route to host for the engine transport",
+    "wsl": "Ubuntu-24.04 /bin/true returned Wsl/Service/WSAETIMEDOUT",
+    "engineRestarted": false,
+    "latestRetry": "Read-only docker version check still returned HTTP 500; shared engine intentionally left running."
+  },
+  "buildRunner": {
+    "verifiedLayerManifest": "sha256:bb35eafd10b2e969809384850ff0474ba36a491239d715864bc87787b4cdf0a4",
+    "runner": "bun 1.3.13",
+    "runnerMapSha256": "826af4b54aa658f8fd1aeeee9a43cc7f7773eb02dc432a53585cf7f034d33c48",
+    "nodeRefMapSha256": "826af4b54aa658f8fd1aeeee9a43cc7f7773eb02dc432a53585cf7f034d33c48",
+    "releaseWorktreeRecipeSha256": "f409cedced7bff559a00793c2124492e87b73ed20f1a8c9971a347f04e90f3d8"
+  },
+  "stagedInputs": {
+    "web/src/services/api/model-plugin.ts": "e5b6a0ad6fc1e97c96ed08afcdbaf52ed491505ad6ea798cc61fd461444d739a",
+    "web/src/lib/canvas/plugin-loader.ts": "a72af2a086897b419070e8df197e61104dd9a80d0a39e16a7c0a34613783b13a",
+    "web/scripts/ffmpeg-worker-policy.mjs": "3eb735b589eda948b27e4ee7f900c1689dbad767d99319110a8a55a9ee93c9bc",
+    "web/vite.config.ts": "d789607c85a8e6a18575fbb343ea7c772388b468d2e94052acc0fd392ce67b26",
+    "plugins/canvas/registry/build.mjs": "9fe88e93fcd938d71a4ec2ea87dcc07f6812ea2a47152745c2d7bf2d3c162311"
+  },
+  "requiredRebuild": {
+    "reason": "The registry and loader changed after the last Nginx image test. Build a new final image from the integrated source and bind tests and scans to its digest.",
+    "updatedInputs": {
+      "web/src/lib/canvas/plugin-registry.ts": "78f740aa043448164b66c045ae45d341cd858dc46b3387624118e286331e4104",
+      "web/src/lib/canvas/plugin-loader.ts": "af8dcd6d6210784d88ebca77af673cab90d7f165f54ea354b8019a0a5f99bd88"
+    }
+  }
+}

@@ -1,0 +1,391 @@
+{
+  "scope": "Local HTTP registry and packaged SVG 1.1.1 in Edge; each declaration passed from fetchOfficialPlugins to installPluginFromUrl and updatePlugin. Tests invoke the actual loader, not the plugin manager UI. Counts are requests for plugin source at the registry entry URL.",
+  "pageCsp": "default-src 'self';script-src 'self';object-src 'none'",
+  "before": {
+    "browser": "158.0.4370.61",
+    "bundleSha256": "f4d5b735a371c9734c374eaadba5775aec71468e10a68ab72b2bf0fb1729273c",
+    "sourceSha256": {
+      "plugin-loader.ts": "a72af2a086897b419070e8df197e61104dd9a80d0a39e16a7c0a34613783b13a",
+      "plugin-registry.ts": "bc11da01bd806533f5e6c53a494e20780d676f5ebe009f1b5742cb261f77d558"
+    },
+    "cases": {
+      "none": {
+        "install": {
+          "declaration": "absent",
+          "accepted": true,
+          "version": "1.1.1",
+          "sourceRequests": 1
+        },
+        "update": {
+          "declaration": "absent",
+          "accepted": true,
+          "version": "1.1.1",
+          "sourceRequests": 1
+        }
+      },
+      "sri": {
+        "install": {
+          "declaration": "digest",
+          "accepted": true,
+          "version": "1.1.1",
+          "sourceRequests": 1
+        },
+        "update": {
+          "declaration": "digest",
+          "accepted": true,
+          "version": "1.1.1",
+          "sourceRequests": 1
+        }
+      },
+      "bare": {
+        "install": {
+          "declaration": "digest",
+          "accepted": true,
+          "version": "1.1.1",
+          "sourceRequests": 1
+        },
+        "update": {
+          "declaration": "digest",
+          "accepted": true,
+          "version": "1.1.1",
+          "sourceRequests": 1
+        }
+      },
+      "empty": {
+        "install": {
+          "declaration": "absent",
+          "accepted": true,
+          "version": "1.1.1",
+          "sourceRequests": 1
+        },
+        "update": {
+          "declaration": "absent",
+          "accepted": true,
+          "version": "1.1.1",
+          "sourceRequests": 1
+        }
+      },
+      "invalid": {
+        "install": {
+          "declaration": "absent",
+          "accepted": true,
+          "version": "1.1.1",
+          "sourceRequests": 1
+        },
+        "update": {
+          "declaration": "absent",
+          "accepted": true,
+          "version": "1.1.1",
+          "sourceRequests": 1
+        }
+      },
+      "null": {
+        "install": {
+          "declaration": "absent",
+          "accepted": true,
+          "version": "1.1.1",
+          "sourceRequests": 1
+        },
+        "update": {
+          "declaration": "absent",
+          "accepted": true,
+          "version": "1.1.1",
+          "sourceRequests": 1
+        }
+      },
+      "nonstring": {
+        "install": {
+          "declaration": "absent",
+          "accepted": true,
+          "version": "1.1.1",
+          "sourceRequests": 1
+        },
+        "update": {
+          "declaration": "absent",
+          "accepted": true,
+          "version": "1.1.1",
+          "sourceRequests": 1
+        }
+      },
+      "consistent": {
+        "install": {
+          "declaration": "digest",
+          "accepted": true,
+          "version": "1.1.1",
+          "sourceRequests": 1
+        },
+        "update": {
+          "declaration": "digest",
+          "accepted": true,
+          "version": "1.1.1",
+          "sourceRequests": 1
+        }
+      },
+      "conflict": {
+        "install": {
+          "declaration": "digest",
+          "accepted": true,
+          "version": "1.1.1",
+          "sourceRequests": 1
+        },
+        "update": {
+          "declaration": "digest",
+          "accepted": true,
+          "version": "1.1.1",
+          "sourceRequests": 1
+        }
+      }
+    }
+  },
+  "after": {
+    "browser": "158.0.4370.61",
+    "bundleSha256": "12d421590e47385b9b82fdc50dae78b5c9e8b164fcfd0463a991270154a3f698",
+    "sourceSha256": {
+      "plugin-loader.ts": "af8dcd6d6210784d88ebca77af673cab90d7f165f54ea354b8019a0a5f99bd88",
+      "plugin-registry.ts": "78f740aa043448164b66c045ae45d341cd858dc46b3387624118e286331e4104"
+    },
+    "cases": {
+      "none": {
+        "install": {
+          "declaration": "absent",
+          "accepted": true,
+          "version": "1.1.1",
+          "sourceRequests": 1
+        },
+        "update": {
+          "declaration": "absent",
+          "accepted": true,
+          "version": "1.1.1",
+          "sourceRequests": 1
+        }
+      },
+      "sri": {
+        "install": {
+          "declaration": "digest",
+          "accepted": true,
+          "version": "1.1.1",
+          "sourceRequests": 1
+        },
+        "update": {
+          "declaration": "digest",
+          "accepted": true,
+          "version": "1.1.1",
+          "sourceRequests": 1
+        }
+      },
+      "bare": {
+        "install": {
+          "declaration": "digest",
+          "accepted": true,
+          "version": "1.1.1",
+          "sourceRequests": 1
+        },
+        "update": {
+          "declaration": "digest",
+          "accepted": true,
+          "version": "1.1.1",
+          "sourceRequests": 1
+        }
+      },
+      "empty": {
+        "install": {
+          "declaration": "invalid",
+          "accepted": false,
+          "error": "插件包校验失败：内容与声明的 SHA-512 不一致，已中止安装。",
+          "sourceRequests": 0
+        },
+        "update": {
+          "declaration": "invalid",
+          "accepted": false,
+          "error": "插件包校验失败：内容与声明的 SHA-512 不一致，已中止安装。",
+          "sourceRequests": 0
+        }
+      },
+      "invalid": {
+        "install": {
+          "declaration": "invalid",
+          "accepted": false,
+          "error": "插件包校验失败：内容与声明的 SHA-512 不一致，已中止安装。",
+          "sourceRequests": 0
+        },
+        "update": {
+          "declaration": "invalid",
+          "accepted": false,
+          "error": "插件包校验失败：内容与声明的 SHA-512 不一致，已中止安装。",
+          "sourceRequests": 0
+        }
+      },
+      "null": {
+        "install": {
+          "declaration": "invalid",
+          "accepted": false,
+          "error": "插件包校验失败：内容与声明的 SHA-512 不一致，已中止安装。",
+          "sourceRequests": 0
+        },
+        "update": {
+          "declaration": "invalid",
+          "accepted": false,
+          "error": "插件包校验失败：内容与声明的 SHA-512 不一致，已中止安装。",
+          "sourceRequests": 0
+        }
+      },
+      "nonstring": {
+        "install": {
+          "declaration": "invalid",
+          "accepted": false,
+          "error": "插件包校验失败：内容与声明的 SHA-512 不一致，已中止安装。",
+          "sourceRequests": 0
+        },
+        "update": {
+          "declaration": "invalid",
+          "accepted": false,
+          "error": "插件包校验失败：内容与声明的 SHA-512 不一致，已中止安装。",
+          "sourceRequests": 0
+        }
+      },
+      "consistent": {
+        "install": {
+          "declaration": "digest",
+          "accepted": true,
+          "version": "1.1.1",
+          "sourceRequests": 1
+        },
+        "update": {
+          "declaration": "digest",
+          "accepted": true,
+          "version": "1.1.1",
+          "sourceRequests": 1
+        }
+      },
+      "conflict": {
+        "install": {
+          "declaration": "invalid",
+          "accepted": false,
+          "error": "插件包校验失败：内容与声明的 SHA-512 不一致，已中止安装。",
+          "sourceRequests": 0
+        },
+        "update": {
+          "declaration": "invalid",
+          "accepted": false,
+          "error": "插件包校验失败：内容与声明的 SHA-512 不一致，已中止安装。",
+          "sourceRequests": 0
+        }
+      }
+    }
+  },
+  "trust": {
+    "before": {
+      "browser": "158.0.4370.61",
+      "sourceSha256": {
+        "plugin-loader.ts": "a72af2a086897b419070e8df197e61104dd9a80d0a39e16a7c0a34613783b13a",
+        "plugin-registry.ts": "bc11da01bd806533f5e6c53a494e20780d676f5ebe009f1b5742cb261f77d558"
+      },
+      "cases": {
+        "installDeclared": {
+          "verified": true,
+          "version": "1.1.0",
+          "integrity": "sha512-ESAGenc1lbaejMdmfqofQkSdUPhwdHHGEls8CO5zD4je0W/t26Bj0iUxh2WHJOBWZXJ6uj9BQXPJD0misfl6jw=="
+        },
+        "sameUndeclared": {
+          "verified": true,
+          "version": "1.1.0",
+          "integrity": "sha512-ESAGenc1lbaejMdmfqofQkSdUPhwdHHGEls8CO5zD4je0W/t26Bj0iUxh2WHJOBWZXJ6uj9BQXPJD0misfl6jw=="
+        },
+        "changedConfirmed": {
+          "verified": true,
+          "version": "1.1.1",
+          "integrity": "sha512-2FoGR/JfEDAOlLvUc9gUM4PIcgO0CMEYgZsE9P3Yq8+Ff3uA+JxphkoIpZpG+9JezK183347I8jKDgA0Mbrmvg=="
+        },
+        "newDeclaration": {
+          "verified": true,
+          "version": "1.1.1",
+          "integrity": "sha512-2FoGR/JfEDAOlLvUc9gUM4PIcgO0CMEYgZsE9P3Yq8+Ff3uA+JxphkoIpZpG+9JezK183347I8jKDgA0Mbrmvg=="
+        },
+        "sameAfterReverification": {
+          "verified": true,
+          "version": "1.1.1",
+          "integrity": "sha512-2FoGR/JfEDAOlLvUc9gUM4PIcgO0CMEYgZsE9P3Yq8+Ff3uA+JxphkoIpZpG+9JezK183347I8jKDgA0Mbrmvg=="
+        }
+      }
+    },
+    "after": {
+      "browser": "158.0.4370.61",
+      "sourceSha256": {
+        "plugin-loader.ts": "af8dcd6d6210784d88ebca77af673cab90d7f165f54ea354b8019a0a5f99bd88",
+        "plugin-registry.ts": "78f740aa043448164b66c045ae45d341cd858dc46b3387624118e286331e4104"
+      },
+      "cases": {
+        "installDeclared": {
+          "verified": true,
+          "version": "1.1.0",
+          "integrity": "sha512-ESAGenc1lbaejMdmfqofQkSdUPhwdHHGEls8CO5zD4je0W/t26Bj0iUxh2WHJOBWZXJ6uj9BQXPJD0misfl6jw=="
+        },
+        "sameUndeclared": {
+          "verified": true,
+          "version": "1.1.0",
+          "integrity": "sha512-ESAGenc1lbaejMdmfqofQkSdUPhwdHHGEls8CO5zD4je0W/t26Bj0iUxh2WHJOBWZXJ6uj9BQXPJD0misfl6jw=="
+        },
+        "changedConfirmed": {
+          "verified": false,
+          "version": "1.1.1",
+          "integrity": "sha512-2FoGR/JfEDAOlLvUc9gUM4PIcgO0CMEYgZsE9P3Yq8+Ff3uA+JxphkoIpZpG+9JezK183347I8jKDgA0Mbrmvg=="
+        },
+        "newDeclaration": {
+          "verified": true,
+          "version": "1.1.1",
+          "integrity": "sha512-2FoGR/JfEDAOlLvUc9gUM4PIcgO0CMEYgZsE9P3Yq8+Ff3uA+JxphkoIpZpG+9JezK183347I8jKDgA0Mbrmvg=="
+        },
+        "sameAfterReverification": {
+          "verified": true,
+          "version": "1.1.1",
+          "integrity": "sha512-2FoGR/JfEDAOlLvUc9gUM4PIcgO0CMEYgZsE9P3Yq8+Ff3uA+JxphkoIpZpG+9JezK183347I8jKDgA0Mbrmvg=="
+        }
+      }
+    }
+  },
+  "repeatableRegression": {
+    "script": "scripts/plugin-registry-browser-test.mjs",
+    "sha256": "8bf493f92869776aad4133e93c8f1d9ef9b2897d02b44064a3979db314501ac9",
+    "registryOperations": 18,
+    "trustStateChecks": 5,
+    "exitCode": 0
+  },
+  "nodeStaticBuild": {
+    "environment": "Windows, Node 24.22.3, Vite 7.3.7, isolated headless Edge and loopback Node static service. Browser requests outside its loopback origin were blocked.",
+    "input": {
+      "matchingInputFiles": 1568,
+      "filesetSHA256": "8b9d573bbcf4dc36e238a20ce8bac4a4bcd4e7c0f6eaca6be9390579e65f04b4",
+      "packagedRegistryEntries": 5,
+      "loaderSHA256": "af8dcd6d6210784d88ebca77af673cab90d7f165f54ea354b8019a0a5f99bd88",
+      "registrySHA256": "78f740aa043448164b66c045ae45d341cd858dc46b3387624118e286331e4104"
+    },
+    "build": {
+      "exit": 0,
+      "modules": 8336,
+      "logSha256": "7f04490dfdd4627c3d4e7b993e7909b78cec47a953d1ccf960f801b0022ad004",
+      "entrySha256": "ca74581ae094800d256b1bcf99bc652efb1dc4931e57f2ad659d0d1922ff9e63",
+      "publicSourceMaps": 0,
+      "workerMap": "~^/assets/ffmpeg-worker-B4XGmhbN[.]js$ \"default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; worker-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'\";",
+      "registrySha256": "ca4eed1ff735124ea1e7fe5658789555aced23a2ce6d9077d1536daf0509f3b4"
+    },
+    "productionShell": [
+      "Vite production entry references hashed bundle and same-origin startup script",
+      "production application mounts in clean Edge profile",
+      "production page allows Blob Worker and Blob plugin module",
+      "shipped startup script matches reviewed source"
+    ],
+    "browserUpgrade": [
+      "production plugin loader restores enabled version 1.1.0 records from browser storage",
+      "markdown digest change requires confirmation and accepted update loads 1.1.1",
+      "svg digest change requires confirmation and accepted update loads 1.1.1",
+      "reload restores both 1.1.1 implementations with node types registered"
+    ],
+    "evidence": {
+      "upgradeDriverSHA256": "689b0dd5bca5e86ab12ce6c4d45a9b47b037ae64408b97d5c97501a3e19545d0",
+      "shellDriverSHA256": "0fac9867018380bf3adf285bc361a10ef0a68fa8587318b50e17d37279f3f03b",
+      "upgradeLogSHA256": "4688c8b3e65f55c668d8f86e5b3c6fc9d11341fea0c63c371bfe97aad3f59165",
+      "shellLogSHA256": "010698b48f82a75245d8a437c01057b5bb02f318709cbe0a796d38d22edf241a"
+    },
+    "scope": "The upgrade fixture calls production loader and registry functions in a separate browser page. Browser storage, HTTP fetch, SHA-512 checks, package code, and node registration are real. Node static entry only. Nginx image, Windows installer and hosted CI have separate acceptance gates."
+  }
+}

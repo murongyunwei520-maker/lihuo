@@ -1,0 +1,32 @@
+[
+  {
+    "target": "Dockerfile",
+    "id": "DS-0002",
+    "severity": "HIGH",
+    "title": "Image user should not be 'root'",
+    "lines": [
+      null,
+      null
+    ]
+  },
+  {
+    "target": "Dockerfile",
+    "id": "DS-0026",
+    "severity": "LOW",
+    "title": "No HEALTHCHECK defined",
+    "lines": [
+      null,
+      null
+    ]
+  },
+  {
+    "target": "docs/Dockerfile",
+    "id": "DS-0026",
+    "severity": "LOW",
+    "title": "No HEALTHCHECK defined",
+    "lines": [
+      null,
+      null
+    ]
+  }
+]
