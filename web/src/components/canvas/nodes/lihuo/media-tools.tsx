@@ -1,3 +1,4 @@
+import { imagePreviewUrl } from "@/lib/image-preview-url";
 import { useEffect, useRef, useState } from "react";
 import type { CanvasNodeContext } from "@/types/canvas-plugin";
 import { getImageBlob, resolveImageUrl, uploadImage } from "@/services/image-storage";
@@ -58,8 +59,8 @@ export function StoryboardContent({ ctx }: { ctx: CanvasNodeContext }) {
             {result ? <button className={button} onClick={() => setEditing(!editing)}>{editing ? "查看产物" : "编辑分镜"}</button> : null}
             <button className={button} disabled={busy} onClick={() => void exportBoard()}>{busy ? "导出中…" : "导出图片"}</button>
         </div>
-        {result && !editing ? <img className="min-h-0 flex-1 object-contain" src={result} alt="生成的故事板" /> : <div className="grid min-h-0 flex-1 gap-2" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))` }}>{Array.from({ length: rows * cols }, (_, i) => <div key={i} className="flex min-h-0 flex-col overflow-hidden rounded border" style={{ borderColor: ctx.theme.node.stroke }}>
-            {urls[i] ? <img className="min-h-0 flex-1 object-contain" src={urls[i]} alt={`分镜 ${i + 1}`} /> : <span className="flex-1 text-center text-xs" style={{ color: ctx.theme.node.muted }}>{i + 1}</span>}
+        {result && !editing ? <img className="min-h-0 flex-1 object-contain" src={imagePreviewUrl(result)} alt="生成的故事板" /> : <div className="grid min-h-0 flex-1 gap-2" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))` }}>{Array.from({ length: rows * cols }, (_, i) => <div key={i} className="flex min-h-0 flex-col overflow-hidden rounded border" style={{ borderColor: ctx.theme.node.stroke }}>
+            {urls[i] ? <img className="min-h-0 flex-1 object-contain" src={imagePreviewUrl(urls[i])} alt={`分镜 ${i + 1}`} /> : <span className="flex-1 text-center text-xs" style={{ color: ctx.theme.node.muted }}>{i + 1}</span>}
             <input aria-label={`第 ${i + 1} 格说明`} className="w-full bg-transparent px-1 text-xs outline-none" placeholder="镜头说明" value={captions[i] || ""} onPointerDown={(e) => e.stopPropagation()} onChange={(e) => { const next = [...captions]; next[i] = e.target.value; ctx.updateMetadata({ captions: next }); }} />
         </div>)}</div>}
         {(ctx.node.metadata?.images?.length || 0) > 1 ? <div className="flex gap-1" data-canvas-no-zoom onPointerDown={(e) => e.stopPropagation()}>{ctx.node.metadata!.images!.map((image, i) => <button key={image.id} className={button} onClick={() => ctx.updateMetadata({ content: image.content, storageKey: image.storageKey, naturalWidth: image.naturalWidth, naturalHeight: image.naturalHeight })}>方案 {i + 1}</button>)}</div> : null}

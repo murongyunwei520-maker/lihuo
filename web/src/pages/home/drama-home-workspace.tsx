@@ -1,3 +1,4 @@
+import { imagePreviewUrl } from "@/lib/image-preview-url";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpRight, Check, ChevronRight, Clapperboard, Download, FileUp, Film, ImagePlus, Play, Plus, Save, Sparkles, Upload } from "lucide-react";
 import { useNavigate } from "react-router-dom";
@@ -34,7 +35,7 @@ function ShotThumb({ shot, index, selected, onClick }: { shot: DramaShot; index:
     return (
         <button type="button" className={`drama-home-shot ${selected ? "is-selected" : ""}`} onClick={onClick} title={shot.line || shot.prompt || `镜头 ${shot.no}`}>
             <span className="drama-home-shot__image" style={{ background: frameGradient(shot.scene || shot.id || String(index)) }}>
-                {url ? <img src={url} alt={`镜头 ${shot.no}`} /> : <Film aria-hidden="true" />}
+                {url ? <img src={imagePreviewUrl(url)} alt={`镜头 ${shot.no}`} /> : <Film aria-hidden="true" />}
                 <i>{shot.no}</i>
             </span>
             <span className="drama-home-shot__meta"><b>{shot.seconds}s</b><small>{shot.imageRef ? "已出图" : SHOT_STATUS_LABEL[shot.status]}</small></span>
@@ -47,7 +48,7 @@ function AssetThumb({ asset }: { asset: DramaAsset }) {
     const url = useMedia(firstRef);
     return (
         <div className="drama-home-asset">
-            <span style={{ background: frameGradient(asset.name) }}>{url ? <img src={url} alt={asset.name} /> : <ImagePlus />}</span>
+            <span style={{ background: frameGradient(asset.name) }}>{url ? <img src={imagePreviewUrl(url)} alt={asset.name} /> : <ImagePlus />}</span>
             <strong>{asset.name}</strong>
             <small>{asset.kind === "character" ? "人物" : asset.kind === "scene" ? "场景" : "道具"} · {asset.refs.length} 张参考图</small>
         </div>

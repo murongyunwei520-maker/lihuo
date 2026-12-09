@@ -1,3 +1,4 @@
+import { imagePreviewUrl } from "@/lib/image-preview-url";
 import { useEffect, useMemo, useState } from "react";
 import { LoaderCircle, Wand2, X } from "lucide-react";
 
@@ -122,7 +123,7 @@ export function DramaShotContent({ ctx }: { ctx: CanvasNodeContext }) {
             style={{ background: theme.node.panel, border: `1px solid ${ctx.isSelected ? theme.node.activeStroke : theme.node.stroke}` }}
         >
             <div className="relative flex-1 overflow-hidden" style={{ background: frameGradient(shot.sceneName || shot.no) }}>
-                {src ? <img src={src} alt={`镜 ${shot.no}`} draggable={false} className="size-full object-cover" /> : <div className="absolute inset-0" style={{ background: lightOverlay(shot.lighting === "left" || shot.lighting === "right" ? shot.lighting : "none") }} />}
+                {src ? <img src={imagePreviewUrl(src)} alt={`镜 ${shot.no}`} draggable={false} className="size-full object-cover" /> : <div className="absolute inset-0" style={{ background: lightOverlay(shot.lighting === "left" || shot.lighting === "right" ? shot.lighting : "none") }} />}
                 <span className="absolute left-2 top-1.5 rounded px-1 text-[10px] font-medium" style={{ color: "#fff", background: "rgba(0,0,0,.35)" }}>
                     镜 {shot.no}
                 </span>

@@ -1,3 +1,4 @@
+import { imagePreviewUrl } from "@/lib/image-preview-url";
 import { useEffect, useState } from "react";
 import { Input, InputNumber, Select } from "antd";
 import { ChevronLeft, ChevronRight, Image as ImageIcon, Mic, Video } from "lucide-react";
@@ -243,5 +244,5 @@ function AssetPreviewInner({ storageKey }: { storageKey: string }) {
             alive = false;
         };
     }, [storageKey]);
-    return url ? <img src={url} alt="" className="size-full object-cover" /> : null;
+    return url ? <img src={imagePreviewUrl(url)} alt="" className="size-full object-cover" /> : null;
 }

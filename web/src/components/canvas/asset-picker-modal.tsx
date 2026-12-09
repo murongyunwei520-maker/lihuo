@@ -1,3 +1,4 @@
+import { imagePreviewUrl } from "@/lib/image-preview-url";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Alert, Button, Empty, Input, Modal, Pagination, Segmented, Select, Spin, Tag } from "antd";
 import { RefreshCw, Search } from "lucide-react";
@@ -57,7 +58,7 @@ function PickerCard({ title, label, cover, disabled, onClick }: { title: string;
             onClick={onClick}
         >
             {cover ? (
-                <img src={cover} alt={title} className="aspect-[4/3] w-full object-cover" />
+                <img src={imagePreviewUrl(cover)} alt={title} className="aspect-[4/3] w-full object-cover" />
             ) : (
                 <div className="flex aspect-[4/3] items-center justify-center bg-stone-100 p-3 text-center text-xs leading-5 text-stone-500 dark:bg-stone-800 dark:text-stone-400">{title}</div>
             )}

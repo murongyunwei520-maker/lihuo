@@ -1,3 +1,4 @@
+import { imagePreviewUrl } from "@/lib/image-preview-url";
 import { CloudUpload, PencilLine, RefreshCw, Search, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Alert, App, Button, Card, Form, Input, Modal, Pagination, Select, Space, Spin, Tag, Typography, theme } from "antd";
@@ -224,7 +225,7 @@ function CloudAssetCard({ item, onOpen, onEdit, onDelete }: { item: AssetCenterI
         <Card hoverable styles={{ body: { padding: 0 } }}>
             <button type="button" className="block w-full cursor-pointer text-left" onClick={onOpen}>
                 {cover ? (
-                    <img src={cover} alt={item.title} className="aspect-[4/3] w-full rounded-t-lg object-cover" />
+                    <img src={imagePreviewUrl(cover)} alt={item.title} className="aspect-[4/3] w-full rounded-t-lg object-cover" />
                 ) : (
                     <div className="line-clamp-5 flex aspect-[4/3] items-center justify-center p-5 text-center text-sm leading-6" style={{ background: token.colorFillQuaternary, color: token.colorTextSecondary }}>
                         {text || "暂无封面"}

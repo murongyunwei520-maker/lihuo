@@ -774,15 +774,14 @@ test("18. probe 路径：测试根目录内的 .mjs 才允许覆盖", () => {
 });
 
 test("19. probe 路径：拒绝把系统临时目录根直接当测试根", () => {
-    const probe = path.join(os.tmpdir(), "lihuo-stage523-root-probe.mjs");
-    fs.writeFileSync(probe, "console.log('probe')", "utf8");
+    const probe = process.execPath;
     const warnings: string[] = [];
     const result = resolveVideoCapsProbe({
         env: { DOUBAO_BRIDGE_TEST_MODE: "1", DOUBAO_BRIDGE_TEST_ROOT: os.tmpdir(), DOUBAO_VIDEO_CAPS_PROBE: probe },
         here: path.resolve("doubao-bridge"),
         warn: (message) => warnings.push(message),
     });
+    assert.equal(result.reason, "test-root-outside-temp");
     assert.equal(result.source, "default");
     assert.equal(warnings.length, 1);
-    fs.rmSync(probe, { force: true });
 });
