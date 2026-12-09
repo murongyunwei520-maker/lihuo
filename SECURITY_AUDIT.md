@@ -46,7 +46,7 @@ A12 在独立回环 Redis 7.4.11 Windows 移植版完成 AOF 重启实测。业�
 |A14|本地入口通过|桌面静态服务与实际 Nginx 验证通用启动提示。Nginx 生产首页保持既有脚本策略。|
 |A15|本地通过|畸形路径、流中断、HEAD 和目录边界均经过实际 HTTP 测试。|
 |A16|本地通过|生产模式下对登录、注册的来源与 CSRF 约束已走真实后端请求验证。|
-|A17|部分通过，发布阻断|设备与项目绑定、合成媒体双传输交付和撤销通过；合成高清任务已验证旧租约拒绝。真实供应商、高清交付及重启接管待验。[双传输 20 项断言](docs/audit/movra-security-evidence/a17-media-delivery.json)|
+|A17|部分通过，发布阻断|普通媒体在实际 Bridge 重启后凭新授权取回，TCP 与 Windows 私有管道各 14/14；跨用户、撤销票据、旧索引和篡改内容拒绝。执行中任务接管、高清升级重启和真实上游副作用仍待验。[专项记录](docs/audit/A17_Bridge归属与隔离.md)|
 |A18|本地通过|multipart 生成参数及账务通过隔离服务端验证，真实供应商兼容性待验。|
 |A19|历史扫描阻断|历史清单去重后 53 个定位，52 个已归类。共同历史中的第三方 HTML writeKey 待来源方确认；历史 5 个备份路径触发既有门禁。|
 |A20|指定镜像已关闭|两种架构均在移除所有 capability、开启 no-new-privileges 的环境下以 UID 101 成功运行，首页只读、nginx -t 与 HTTP/CSP 通过。[证据](docs/audit/movra-security-evidence/a20-native-images.json)|
