@@ -1,5 +1,14 @@
 # Movra 安全验证记录
 
+## 托管 CI 镜像验收
+
+GitHub Actions 在提交 `daace511e25036832e2f0c4e97dd8900a2200f92` 上完成两个原生架构的镜像作业。下表的镜像 ID 来自对应制品的 `image-id.txt`，SBOM 摘要是下载后对 `candidate.cdx.json` 原始文件计算的 SHA-256。工作流总结果为失败，development-boundary 通过，findings、sast、scan 失败。[运行记录](https://github.com/murongyunwei520-maker/lihuo/actions/runs/48238879919)
+
+| 架构与作业 | Docker 镜像 ID | CycloneDX SBOM SHA-256 |
+|---|---|---|
+| [amd64](https://github.com/murongyunwei520-maker/lihuo/actions/runs/48238879919/job/148080725804) | `sha256:17a02f478a8a32cebc913d228f5358e33483aac8671bfddbf4be740873eda26f` | `469bbc6f48913256c0d78ae8de5047b371fe040c75ef43dbd08fe91e9ea4309f` |
+| [arm64](https://github.com/murongyunwei520-maker/lihuo/actions/runs/48238879919/job/148080725819) | `sha256:8e37e3c15dc4ef30256f12f9581fd3547b3c0a202d4e1e829e3a76ad1830920d` | `167388d3dba980a90f1ab0cdf0c10e711c9f6c3c28190b27d1b4eddb95eac850` |
+
 推送范围的离线扫描覆盖 32 个提交、32 个命中。逐项核对为 19 个合成后端字段、9 个 Web 测试幂等键和 4 个文件摘要。同一行内有两个字段，按提交、文件、行和规则去重为 31 条。扫描器仍以退出码 1 报告命中；未改变检测规则。
 
 本轮新增 Agent 启动输出 6/6 项断言、Owner 配置 5 项静态断言和高清任务租约合成测试 1/1。旧租约在读取账号前被拒。完整 Agent 进程启动受候选缺少 tsx 阻断。Bun 1.3.13 清单正文 SHA-256 为 87416c977a612a204eb54ab9f3927023c2a3c971f4f345a01da08ea6262ae30e，包含两个 Linux 架构。Docker Desktop 启动后 API 返回 500，兼容 API 复查时管道缺失。
