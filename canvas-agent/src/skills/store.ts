@@ -98,7 +98,8 @@ export class SkillStore {
             const instructions = skillInstructions(input?.instructions);
             const skillInterface = skillInterfaceValue(input?.interface, name);
             await this.ensureRoot();
-            const skillDir = path.join(this.skillsPath, name);
+            const skillDir = path.resolve(this.skillsPath, name);
+            if (path.dirname(skillDir) !== this.skillsPath) throw new SkillStoreError("Skill 路径不安全", 400);
             const existing = await lstatOptional(skillDir);
             if (existing) {
                 if (existing.isSymbolicLink()) throw new SkillStoreError("Skill 目录不能是符号链接或目录联接", 400);
@@ -186,7 +187,8 @@ export class SkillStore {
     private async safeExistingPaths(nameValue: string) {
         const name = skillName(nameValue);
         await this.assertExistingRoot();
-        const skillDir = path.join(this.skillsPath, name);
+        const skillDir = path.resolve(this.skillsPath, name);
+        if (path.dirname(skillDir) !== this.skillsPath) throw new SkillStoreError("Skill 路径不安全", 400);
         const directory = await lstatOptional(skillDir);
         if (!directory) throw new SkillStoreError("找不到指定 Skill", 404);
         if (directory.isSymbolicLink() || !directory.isDirectory()) throw new SkillStoreError("Skill 目录不安全", 400);
@@ -294,7 +296,7 @@ function skillInterfaceValue(value: unknown, name: string): ManagedSkillInterfac
     const shortDescription = optionalText(interfaceValue.shortDescription, "简短描述", MAX_SHORT_DESCRIPTION_LENGTH);
     const defaultPrompt = optionalText(interfaceValue.defaultPrompt, "默认提示词", MAX_DEFAULT_PROMPT_LENGTH);
     if (shortDescription && shortDescription.length < MIN_SHORT_DESCRIPTION_LENGTH) throw new SkillStoreError(`简短描述不能少于 ${MIN_SHORT_DESCRIPTION_LENGTH} 个字符`, 400);
-    if (defaultPrompt && !new RegExp(`\\$${name}(?![A-Za-z0-9_-]|:[A-Za-z0-9_-])`).test(defaultPrompt)) throw new SkillStoreError(`默认提示词必须包含 $${name}`, 400);
+    if (defaultPrompt && !Array.from(defaultPrompt.matchAll(/\$([A-Za-z0-9_-]+(?::[A-Za-z0-9_-]+)?)/g)).some(match => match[1] === name)) throw new SkillStoreError(`默认提示词必须包含 $${name}`, 400);
     return displayName || shortDescription || defaultPrompt ? { ...(displayName ? { displayName } : {}), ...(shortDescription ? { shortDescription } : {}), ...(defaultPrompt ? { defaultPrompt } : {}) } : undefined;
 }
 

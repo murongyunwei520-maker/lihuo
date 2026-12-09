@@ -72,8 +72,14 @@ function initializeWorkspace(workspacePath: string) {
     if (initializedWorkspaces.has(workspacePath)) return;
     fs.mkdirSync(workspacePath, { recursive: true });
     const instructionsFile = path.join(workspacePath, "AGENTS.md");
-    const current = fs.existsSync(instructionsFile) ? fs.readFileSync(instructionsFile, "utf8") : "";
-    if (!current || current.startsWith("# Infinite Canvas Agent")) fs.writeFileSync(instructionsFile, AGENT_PROMPT);
+    const file = fs.openSync(instructionsFile, "a+", 0o600);
+    try {
+        const current = fs.readFileSync(file, "utf8");
+        if (!current || current.startsWith("# Infinite Canvas Agent")) {
+            fs.ftruncateSync(file);
+            fs.writeFileSync(file, AGENT_PROMPT);
+        }
+    } finally { fs.closeSync(file); }
     initializedWorkspaces.add(workspacePath);
 }
 

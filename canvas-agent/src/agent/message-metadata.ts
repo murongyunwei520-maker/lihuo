@@ -102,7 +102,11 @@ export class MessageMetadataStore {
             await this.ensureReady();
             if (!/^[a-f0-9]{64}$/.test(messageKey) || !/^[a-f0-9]{64}\.(?:gif|jpe?g|png|webp)$/.test(assetFile)) return undefined;
             try {
-                return { data: await fs.readFile(path.join(this.directory, "assets", messageKey, assetFile)), contentType: assetContentType(assetFile) };
+                const assets = path.join(await fs.realpath(this.directory), "assets");
+                const expected = path.resolve(assets, messageKey, assetFile);
+                const file = await fs.realpath(expected);
+                if (file !== expected || !file.startsWith(assets + path.sep)) return undefined;
+                return { data: await fs.readFile(file), contentType: assetContentType(assetFile) };
             } catch (error) {
                 if (isMissing(error)) return undefined;
                 throw error;
