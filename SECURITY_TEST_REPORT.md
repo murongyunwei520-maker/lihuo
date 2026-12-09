@@ -8,11 +8,22 @@
 | 后端与账务 | 更新依赖后的独立 HTTP 回归 133/133。SQLite 与 PostgreSQL 商业后台各 23/23，合法查单重复提交只入账一次，注销管理员后继续查单返回 403，订单及权益状态保持不变。生产出站 TLS 配置 33/33。 |
 | Canvas Agent、MCP | TypeScript 构建通过。127 通过、2 个 POSIX 权限场景在 Windows 跳过、0 失败。MCP 实际回环转发和跳转拒绝包含在内。 |
 | Bridge | 专项 27/27。实际独立 Bridge 与 SQLite 控制面配合合成媒体，高清重启和子任务授权通过 10/10，覆盖旧租约、跨会话、篡改拒绝及零收费。真实第三方服务未接入。 |
-| Windows | Node 专项 6/6。Windows 系统签名测试文件验证发布者与签名版本，错误版本、错误发布者和无签名文件被拒。344d52e 的非签名 x64 目录包验证 fuses 和 11 个官方插件资源。Electron 运行时为 45.6.1。该次构建复用的 npm Electron 包装器为 45.6.0，清洁锁文件重打包及真实签名安装仍待验。 |
+| Windows | Node 专项 6/6。系统签名测试文件验证发布者与签名版本，错误版本、错误发布者和无签名文件被拒。使用清洁 npm 锁文件安装 Electron 45.6.1 和 electron-builder 26.18.0，并复用匹配的本地 Electron 运行时及系统浏览器模式。d0f6087 的无签名 x64 目录包验证 214 项外置资源及 fuses，其中 11 项官方插件资源。可信签名安装两版及升级回退仍待验。 |
 | 依赖 | Web、后端 npm 锁文件公告均为零。Agent、代理、插件构建目录此次 npm 只读核对为零。桌面构建树有 11 条中危计数、0 条高危或严重。 |
 | Docker 与 Nginx | 2c6a6ad 的本地 linux/amd64 以 Git 归档为上下文构建。Windows 归档入口脚本原有 CRLF 导致退出 127。固定 LF 后重建，HTTP 200、CSP、nginx -t、UID/GID 101:101、不可写首页、可写运行配置和五个插件摘要均通过。对同一归档以 Trivy 离线库执行漏洞与密钥扫描，退出 0，并生成 CycloneDX。库更新时间为 2026-12-07 UTC。 |
 
-本地 amd64 归档 SHA-256 为 `2f6caac30baa6d1fbe0abfe3718f310889584133b82cbadf036349fd728d1cab`。扫描 JSON SHA-256 为 `1ce216f2108356052cdde1d100332e4e91e32814208bf2341217ad4c65b172fe`，SBOM SHA-256 为 `d8caf8b9b2edea23af197915e8af524ae9c1bea57a69312f6a58e30e84c3df9f`。目录包主 EXE 和 ASAR 的 SHA-256 分别为 `623c945d3a4c0caf517949d786ab5af51f0e6bb8834686181149a6aeefcdbbeb` 和 `997e09781fde3186523d465a23a183061ad91eb48284c1fcea5bb3208d91ed24`。
+本地 amd64 归档 SHA-256 为 `2f6caac30baa6d1fbe0abfe3718f310889584133b82cbadf036349fd728d1cab`。扫描 JSON SHA-256 为 `1ce216f2108356052cdde1d100332e4e91e32814208bf2341217ad4c65b172fe`，SBOM SHA-256 为 `d8caf8b9b2edea23af197915e8af524ae9c1bea57a69312f6a58e30e84c3df9f`。目录包主 EXE 和 ASAR 的 SHA-256 分别为 `a36b4cae7586be9d4f79b349d16de788cb1d6ddf1715894d7fa03839fe41b988` 和 `7601001d3ef154e1adefa0ce7e6e609ca893de1b6a68113f03ed88029d900735`。
+
+### 托管镜像证据
+
+d0f6087 的两个原生架构均通过 Nginx、CSP、非 root、官方插件交付和 Trivy 高危/严重扫描。CodeQL、Owner 目录及开发打包边界通过，发布关闭证据和全历史扫描仍失败。以下摘要来自各作业上传的镜像 ID 和 CycloneDX 原始文件。[托管运行](https://github.com/murongyunwei520-maker/lihuo/actions/runs/48296239917)
+
+| 架构 | Docker 镜像 ID | CycloneDX SHA-256 |
+|---|---|---|
+| amd64 | `sha256:db6de4de30dbcec4af4fda12b6cfa792f28bf783f139a9864b625d1b5ec974cf` | `6f17ae8891c88e3fb19e6382a2e8deddc2258e3901b73999fe8df025058d413a` |
+| arm64 | `sha256:62f56dc6c2619ad2c55436fe89d020bd939011bf7a44f191b7053afe6bac6517` | `68257e3af02df9aeef782fddbcb8fd58d94077df39fa7dae914c0a0ca4bfbdb2` |
+
+对本轮第一批推送的 12 个提交执行增量 Gitleaks，零命中。托管全历史扫描的关闭条件见风险报告。
 
 [逐项状态](SECURITY_AUDIT.md) · [修复范围](SECURITY_HARDENING_REPORT.md) · [尚未验收](SECURITY_REMAINING_RISKS.md)
 
