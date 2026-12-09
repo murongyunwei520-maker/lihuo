@@ -21,9 +21,13 @@ const hash = value => createHash("sha256").update(value).digest("hex");
 const read = file => JSON.parse(fs.readFileSync(file, "utf8"));
 const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
 function save(file, value) {
-    const tmp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(value, null, 2), { flush: true });
-    fs.renameSync(tmp, file);
+    const tmp = `${file}.${randomUUID()}.tmp`;
+    try {
+        fs.writeFileSync(tmp, JSON.stringify(value, null, 2), { flag: "wx", mode: 0o600, flush: true });
+        fs.renameSync(tmp, file);
+    } finally {
+        fs.rmSync(tmp, { force: true });
+    }
 }
 export function selectUpgradeReply(messages, operation) {
     let request = messages.find(m => m.id === operation.requestMessageId);
@@ -45,17 +49,18 @@ export function selectUpgradeReply(messages, operation) {
     return { requestMessageId: request.id, resultMessageId: results[0]?.id };
 }
 
-export function createVideoUpgradeService({ root, getSource, getOriginalFile, findAccount, accountPaths, ensureViewer, isLoggedIn, ffmpeg, backgroundWorker, authorizeExecution }) {
+export function createVideoUpgradeService({ root, getSource, getOriginalFile, findAccount, accountPaths, ensureViewer, isLoggedIn, ffmpeg, backgroundWorker, authorizeExecution, sealCheckpoint, verifyCheckpoint }) {
     const dir = path.join(root, "_video-upgrades");
     fs.mkdirSync(dir, { recursive: true });
     const active = new Map();
-    // A saved upgrade record alone cannot establish the owner of the original job.
-    const sessionSources = new Map();
+    const localAdmissions = new Map();
     const probes = new Map();
     const fileOf = id => {
         if (!/^[a-f0-9]{64}$/.test(id)) throw new Error("无效升级任务标识");
         return path.join(dir, `${id}.json`);
     };
+    const encode = (op, authority) => sealCheckpoint ? sealCheckpoint(authority, op) : op;
+    const checkpoint = (op, authority) => save(fileOf(op.id), encode(op, authority));
     const lockOf = source => path.join(dir, `${hash(`${source.accountId}:${source.conversationId}`)}.lock`);
     function claim(source, id) {
         const file = lockOf(source);
@@ -241,14 +246,15 @@ export function createVideoUpgradeService({ root, getSource, getOriginalFile, fi
                 op.requestText = `变清晰，${selected.label}`;
                 await authorizeExecution(op,"upgrade-heartbeat",lease);
                 op.phase = "submitting";
-                save(fileOf(op.id), op); // 先写意图，崩溃后永不自动重复点击。
+                checkpoint(op, lease); // 先写意图，崩溃后永不自动重复点击。
+                localAdmissions.get(op.id).canSubmit = false;
                 await page.getByTestId(`enhance_video_resolution_${op.quality}`).click();
             }
             const deadline = Date.now() + 20 * 60 * 1000;
             const coverCache = new Map();
             op.status = "running";
             op.error = null;
-            save(fileOf(op.id), op);
+            checkpoint(op, lease);
             while (Date.now() < deadline) {
                 await authorizeExecution(op,"upgrade-heartbeat",lease);
                 if (doubaoConversationId(page.url()) !== op.source.conversationId) throw new Error("原会话已被切换，升级暂停");
@@ -256,7 +262,7 @@ export function createVideoUpgradeService({ root, getSource, getOriginalFile, fi
                 if (reply) {
                     op.requestMessageId = reply.requestMessageId;
                     op.phase = "submitted";
-                    save(fileOf(op.id), op);
+                    checkpoint(op, lease);
                     if (reply.resultMessageId) {
                         const result = page.locator(`${MESSAGE}[data-message-id="${reply.resultMessageId}"]`);
                         if (await result.locator(BLOCK).count() !== 1) throw new Error("高清结果不唯一");
@@ -282,7 +288,7 @@ export function createVideoUpgradeService({ root, getSource, getOriginalFile, fi
                         op.result = { path: output, sha256: digest, bytes: bytes.length, ...dimensions, messageId: reply.resultMessageId };
                         op.status = "succeeded";
                         op.phase = "complete";
-                        save(fileOf(op.id), op);
+                        checkpoint(op, lease);
                         release(op.source, op.id);
                         return;
                     }
@@ -294,7 +300,7 @@ export function createVideoUpgradeService({ root, getSource, getOriginalFile, fi
             await authorizeExecution(op,"upgrade-fail",lease).catch(() => {});
             op.status = "paused";
             op.error = timedOut ? timeoutMessage : error.message;
-            save(fileOf(op.id), op);
+            checkpoint(op, lease);
         } finally { clearTimeout(timer); await session?.close(); fs.unlinkSync(worker); }
     }
     function start(op, lease) {
@@ -303,8 +309,8 @@ export function createVideoUpgradeService({ root, getSource, getOriginalFile, fi
         void execute(op, lease).catch(error => console.error('升级任务持久化失败：', error.message)).finally(() => active.delete(op.id));
     }
     return {
-        hasCurrentSource(id) {
-            return sessionSources.has(id);
+        isActive(id) {
+            return active.has(id);
         },
         hasActiveAccount(accountId) {
             return [...active.values(), ...probes.values()].includes(accountId);
@@ -327,25 +333,44 @@ export function createVideoUpgradeService({ root, getSource, getOriginalFile, fi
             const id = hash(`${source.assetId}:${input.quality}`);
             const file = fileOf(id);
             const op = { version: 1, id, source, quality: input.quality, status: "running", phase: "prepared", baseline: [] };
-            try { fs.writeFileSync(file, JSON.stringify(op, null, 2), { flag: 'wx', flush: true }); }
+            try { fs.writeFileSync(file, JSON.stringify(encode(op, lease), null, 2), { flag: 'wx', mode: 0o600, flush: true }); }
             catch (error) { if (error.code === 'EEXIST') return this.get(id); throw error; }
             try { claim(source, id); }
             catch (error) { fs.unlinkSync(file); throw error; }
-            sessionSources.set(id, source);
+            localAdmissions.set(id, { source, lease, canSubmit: true });
             start(op, lease);
             return op;
         },
-        get(id) {
-            const source = sessionSources.get(id);
-            if (!source) throw new Error("升级任务归属待核实");
-            const op = read(fileOf(id));
-            if (op.source?.jobId !== source.jobId || op.source?.accountId !== source.accountId || op.source?.assetId !== source.assetId) throw new Error("升级来源与当前任务不一致");
-            if (op.version !== 1 || op.id !== id || !op.source?.assetId || !Array.isArray(op.baseline) || !['prepared', 'submitting', 'submitted', 'complete'].includes(op.phase) || !['running', 'paused', 'succeeded'].includes(op.status)) throw new Error("升级任务记录损坏，禁止覆盖");
+        get(id, authority) {
+            const local = localAdmissions.get(id);
+            const lease = authority ?? local?.lease;
+            const unavailable = () => Object.assign(new Error("升级任务归属待核实"), { status: 404 });
+            if (!local && !(verifyCheckpoint && lease)) throw unavailable();
+            let stored;
+            try { stored = read(fileOf(id)); }
+            catch (error) {
+                if (error.code === "ENOENT") throw unavailable();
+                throw error;
+            }
+            const op = verifyCheckpoint ? verifyCheckpoint(lease, stored) : stored;
+            if (!op || (verifyCheckpoint && op.source?.jobId !== lease.taskId)) throw unavailable();
+            if (local && (op.source?.jobId !== local.source.jobId || op.source?.accountId !== local.source.accountId ||
+                op.source?.assetId !== local.source.assetId)) throw new Error("升级来源与当前任务不一致");
+            if (op.version !== 1 || op.id !== id || !op.source?.assetId || hash(`${op.source.assetId}:${op.quality}`) !== id ||
+                !Array.isArray(op.baseline) || !['prepared', 'submitting', 'submitted', 'complete'].includes(op.phase) ||
+                !['running', 'paused', 'succeeded'].includes(op.status)) throw new Error("升级任务记录损坏，禁止覆盖");
+            if (op.status === "succeeded") {
+                if (op.phase !== "complete" || !op.result || !/^[a-f0-9]{64}$/.test(op.result.sha256)) throw unavailable();
+                op.result.path = path.join(dir, `${id}.mp4`);
+            }
             if (op.status === 'running' && !active.has(id)) return { ...op, status: 'paused', error: 'Bridge已重启，请恢复查询；不会重新提交' };
             return op;
         },
         resume(id, lease) {
-            const op = this.get(id);
+            const op = this.get(id, lease);
+            if (op.phase === "prepared" && !localAdmissions.get(id)?.canSubmit) {
+                throw Object.assign(new Error("任务未核实提交意图，禁止恢复提交"), { status: 409 });
+            }
             if (op.status !== 'succeeded') { op.status = 'running'; op.error = null; }
             // prepared 尚未写提交意图，可在用户显式恢复后重新校验；submitting 之后只查询。
             start(op, lease);

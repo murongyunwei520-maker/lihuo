@@ -147,6 +147,8 @@ export default async function bridgeTaskRoutes(app: FastifyInstance) {
         const isWeb=webOperations.has(operation);
         const childWork=operation==="upgrade-heartbeat" || operation==="upgrade-deliver" || operation==="upgrade-fail";
         const childAdmission=operation==="upgrade-submit" || operation==="upgrade-resume";
+        const childRead=operation==="upgrade-status" || operation==="upgrade-file";
+        const childById=childAdmission || childRead;
         const grantArgs:unknown[]=[sha256(typeof grant==="string"?grant:""),id,row.lease_token,operation,resource];
         const validGrant="token_hash=? AND task_id=? AND lease_token=? AND operation=? AND resource=? AND expires_at>?";
         if (isWeb) {
@@ -156,16 +158,17 @@ export default async function bridgeTaskRoutes(app: FastifyInstance) {
             (childWork?!digest.test(resource):resource!==id)) denied();
 
         if ((stage==="redeem" || body.leaseToken!==undefined) && body.leaseToken!==row.lease_token) denied();
-        if (childAdmission && (typeof childId!=="string" || !digest.test(childId))) denied();
-        const child=(childAdmission || childWork) ? await tx.queryOne<{status:string;token:number;lease_until:number|null}>(
+        if (childById && (typeof childId!=="string" || !digest.test(childId))) denied();
+        const child=(childById || childWork) ? await tx.queryOne<{status:string;token:number;lease_until:number|null}>(
           "SELECT status,token,lease_until FROM bridge_child_leases WHERE task_id=? AND child_id=?",
-          [id,childAdmission?childId:resource],{lock:"update"}) : undefined;
+          [id,childById?childId:resource],{lock:"update"}) : undefined;
         if (childWork && (!child || child.token!==childLeaseToken || child.status!=="running" || Number(child.lease_until)<=now())) denied();
+        if (childRead && (!child || (operation==="upgrade-file" && child.status!=="succeeded"))) denied();
         if (operation==="upgrade-submit" && child) denied();
         if (operation==="upgrade-resume" && (!child || child.status==="succeeded" || Number(child.lease_until)>now())) denied();
 
         const signedAction=(challenge:string) => JSON.stringify(["movra-bridge-action-v1",id,row.lease_token,operation,resource,grant,challenge,
-          ...(childAdmission?[childId]:childWork?[childLeaseToken]:[])]);
+          ...(childById?[childId]:childWork?[childLeaseToken]:[])]);
         if (stage==="challenges") {
           const value=newToken();
           const expires=Math.min(now()+60,row.status==="running" && operation!=="status"?Number(row.lease_until):Infinity,childWork?Number(child!.lease_until):Infinity);

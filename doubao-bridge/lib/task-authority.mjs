@@ -55,5 +55,17 @@ export function bridgeDevice(filename) {
         return verify(null, receiptBytes(authority, receipt.files), publicKey, Buffer.from(receipt.signature, "base64url"))
             ? receipt.files : [];
     }
-    return { deviceId: binding.deviceId, authorize, sealFiles, verifiedFiles };
+    function upgradeBytes(authority, checkpoint) {
+        return Buffer.from(JSON.stringify(["movra-upgrade-checkpoint-v1", issuer.origin, authority.taskId,
+            authority.userId, authority.bindingId, authority.deviceId, authority.projectId, authority.leaseToken, checkpoint]));
+    }
+    function sealUpgrade(authority, checkpoint) {
+        return { checkpoint, signature: sign(null, upgradeBytes(authority, checkpoint), key).toString("base64url") };
+    }
+    function verifyUpgrade(authority, receipt) {
+        if (!receipt?.checkpoint || typeof receipt.signature !== "string") return null;
+        return verify(null, upgradeBytes(authority, receipt.checkpoint), publicKey, Buffer.from(receipt.signature, "base64url"))
+            ? receipt.checkpoint : null;
+    }
+    return { deviceId: binding.deviceId, authorize, sealFiles, verifiedFiles, sealUpgrade, verifyUpgrade };
 }

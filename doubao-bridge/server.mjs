@@ -1333,7 +1333,6 @@ async function runJob(job) {
                 mode: job.mode,
                 expectedArtifactKind: job.expectedArtifactKind || null,
                 backgroundWorker: Boolean(desktopKey),
-    authorizeExecution: (op, action, lease) => device.authorize(op.source.jobId, action, op.id, undefined, lease.leaseToken, {childLeaseToken:lease.childLeaseToken}),
                 requestedParams: job.requestedParams,
                 appliedParams: job.appliedParams,
                 unsupportedParams: job.unsupportedParams,
@@ -1606,6 +1605,8 @@ const videoUpgrades = createVideoUpgradeService({
     },
     findAccount, accountPaths, ensureViewer: ensureViewerOnce, isLoggedIn,
     backgroundWorker: Boolean(desktopKey),
+    sealCheckpoint: device?.sealUpgrade,
+    verifyCheckpoint: device?.verifyUpgrade,
     authorizeExecution: (op, action, lease) => device.authorize(op.source.jobId, action, op.id, undefined, lease.leaseToken, {childLeaseToken:lease.childLeaseToken}),
     ffmpeg: path.join(REPO, "vendor", "ffmpeg", process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg"),
 });
@@ -1647,9 +1648,6 @@ async function handleRequest(req, res, viaPipe = false) {
 
     try {
         if (api[0] === "video-upgrades") {
-            if (api.length >= 2 && api[1] !== "options" && !videoUpgrades.hasCurrentSource(api[1])) {
-                return send(res, 404, { ok: false, error: "task not found" });
-            }
             if (req.method === "POST" && (api[1] === "options" || api.length === 1)) {
                 req.bridgeBody = await readBody(req, 8 * 1024 * 1024);
                 const input = await readJsonBody(req);
@@ -1661,22 +1659,24 @@ async function handleRequest(req, res, viaPipe = false) {
                 const lease = await authorizeRequest(req,"upgrade-submit",input.jobId,{childId});
                 return send(res,200,{ok:true,task:videoUpgrades.create(input,lease)});
             }
-            if (api.length >= 2 && req.method === "POST" && api[2] === "resume") {
-                const parent = videoUpgrades.get(api[1]).source.jobId;
-                const lease = await authorizeRequest(req,"upgrade-resume",parent,{childId:api[1]});
-                return send(res,200,{ok:true,task:videoUpgrades.resume(api[1],lease)});
+            const childId = api[1];
+            if (!/^[a-f0-9]{64}$/.test(childId ?? "")) return send(res, 404, { ok: false, error: "task not found" });
+            const parent = req.headers["x-movra-bridge-task"];
+            if (req.method === "POST" && api.length === 3 && api[2] === "resume") {
+                const redeem = await authorizeRequest(req, "upgrade-resume", parent, { childId }, true);
+                if (videoUpgrades.isActive(childId)) return send(res, 409, { ok: false, error: "升级任务正在收尾，请稍后恢复" });
+                return send(res, 200, { ok: true, task: videoUpgrades.resume(childId, await redeem()) });
             }
             if (req.method === "GET" && api.length === 2) {
-                const task = videoUpgrades.get(api[1]);
-                await authorizeRequest(req,"upgrade-status",task.source.jobId);
-                return send(res,200,{ok:true,task});
+                const authority = await authorizeRequest(req, "upgrade-status", parent, { childId });
+                return send(res, 200, { ok: true, task: videoUpgrades.get(childId, authority) });
             }
-            if (req.method === "GET" && api[2] === "file") {
-                const task = videoUpgrades.get(api[1]);
-                await authorizeRequest(req,"upgrade-file",task.source.jobId);
+            if (req.method === "GET" && api.length === 3 && api[2] === "file") {
+                const authority = await authorizeRequest(req, "upgrade-file", parent, { childId });
+                const task = videoUpgrades.get(childId, authority);
                 if (task.status !== "succeeded") return send(res, 409, { ok: false, error: "高清结果尚未核实" });
-                res.writeHead(200, { "content-type": "video/mp4", "content-length": fs.statSync(task.result.path).size, ...fileCorsHeaders(req) });
-                return fs.createReadStream(task.result.path).pipe(res);
+                const file = { ...task.result, name: childId + ".mp4", contentType: "video/mp4" };
+                return await withVerifiedMedia(file, snapshot => serveJobFile(req, res, snapshot, fileCorsHeaders(req), () => {}));
             }
             return send(res, 404, { ok: false, error: "not found" });
         }
@@ -2300,7 +2300,7 @@ async function handleRequest(req, res, viaPipe = false) {
 
         return send(res, 404, { ok: false, error: "unknown endpoint" });
     } catch (error) {
-        return send(res, error.status === 403 ? 403 : 500, { ok: false, error: error instanceof Error ? error.message : String(error) });
+        return send(res, [403, 404, 409].includes(error.status) ? error.status : 500, { ok: false, error: error instanceof Error ? error.message : String(error) });
     }
 }
 
