@@ -1,5 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
+import { DEFAULT_MIN_VERSION } from "node:tls";
 
 /**
  * 运行时配置：全部来自环境变量，代码里不硬编码任何密钥。
@@ -534,6 +535,7 @@ export function assertConfig(): string[] {
   /* ---------------- 生产环境硬性约束 ---------------- */
   if (!isHttps) problems.push("生产环境 LIHUO_PUBLIC_ORIGIN 必须是 https:// 地址");
   if (process.env.NODE_TLS_REJECT_UNAUTHORIZED === "0") problems.push("生产环境必须验证出站 TLS 证书");
+  if (DEFAULT_MIN_VERSION === "TLSv1" || DEFAULT_MIN_VERSION === "TLSv1.1") problems.push("生产环境出站 TLS 必须使用 TLS 1.2 或更高版本");
   if (!env.csrf.enforce) problems.push("生产环境必须启用 CSRF 校验");
   if (!env.cookieSecure) problems.push("生产环境必须设置 LIHUO_COOKIE_SECURE=true");
   if (env.cookieSameSite === "none" && !env.cookieSecure) problems.push("SameSite=None 必须同时启用 Secure");

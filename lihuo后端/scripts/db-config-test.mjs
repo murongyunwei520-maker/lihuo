@@ -198,6 +198,15 @@ console.log("\n[4] 生产环境 no-verify 授权");
   check("生产 verify 不受影响", !/PGSSL/.test(criticalOf(r)), criticalOf(r));
 }
 
+{
+  const downgraded = await probe({ NODE_ENV: "production", NODE_OPTIONS: "--tls-min-v1.1" });
+  check("生产环境拒绝运行时降低出站 TLS 最低版本", downgraded.json?.problems.some(x => x.includes("TLS 1.2")));
+  const standard = await probe({ NODE_ENV: "production", NODE_OPTIONS: "--tls-min-v1.2" });
+  check("生产环境允许 TLS 1.2", standard.json && !standard.json.problems.some(x => x.includes("TLS 1.2")));
+  const local = await probe({ NODE_ENV: "test", NODE_OPTIONS: "--tls-min-v1.1" });
+  check("隔离测试仍可显式启动旧协议测试进程", local.json && !local.json.problems.some(x => x.includes("TLS 1.2")));
+}
+
 console.log("\n[5] 真实启动必须被挡住");
 {
   const r = await runServer({ LIHUO_DB_DRIVER: "postgrs" });
