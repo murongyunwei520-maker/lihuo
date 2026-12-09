@@ -1,4 +1,4 @@
-import { createHash, createPrivateKey, sign } from "node:crypto";
+import { createHash, createPrivateKey, createPublicKey, sign, verify } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -42,5 +42,18 @@ export function bridgeDevice(filename) {
         }
         return defer ? redeem : redeem();
     }
-    return { deviceId: binding.deviceId, authorize };
+    const publicKey = createPublicKey(key);
+    function receiptBytes(authority, files) {
+        return Buffer.from(JSON.stringify(["movra-delivered-files-v1",issuer.origin,authority.taskId,
+            authority.userId,authority.bindingId,authority.deviceId,authority.projectId,authority.leaseToken,files]));
+    }
+    function sealFiles(authority, files) {
+        return { files, signature: sign(null, receiptBytes(authority, files), key).toString("base64url") };
+    }
+    function verifiedFiles(authority, receipt) {
+        if (!Array.isArray(receipt?.files) || typeof receipt.signature !== "string") return [];
+        return verify(null, receiptBytes(authority, receipt.files), publicKey, Buffer.from(receipt.signature, "base64url"))
+            ? receipt.files : [];
+    }
+    return { deviceId: binding.deviceId, authorize, sealFiles, verifiedFiles };
 }

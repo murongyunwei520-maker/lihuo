@@ -3,6 +3,7 @@
 // 账号隔离：每个账号独立的 DBB_STATE_DIR（浏览器 profile / 登录态 / 下载目录互不干扰）。
 // 真实优先：所有能力、登录态、产物都来自 dbb 的真实执行结果，读不到就如实返回 unknown。
 import { bridgeDevice, bridgeResource } from "./lib/task-authority.mjs";
+import { mediaDigest, withVerifiedMedia } from "./lib/receipt-media.mjs";
 import { serveJobFile } from "./lib/serve-job-file.mjs";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
@@ -38,11 +39,17 @@ const FILE_INDEX_DIR = path.join(ACCOUNTS_ROOT, "_files");
 function jobIdSafe(value) {
     return typeof value === "string" && value !== "." && value !== ".." && /^[A-Za-z0-9._-]{1,80}$/.test(value);
 }
-function persistJobFiles(jobId, files) {
+async function persistJobFiles(jobId, files, authority) {
     if (!jobIdSafe(jobId)) return;
     try {
         fs.mkdirSync(FILE_INDEX_DIR, { recursive: true });
         fs.writeFileSync(path.join(FILE_INDEX_DIR, `${jobId}.json`), JSON.stringify(files || [], null, 1), "utf8");
+        if (authority && files.length) {
+            const signedFiles = [];
+            for (const file of files) signedFiles.push({ ...file, sha256: await mediaDigest(file.path) });
+            const receipt = device.sealFiles(authority, signedFiles);
+            fs.writeFileSync(path.join(FILE_INDEX_DIR, `${jobId}.receipt.json`), JSON.stringify(receipt), { flag: "wx", mode: 0o600 });
+        }
     } catch {
         /* 写不进去不影响本次任务 */
     }
@@ -1367,10 +1374,11 @@ async function runJob(job) {
         const finish = async (payload, killChild = false) => {
             if (settled) return;
             settled = true;
+            let deliveryAuthority;
             if (payload?.ok) {
                 const hasResult = payload.files?.length || (job.expectedArtifactKind === "text" && payload.text?.trim());
                 if (hasResult) {
-                    try { await authorize("deliver"); }
+                    try { deliveryAuthority = await authorize("deliver"); }
                     catch { payload = {ok:false,error:{reason:"AUTH_REVOKED",message:"授权失效，已隔离产物"}}; }
                 }
             }
@@ -1408,7 +1416,7 @@ async function runJob(job) {
                 }));
                 job.files = files;
                 // 落盘索引：桥接重启后画布上的老节点还能拿到同一个文件（否则 404 → 播放器报格式不支持）
-                persistJobFiles(job.id, files);
+                await persistJobFiles(job.id, files, deliveryAuthority);
                 job.text = payload.text || "";
                 // 文本任务没有文件，回答正文就是产物
                 const expectsText = job.expectedArtifactKind === "text";
@@ -2272,7 +2280,20 @@ async function handleRequest(req, res, viaPipe = false) {
         if (api[0] === "jobs" && api[2] === "files" && api.length === 4 && req.method === "GET") {
             const job = jobs.get(api[1]);
             const index = Number(api[3]);
-            const file = job?.files?.[index];
+            let file = job?.files?.[index];
+            if (!job && jobIdSafe(api[1]) && Number.isSafeInteger(index) && index >= 0) {
+                const receiptPath = path.join(FILE_INDEX_DIR, `${api[1]}.receipt.json`);
+                let receipt;
+                try { receipt = JSON.parse(await fs.promises.readFile(receiptPath, "utf8")); }
+                catch (err) { if (err.code !== "ENOENT" && !(err instanceof SyntaxError)) throw err; }
+                if (receipt) {
+                    const authority = await authorizeRequest(req, "file", api[1]);
+                    file = device.verifiedFiles(authority, receipt)[index];
+                    await withVerifiedMedia(file, snapshot =>
+                        serveJobFile(req, res, snapshot, fileCorsHeaders(req), () => {}));
+                    return;
+                }
+            }
             await serveJobFile(req, res, file, fileCorsHeaders(req), () => authorizeRequest(req, "file", job.id));
             return;
         }
