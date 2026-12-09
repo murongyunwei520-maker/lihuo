@@ -1,5 +1,7 @@
 # Movra 安全验证记录
 
+两个原生架构在提交 001c2a0 启动实际 Nginx，分别通过 HTTP 读取五个插件、命名模块及按摘要命名的模块副本。版本与仓库包声明一致，两种入口的字节相同，清单 SHA-512 与重算值一致。两个架构交付的模块摘要也完全一致。[amd64](https://github.com/murongyunwei520-maker/lihuo/actions/runs/48275216535/job/148203096687) · [arm64](https://github.com/murongyunwei520-maker/lihuo/actions/runs/48275216535/job/148203096623)
+
 A06 退款专项在隔离 SQLite、PostgreSQL 各通过 21/21。使用合成订单、虚拟 WebAuthn 与回环支付网关；查单期间注销后返回 403，网关退款调用数无增量，原订单仍为 paid。正常退款回收权益、积分与额度。实际后端镜像内默认非 root 身份的 Owner 名录读取、写入与替换拒绝、宿主原子替换及容器重建后的新旧身份验证通过。[Linux Owner 验收](https://github.com/murongyunwei520-maker/lihuo/actions/runs/48269817024/job/148184477491)
 
 A20 已按两份候选镜像的原生容器结果关闭。A12 新增 Linux 持久卷回归，Redis 收到 SIGKILL 后重新创建容器，在同一 AOF 卷恢复已确认请求、幂等状态和租约，释放后并发归零。该用例覆盖进程异常退出。Bun 固定版本安装及冻结锁审计已在托管环境通过。参见 [A20 证据](docs/audit/movra-security-evidence/a20-native-images.json)、[Linux 配额恢复](https://github.com/murongyunwei520-maker/lihuo/actions/runs/48267703991) 和 [Bun 作业](https://github.com/murongyunwei520-maker/lihuo/actions/runs/48267703828/job/148177240124)。
