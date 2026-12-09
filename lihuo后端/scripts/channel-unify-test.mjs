@@ -26,14 +26,14 @@ let pass = 0;
 let fail = 0;
 const failures = [];
 
-function check(name, condition, extra = "") {
+function check(name, condition) {
   if (condition) {
     pass += 1;
     console.log(`  ✓ ${name}`);
   } else {
     fail += 1;
     failures.push(name);
-    console.log(`  ✗ ${name}${extra ? ` — ${extra}` : ""}`);
+    console.log(`  ✗ ${name}`);
   }
 }
 

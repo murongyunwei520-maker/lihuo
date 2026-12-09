@@ -97,9 +97,9 @@ async function main() {
     }
     check("未实现的 Provider 被拒", unknown);
 
-    check("OpenAI 有官方默认端点", defaultBaseUrl("openai").startsWith("https://api.openai.com"));
-    check("Anthropic 默认端点正确", defaultBaseUrl("anthropic").startsWith("https://api.anthropic.com"));
-    check("Gemini 默认端点正确", defaultBaseUrl("gemini").startsWith("https://generativelanguage.googleapis.com"));
+    check("OpenAI 有官方默认端点", new URL(defaultBaseUrl("openai")).origin === "https://api.openai.com");
+    check("Anthropic 默认端点正确", new URL(defaultBaseUrl("anthropic")).origin === "https://api.anthropic.com");
+    check("Gemini 默认端点正确", new URL(defaultBaseUrl("gemini")).origin === "https://generativelanguage.googleapis.com");
     check("newapi/custom 必须填 Base URL", baseUrlRequired("newapi") && baseUrlRequired("custom"));
     check("官方 Provider 不强制填 Base URL", !baseUrlRequired("openai") && !baseUrlRequired("gemini"));
 

@@ -119,8 +119,10 @@ await sleep(3500);
 check("登录后进入画布页", await ev(`location.pathname === "/canvas"`));
 check("页面无脚本异常", consoleErrors.length === 0, consoleErrors.slice(0, 2).join(" | "));
 
-writeFileSync(join(tmpdir(), "csp-browser.png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
+const screenshot = join(mkdtempSync(join(tmpdir(), "lihuo-csp-evidence-")), "csp-browser.png");
+writeFileSync(screenshot, Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
 
+console.log("CSP screenshot:", screenshot);
 ws.close();
 child.kill();
 await sleep(400);

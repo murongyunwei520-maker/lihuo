@@ -170,7 +170,7 @@ try {
     check("独立 Edge 注册、邮箱验证、视频解码和同款生成真实请求通过", submitted.status() === 202 && sent.model === "demo-video" && sent.duration === 5 && sent.prompt === "测试内容");
     await page.goto(`${web}/membership`);
     await page.getByRole("button", { name: "立即订阅" }).click();
-    check("独立 Edge 会员购买生成可用支付宝链接", /alipaydev\.com/.test(await page.getByRole("link", { name: "前往支付宝" }).getAttribute("href")));
+    check("独立 Edge 会员购买生成可用支付宝链接", new URL(await page.getByRole("link", { name: "前往支付宝" }).getAttribute("href")).origin === "https://openapi-sandbox.dl.alipaydev.com");
 
     const adminPage = operatorPage;
     await adminPage.addInitScript((url) => { window.__RUNTIME_CONFIG__ = { LIHUO_SERVER_URL: url }; }, api);

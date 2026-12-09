@@ -40,7 +40,11 @@ export function issueCsrfToken(reply: FastifyReply): string {
 
 function originOf(req: FastifyRequest): string | null {
   const origin = req.headers.origin;
-  if (typeof origin === "string" && origin) return origin.replace(/\/+$/, "");
+  if (typeof origin === "string" && origin) {
+    let end = origin.length;
+    while (end > 0 && origin[end - 1] === "/") end--;
+    return end > 0 ? origin.slice(0, end) : origin;
+  }
   const referer = req.headers.referer;
   if (typeof referer === "string" && referer) {
     try {

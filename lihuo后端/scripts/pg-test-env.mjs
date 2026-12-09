@@ -131,20 +131,24 @@ export class PostgresTestEnv {
     const bin = join(root, "bin");
     if (!existsSync(this.dataDir)) mkdirSync(this.dataDir, { recursive: true });
 
-    const pwfile = join(tmpdir(), `lihuo-pg-pw-${Date.now()}.txt`);
-    writeFileSync(pwfile, this.password, "utf8");
-
-    runExe(join(bin, "initdb.exe"), [
-      "-D",
-      this.dataDir,
-      "-U",
-      this.user,
-      `--pwfile=${pwfile}`,
-      "--auth-host=scram-sha-256",
-      "--auth-local=trust",
-      "--encoding=UTF8",
-      "--locale=C",
-    ]);
+    const pwdir = mkdtempSync(join(tmpdir(), "lihuo-pg-pw-"));
+    const pwfile = join(pwdir, "password");
+    try {
+      writeFileSync(pwfile, this.password, { flag: "wx", mode: 0o600 });
+      runExe(join(bin, "initdb.exe"), [
+        "-D",
+        this.dataDir,
+        "-U",
+        this.user,
+        `--pwfile=${pwfile}`,
+        "--auth-host=scram-sha-256",
+        "--auth-local=trust",
+        "--encoding=UTF8",
+        "--locale=C",
+      ]);
+    } finally {
+      rmSync(pwdir, { recursive: true, force: true });
+    }
 
     const pgCtl = join(bin, "pg_ctl.exe");
     this.pgCtl = pgCtl;
@@ -179,7 +183,6 @@ export class PostgresTestEnv {
     if (lastStatus !== 0) throw new Error("pg_ctl start 失败：端口被占用且重试耗尽");
     this.started = true;
     this.host = "127.0.0.1";
-    rmSync(pwfile, { force: true });
     await this.createDatabaseIfMissing();
     return this;
   }

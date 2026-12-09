@@ -27,9 +27,9 @@ export function stripSecrets<T>(value: T, depth = 0): T {
   if (value === null || typeof value !== "object") return value;
   if (depth > 12) return null as T;
   if (Array.isArray(value)) return value.map((item) => stripSecrets(item, depth + 1)) as T;
-  const out: Record<string, unknown> = {};
+  const out: Record<string, unknown> = Object.create(null);
   for (const [key, inner] of Object.entries(value as Record<string, unknown>)) {
-    if (SECRET_KEY.test(key)) continue;
+    if (key === "__proto__" || key === "constructor" || key === "prototype" || SECRET_KEY.test(key)) continue;
     out[key] = stripSecrets(inner, depth + 1);
   }
   return out as T;

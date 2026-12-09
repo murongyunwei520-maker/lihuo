@@ -40,7 +40,7 @@ function line(title: string) {
 async function main() {
   console.log("离火网关冒烟测试");
   console.log(`网关: ${BASE}`);
-  console.log(`令牌: ${KEY ? KEY.slice(0, 6) + "…" + KEY.slice(-4) : "(未设置)"}`);
+  console.log(`令牌: ${KEY ? "(已设置)" : "(未设置)"}`);
 
   if (!KEY) {
     console.error("\n缺少 NEW_API_KEY，无法继续。");

@@ -56,14 +56,14 @@ export function registerRecoveryApproval(app:FastifyInstance) {
       const owner=await ownerFor(row,String(body.credentialId)),digest=sha256(JSON.stringify(owner));
       const scope:AdminGrantScope={purpose:"webauthn",actor:digest,context:row.id,targetUserId:row.user_id,version:1,actionDigest:sha256("approve:"+row.factor_id)};
       const origin=new URL(env.publicOrigin);
-      if(!body.assertion){
+      if (!Object.hasOwn(body, "assertion")) {
         const challenge=await issueAdminGrant(tx,scope);
         return {requestId:row.id,target:user.username,targetUserId:row.user_id,options:await generateAuthenticationOptions({rpID:origin.hostname,userVerification:"required",timeout:300000,allowCredentials:[{id:owner.credentialId}],challenge:Buffer.from(challenge,"base64url")})};
       }
       await tx.execute("INSERT INTO admin_owner_counters(credential_id,counter) VALUES(?,0) ON CONFLICT(credential_id) DO NOTHING",[owner.credentialId]);
       const current=await tx.queryOne<{counter:number}>("SELECT counter FROM admin_owner_counters WHERE credential_id=?",[owner.credentialId],{lock:"update"});
       try{
-        const assertion=body.assertion as AuthenticationResponseJSON;
+        const assertion=asObject(body.assertion) as unknown as AuthenticationResponseJSON;
         if(assertion.id!==owner.credentialId)throw new Error();
         const result=await verifyAuthenticationResponse({response:assertion,expectedOrigin:origin.origin,expectedRPID:origin.hostname,expectedChallenge:String(body.challenge),requireUserVerification:true,credential:{id:owner.credentialId,publicKey:Buffer.from(owner.publicKey,"base64url"),counter:Number(current!.counter)}});
         if(!result.verified)throw new Error();

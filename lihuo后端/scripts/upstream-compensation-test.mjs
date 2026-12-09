@@ -218,7 +218,7 @@ async function verifyIdempotency(channelId, status = "verified") {
 }
 
 async function newUser(quotaCents = 100000) {
-  const username = `cmp_${DRIVER}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  const username = `cmp_${DRIVER}_${Date.now().toString(36)}_${crypto.randomUUID().slice(0, 8)}`;
   const created = await admin.post("/api/admin/users", { username, password: "User-Passw0rd!", quotaCents });
   const userId = data(created)?.id;
   const client = await new Client().init();

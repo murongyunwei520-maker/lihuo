@@ -132,11 +132,14 @@ export default async function byokQuotaRoutes(app: FastifyInstance): Promise<voi
     if (body.overrides !== undefined) {
       const raw = asObject(body.overrides);
       const next: Partial<QuotaLimits> = {};
-      for (const [key, value] of Object.entries(raw)) {
+      for (const key of Object.keys(raw)) {
         if (!PLAN_FIELDS.includes(key as keyof QuotaLimits)) {
           throw new ApiError(400, "invalid_override", `不支持覆盖字段：${key}`);
         }
-        next[key as keyof QuotaLimits] = asInt(value, key, { min: -1, max: 10_000_000_000 });
+      }
+      for (const key of PLAN_FIELDS) {
+        if (!Object.hasOwn(raw, key)) continue;
+        next[key] = asInt(raw[key], key, { min: -1, max: 10_000_000_000 });
       }
       overrides = next;
     }
