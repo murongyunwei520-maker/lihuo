@@ -1,3 +1,4 @@
+import { PACKAGED_PLUGIN_DIRECTORY } from "@/constant/env";
 import { parseCanvasDeclaration } from "./plugin-declaration";
 import { computePluginIntegrity, identityMismatch, integrityEquals, isPluginIntegrity, PluginIntegrityError } from "@/lib/canvas/plugin-integrity";
 import { assertPluginNodeOwnership, registerNodeDefinitions, unregisterPluginNodes } from "@/lib/canvas/node-registry";
@@ -11,7 +12,7 @@ const cleanups = new Map<string, () => void>();
 // Only the same-origin release manifest may select a module from this reserved directory.
 let packagedDigests: Promise<Set<string>> | undefined;
 async function packagedModuleUrl(source: string) {
-    const path = "/official-plugins/";
+    const path = PACKAGED_PLUGIN_DIRECTORY;
     packagedDigests ??= fetch(path + "official-plugins.json", { mode: "same-origin", redirect: "error" })
         .then(async response => {
             if (!response.ok || !response.headers.get("content-type")?.includes("application/json")) return new Set<string>();

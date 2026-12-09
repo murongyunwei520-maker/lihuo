@@ -1,7 +1,7 @@
 {
   "framework": "vite",
   "installCommand": "cd web && bun install --frozen-lockfile",
-  "buildCommand": "node scripts/release-gate.mjs && cd web && bun run build",
+  "buildCommand": "node scripts/release-gate.mjs && cd web && bun run build && npm --prefix ../plugins/canvas/registry ci --ignore-scripts --no-audit --no-fund && npm --prefix ../plugins/canvas/registry run build && cp -r ../plugins/canvas/registry/dist dist/official-plugins",
   "outputDirectory": "web/dist",
   "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
 }

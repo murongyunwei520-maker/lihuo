@@ -40,6 +40,13 @@ jobs:
           VITE_BASE: /${{ github.event.repository.name }}/
         run: bun run build
 
+      - name: Bundle matching official plugins
+        working-directory: plugins/canvas/registry
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+          cp -r dist ../../../web/dist/official-plugins
+
       - name: Add SPA fallback
         run: cp web/dist/index.html web/dist/404.html
 
