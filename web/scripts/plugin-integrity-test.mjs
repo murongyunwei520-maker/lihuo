@@ -12,6 +12,7 @@ import { createHash } from "node:crypto";
 
 import {
     checkPluginIntegrity,
+    canMoveOfficialPlugin,
     computePluginIntegrity,
     identityMismatch,
     integrityEquals,
@@ -67,5 +68,14 @@ check("插件未声明版本时不误判", identityMismatch({ id: "a" }, { id: "
 const err = new PluginIntegrityError("changed", good, nodeIntegrity("old"));
 check("错误对象带 code 与摘要", err.code === "changed" && err.actual === good && err.expected === nodeIntegrity("old"));
 
+{
+    const origin = "https://movra.invalid";
+    const old = "https://cdn.jsdelivr.net/gh/basketikun/infinite-canvas@plugins-dist/svg.js";
+    const move = (source, dest) => canMoveOfficialPlugin("svg", source, dest, "/repo/official-plugins/", origin);
+    check("legacy official module migrates under the deployment base", move(old, "/repo/official-plugins/svg.js"));
+    check("custom source stays bound", !move("https://example.invalid/svg.js", "/repo/official-plugins/svg.js"));
+    check("different module stays bound", !move(old, "/repo/official-plugins/html.js"));
+    check("cross-origin target stays bound", !move(old, "https://example.invalid/repo/official-plugins/svg.js"));
+}
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

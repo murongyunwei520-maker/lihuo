@@ -81,6 +81,7 @@ export function CanvasPluginManagerModal({ open, onClose }: { open: boolean; onC
             await updatePlugin(record, {
                 acceptIntegrityChange,
                 integrity: declared?.integrity,
+                officialUrl: declared?.url,
                 verified: declared ? Boolean(declared.integrity) : record.verified,
                 expect: declared ? { id: declared.id, version: declared.version } : undefined,
             });

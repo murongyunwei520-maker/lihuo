@@ -92,3 +92,11 @@ export class PluginIntegrityError extends Error {
         this.actual = actual;
     }
 }
+
+/** An already-installed official plugin can move from the old registry CDN to its own release bundle. */
+export function canMoveOfficialPlugin(id: string, currentUrl: string, targetUrl: string, directory: string, origin: string) {
+    if (!["html", "markdown", "panorama", "sticky-note", "svg"].includes(id)) return false;
+    const entry = id + ".js";
+    return new URL(currentUrl, origin).href === "https://cdn.jsdelivr.net/gh/basketikun/infinite-canvas@plugins-dist/" + entry &&
+        new URL(targetUrl, origin).href === new URL(entry, new URL(directory, origin)).href;
+}

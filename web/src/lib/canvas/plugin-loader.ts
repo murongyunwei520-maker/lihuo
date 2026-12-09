@@ -1,6 +1,6 @@
 import { PACKAGED_PLUGIN_DIRECTORY } from "@/constant/env";
 import { parseCanvasDeclaration } from "./plugin-declaration";
-import { computePluginIntegrity, identityMismatch, integrityEquals, isPluginIntegrity, PluginIntegrityError } from "@/lib/canvas/plugin-integrity";
+import { canMoveOfficialPlugin, computePluginIntegrity, identityMismatch, integrityEquals, isPluginIntegrity, PluginIntegrityError } from "@/lib/canvas/plugin-integrity";
 import { assertPluginNodeOwnership, registerNodeDefinitions, unregisterPluginNodes } from "@/lib/canvas/node-registry";
 import { getPluginRuntime } from "@/lib/canvas/plugin-runtime";
 import { usePluginStore, type InstalledPlugin } from "@/stores/canvas/use-plugin-store";
@@ -130,18 +130,18 @@ function assertDeclaredIdentity(plugin: CanvasPlugin, expect?: PluginInstallExpe
     );
 }
 
-function assertPluginSourceOwner(plugin: CanvasPlugin, url: string) {
+function assertPluginSourceOwner(plugin: CanvasPlugin, url: string, migrateFrom?: string) {
     assertPluginNodeOwnership(plugin.id, plugin.nodes);
     const existing = usePluginStore.getState().plugins.find(item => item.id === plugin.id);
-    if (existing && new URL(existing.url, document.baseURI).href !== new URL(url, document.baseURI).href) {
+    if (existing && existing.url !== migrateFrom && new URL(existing.url, document.baseURI).href !== new URL(url, document.baseURI).href) {
         throw new Error("此插件标识已绑定其他安装来源");
     }
 }
 
-async function commitPlugin(url: string, source: string, opts: { official?: boolean; integrity: string; verified: boolean; expect?: PluginInstallExpectation }) {
+async function commitPlugin(url: string, source: string, opts: { official?: boolean; integrity: string; verified: boolean; expect?: PluginInstallExpectation; migrateFrom?: string }) {
     const plugin = await evaluatePluginSource(source);
     assertDeclaredIdentity(plugin, opts.expect);
-    assertPluginSourceOwner(plugin, url);
+    assertPluginSourceOwner(plugin, url, opts.migrateFrom);
     deactivatePlugin(plugin.id); // Replace the previous version.
     usePluginStore.getState().upsert({ id: plugin.id, name: plugin.name || plugin.id, version: plugin.version || "0.0.0", description: plugin.description, url, source, enabled: true, official: opts.official, integrity: opts.integrity, verified: opts.verified });
     activatePlugin(plugin);
@@ -150,9 +150,13 @@ async function commitPlugin(url: string, source: string, opts: { official?: bool
 
 // Upgrades always bypass caches. A URL is not a trust anchor: when the new bundle differs from the installed
 // digest the caller has to pass acceptIntegrityChange, which the UI only does after the user confirms the change.
-export async function updatePlugin(record: InstalledPlugin, opts?: { acceptIntegrityChange?: boolean; integrity?: string | null; verified?: boolean; expect?: PluginInstallExpectation }) {
+export async function updatePlugin(record: InstalledPlugin, opts?: { acceptIntegrityChange?: boolean; integrity?: string | null; verified?: boolean; expect?: PluginInstallExpectation; officialUrl?: string }) {
     assertIntegrityDeclaration(opts?.integrity);
-    const source = await fetchPluginSource(withCacheBust(record.url));
+    const officialUrl = opts?.officialUrl;
+    const migrated = record.official === true && officialUrl && isPluginIntegrity(opts.integrity) &&
+        canMoveOfficialPlugin(record.id, record.url, officialUrl, PACKAGED_PLUGIN_DIRECTORY, location.origin);
+    const url = migrated ? officialUrl : record.url;
+    const source = await fetchPluginSource(withCacheBust(url));
     const actualIntegrity = await computePluginIntegrity(source);
     // 注册表声明了摘要时按声明的校验（升级路径同样不能只信 URL）。
     if (opts?.integrity && !integrityEquals(actualIntegrity, opts.integrity)) {
@@ -164,7 +168,7 @@ export async function updatePlugin(record: InstalledPlugin, opts?: { acceptInteg
     // 用户确认内容变更只授权更新，旧版本的校验状态只能沿用到相同字节。
     const verified = Boolean(opts?.integrity) || (opts?.verified !== false && record.verified === true && record.integrity === actualIntegrity);
     if (opts?.expect?.id && opts.expect.id !== record.id) throw new Error("更新清单与已安装插件标识不符");
-    return commitPlugin(record.url, source, { official: record.official, integrity: actualIntegrity, verified, expect: { ...opts?.expect, id: record.id } });
+    return commitPlugin(url, source, { official: record.official, integrity: actualIntegrity, verified, migrateFrom: migrated ? record.url : undefined, expect: { ...opts?.expect, id: record.id } });
 }
 
 export async function setPluginEnabled(record: InstalledPlugin, enabled: boolean) {

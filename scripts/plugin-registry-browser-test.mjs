@@ -45,6 +45,7 @@ const build = await esbuild.build({
             import {installPluginFromUrl, updatePlugin} from "@/lib/canvas/plugin-loader";
             import {usePluginStore} from "@/stores/canvas/use-plugin-store";
             window.pluginTest = {fetchOfficialPlugins, installPluginFromUrl, updatePlugin,
+                put: record => usePluginStore.getState().upsert(record),
                 installed: () => usePluginStore.getState().plugins.find(plugin => plugin.id === "svg")};
         `,
     },
@@ -74,6 +75,7 @@ const server = http.createServer((request, response) => {
         sourceRequests++;
         return send("text/javascript", current);
     }
+    if (pathname === "/official-plugins/svg.js") return send("text/javascript", current);
     if (pathname === "/registry.json") {
         const plugins = catalog.map(([name, fields]) => ({
             id: svg.id, version: svg.version, name, entry: "/source.js", ...fields,
@@ -140,6 +142,19 @@ try {
         }, { operation, confirm, integrity: release?.integrity });
         assert.deepEqual(actual, { stored: "sha512-" + digest(current), verified }, label);
     }
+    const legacy = "https://cdn.jsdelivr.net/gh/basketikun/infinite-canvas@plugins-dist/svg.js";
+    const target = origin + "/official-plugins/svg.js";
+    const migration = await page.evaluate(async ({ legacy, target, sri, integrity }) => {
+        const api = window.pluginTest;
+        api.put({ ...api.installed(), url: legacy, official: true, integrity: sri });
+        const opts = { officialUrl: target, integrity };
+        const requiredConfirmation = await api.updatePlugin(api.installed(), opts).then(() => false, error => error.code === "changed");
+        const stillLegacy = api.installed().url === legacy;
+        await api.updatePlugin(api.installed(), { ...opts, acceptIntegrityChange: true });
+        return { requiredConfirmation, stillLegacy, url: api.installed().url, verified: api.installed().verified };
+    }, { legacy, target, sri, integrity: releases[1].integrity });
+    assert.deepEqual(migration, { requiredConfirmation: true, stillLegacy: true, url: target, verified: true });
+    console.log("Legacy CDN installation migrated to its release after checksum confirmation.");
     console.log("Plugin browser integrity regression passed: 18 registry checks and 5 update-state checks.");
 } finally {
     try {
