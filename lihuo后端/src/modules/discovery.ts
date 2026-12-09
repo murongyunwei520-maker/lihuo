@@ -30,7 +30,7 @@ export function stripSecrets<T>(value: T, depth = 0): T {
   const out: Record<string, unknown> = Object.create(null);
   for (const [key, inner] of Object.entries(value as Record<string, unknown>)) {
     if (key === "__proto__" || key === "constructor" || key === "prototype" || SECRET_KEY.test(key)) continue;
-    out[key] = stripSecrets(inner, depth + 1);
+    Object.defineProperty(out, key, { value: stripSecrets(inner, depth + 1), enumerable: true, writable: true, configurable: true });
   }
   return out as T;
 }
