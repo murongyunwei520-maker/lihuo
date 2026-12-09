@@ -143,6 +143,7 @@ jobs:
           curl -fsS --retry 5 --retry-connrefused -D response.headers "http://$port/" -o index.html
           grep -qi '^Content-Security-Policy:' response.headers
           grep -qi '<!doctype html' index.html
+          node scripts/check-packaged-plugins.mjs "http://$port"
           docker exec movra-nginx nginx -t
           docker exec movra-nginx sh -ec 'test "$(id -u)" = 101 && test ! -w /usr/share/nginx/html/index.html'
           docker image inspect --format '{{.Id}}' movra-candidate:local > image-id.txt
