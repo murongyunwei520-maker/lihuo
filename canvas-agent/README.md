@@ -79,7 +79,7 @@ codex plugin add infinite-canvas@infinite-canvas-local
 插件默认通过 npm 启动 MCP；这个命令只提供 MCP 工具，不会把 MCP 写入全局配置，也不会在退出时自动卸载：
 
 ```bash
-npx -y @basketikun/canvas-agent@latest mcp
+canvas-agent mcp
 ```
 
 使用时可以直接在 Codex 里说“打开 Infinite Canvas”。在线模式只打开页面。本地模式可在本机画布完成配对。
@@ -87,7 +87,7 @@ npx -y @basketikun/canvas-agent@latest mcp
 Canvas Agent 启动后，给 Codex 添加 MCP：
 
 ```bash
-codex mcp add infinite-canvas -- npx -y @basketikun/canvas-agent@latest mcp
+codex mcp add infinite-canvas -- canvas-agent mcp
 ```
 
 本仓库开发时可以改成，实际使用建议替换为本机绝对路径：
@@ -147,7 +147,7 @@ Claude Code Adapter 代码暂时保留，但当前网页侧边栏只开放 Codex
 如果希望 Claude Code 也能操作画布，需要给 Claude Code 添加同一个 MCP。建议用 user scope，避免 Canvas Agent 从不同目录启动时找不到配置：
 
 ```bash
-claude mcp add --scope user --transport stdio infinite-canvas -- npx -y @basketikun/canvas-agent@latest mcp
+claude mcp add --scope user --transport stdio infinite-canvas -- canvas-agent mcp
 ```
 
 本仓库开发时可以改成：
