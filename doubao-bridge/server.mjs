@@ -3,6 +3,7 @@
 // 账号隔离：每个账号独立的 DBB_STATE_DIR（浏览器 profile / 登录态 / 下载目录互不干扰）。
 // 真实优先：所有能力、登录态、产物都来自 dbb 的真实执行结果，读不到就如实返回 unknown。
 import { bridgeDevice, bridgeResource } from "./lib/task-authority.mjs";
+import { serveJobFile } from "./lib/serve-job-file.mjs";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -2269,44 +2270,7 @@ async function handleRequest(req, res, viaPipe = false) {
             const job = jobs.get(api[1]);
             const index = Number(api[3]);
             const file = job?.files?.[index];
-            if (!file || !fs.existsSync(file.path)) {
-                // 别让浏览器把 404 缓存住：文件补上之后画布刷新还能正常播
-                res.writeHead(404, { "cache-control": "no-store", ...fileCorsHeaders(req) });
-                return res.end("file not found");
-            }
-            await authorizeRequest(req, "file", job.id);
-            const stat = fs.statSync(file.path);
-            const type = file.contentType || "application/octet-stream";
-            const disposition = `attachment; filename="${encodeURIComponent(file.name)}"`;
-            const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range || "").trim());
-            if (range && (range[1] || range[2])) {
-                let start = range[1] ? Number(range[1]) : Math.max(0, stat.size - Number(range[2]));
-                let end = range[1] && range[2] ? Number(range[2]) : stat.size - 1;
-                end = Math.min(end, stat.size - 1);
-                if (!Number.isFinite(start) || start > end || start >= stat.size) {
-                    res.writeHead(416, { "content-range": `bytes */${stat.size}`, ...fileCorsHeaders(req) });
-                    return res.end();
-                }
-                res.writeHead(206, {
-                    "content-type": type,
-                    "content-length": end - start + 1,
-                    "content-range": `bytes ${start}-${end}/${stat.size}`,
-                    "accept-ranges": "bytes",
-                    "content-disposition": disposition,
-                    ...fileCorsHeaders(req),
-                    "access-control-expose-headers": "content-range,content-length",
-                });
-                fs.createReadStream(file.path, { start, end }).pipe(res);
-                return;
-            }
-            res.writeHead(200, {
-                "content-type": type,
-                "content-length": stat.size,
-                "accept-ranges": "bytes",
-                "content-disposition": disposition,
-                ...fileCorsHeaders(req),
-            });
-            fs.createReadStream(file.path).pipe(res);
+            await serveJobFile(req, res, file, fileCorsHeaders(req), () => authorizeRequest(req, "file", job.id));
             return;
         }
 
